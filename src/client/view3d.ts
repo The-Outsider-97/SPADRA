@@ -133,7 +133,7 @@ export class ModelView {
       this.railButton("home", "Home view", () => { this.home(); }),
       this.railButton("search", "Zoom to selection", () => { this.zoomSelection(); }),
       this.railButton("pan", "Pan (hold the right mouse button, or toggle here)", (b) => { this.panMode = !this.panMode; b.setAttribute("aria-pressed", String(this.panMode)); }),
-      this.orbitButton = this.railButton("orbit", "Orbit around the selected element (turn off to orbit around the point in the middle of the view)", () => { this.store.setOrbitSelection(!this.store.orbitSelection); }),
+      this.orbitButton = this.railButton("orbit", "Orbit around the selected element (turn off to orbit around the point in the middle of the view)", () => { this.store.setOrbitSelection(!this.store.orbitSelection); this.orbitButton?.setAttribute("aria-pressed", String(this.store.orbitSelection)); }),
       this.railButton("fit", "Zoom to fit the whole model", () => { this.fit(); }));
     const unavailable = h("div", { class: "view-unavailable", hidden: !!this.gl, text: "3D view needs WebGL 2, which this browser does not provide. The model, properties and exports still work." });
     this.contextAnchor.style.cssText = "position:absolute;width:1px;height:1px;opacity:0;pointer-events:none;padding:0;border:0";
@@ -1058,7 +1058,7 @@ export class ModelView {
       }
     };
     paintSolids(false);
-    if (this.drawables.some((d) => d.category === "void")) {                       // a void is drawn see-through, over the solids it cuts
+    if (!this.clean && this.drawables.some((d) => d.category === "void")) {        // construction cutters appear only while editing, never in snapshots or exported frames
       gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false);
       paintSolids(true);
       gl.depthMask(true); gl.disable(gl.BLEND);
@@ -1068,6 +1068,7 @@ export class ModelView {
     gl.useProgram(line);
     gl.enableVertexAttribArray(aPos);
     for (const d of this.drawables) {
+      if (this.clean && d.category === "void") continue;
       const c = ids.has(d.id) ? select : ink;
       gl.uniform4f(uColor, c[0], c[1], c[2], 1);
       gl.bindBuffer(gl.ARRAY_BUFFER, d.edge);

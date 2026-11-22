@@ -1,5 +1,4 @@
-"""Extrusions, voids, sweeps and arrays: the shapes are exact (volumes are the ones the dimensions give), a void cuts only what can be cut exactly and
-says so about the rest, and every one of them is one undoable change that follows later edits."""
+"""Extrusions, voids, sweeps and arrays: exact source forms, reversible void Boolean cuts and undoable edits."""
 from __future__ import annotations
 
 import importlib.util
@@ -8,6 +7,7 @@ import unittest
 
 from .. import elements as E
 from .. import forms as FX
+from .. import cutting as CU
 from .. import geometry as G
 from ..project import Project
 from ...tools.errors import BadRequest
@@ -148,13 +148,15 @@ class Voids(Base):
         self.assertEqual(len(E.meta_of(self.p, e)["spadra:cut_outline"]), 8)
         self.assertEqual(FX.report(self.p, v)["cuts"], ["Extrusion"])
 
-    def test_a_void_that_would_split_the_floor_in_two_cuts_nothing_and_says_why(self):
+    def test_a_void_that_splits_a_floor_uses_a_reversible_3d_boolean(self):
         f = self.floor()
         v = self.void([[2000, -100], [3000, -100], [3000, 5100], [2000, 5100]])
-        self.assertAlmostEqual(self.vol(f), 6.0, places=9)
+        self.assertAlmostEqual(self.vol(f), 6.0, places=9)                       # authoritative pre-modifier source remains intact
         self.assertEqual(FX.report(self.p, v)["cuts"], [])
         self.assertTrue(any("separate pieces" in n for n in FX.report(self.p, v)["notes"]))
-        self.assertTrue(any("separate pieces" in m for m in self.issues()))
+        self.assertEqual(CU.classify(self.p, v)[0]["state"], "cut")
+        self.assertLess(E.solid_status(self.p, f).volume, 6.0)                  # the evaluated BIM solid is actually cut
+        self.assertFalse(any("separate pieces" in m for m in self.issues()))
 
     def test_a_second_void_that_would_split_it_is_left_out_and_the_first_still_cuts(self):
         f = self.floor()
@@ -327,7 +329,9 @@ class Sweeps(Base):
         self.p.execute("model.set_property", {"id": r, "key": "shape", "value": "round"})
         self.assertLess(self.vol(r), 0.1 * 0.4 * 2.0)
         self.p.execute("model.move", {"id": r, "dx": 0.0, "dy": 1.0, "dz": 1.0})
-        self.assertEqual(E.meta_of(self.p, r)["spadra:path"][0], [0.0, 1.0])
+        meta = E.meta_of(self.p, r)
+        self.assertEqual(meta["spadra:path"][0], [0.0, 1.0, 0.0])                         # sweep paths are 3-D: (dx, dy) move the plan position, dz moves the base, never the path's own z
+        self.assertAlmostEqual(meta["spadra:base"], 1.0, places=9)
 
     def test_what_a_profile_cannot_get_round_is_refused(self):
         before = self.p.revision
@@ -472,6 +476,53 @@ class NativeModifierCommands(unittest.TestCase):
         obj = next(obj for obj in self.p.scene_data()["objects"] if obj["id"] == oid)
         return ([min(v[i] for v in obj["vertices"]) for i in range(3)],
                 [max(v[i] for v in obj["vertices"]) for i in range(3)])
+
+    def test_host_preserving_face_subdivision_extrusion_bevel_and_undo(self):
+        level = self.p.manifest["levels"][0]["id"]
+        wall = self.execute("model.add_wall", level=level, start=[0, 0],
+                            end=[5000, 0], height=3, thickness=250)["id"]
+        before = self.p.model.get(wall)
+        front = next(fid for fid, info in self.p.model.face_references(wall).items()
+                     if info["axis"] == 1 and info["sign"] == -1)
+        self.execute("model.modifier", id=wall, operation="face_subdivide", face_id=front,
+                     policy="exact", parameters={"rows": 2, "columns": 3})
+        cells = [fid for fid, info in self.p.model.face_references(wall).items()
+                 if info["parent"] == front]
+        self.assertEqual(len(cells), 6)
+        self.execute("model.modifier", id=wall, operation="face_extrude", face_id=cells[0],
+                     parameters={"depth": .1, "mode": "add", "direction": "normal"})
+        self.execute("model.modifier", id=wall, operation="face_bevel", face_id=cells[0],
+                     parameters={"depth": .03, "width": .05, "edge": "u_min", "mode": "inline"})
+        self.assertEqual(self.p.model.get(wall), before)
+        self.assertEqual(len(self.p.model.modifiers()), 3)
+        self.assertEqual(len(self.p.model.face_references(wall)), 12)
+        with __import__("tempfile").TemporaryDirectory() as tmp:
+            path = __import__("pathlib").Path(tmp) / "face-modifiers.spadra"
+            self.p.save(path)
+            reopened = Project.open(path)
+            self.assertEqual(len(reopened.model.modifiers()), 3)
+            self.assertEqual(len(reopened.model.face_references(wall)), 12)
+        self.p.undo()
+        self.assertEqual(len(self.p.model.modifiers()), 2)
+        self.p.undo()
+        self.p.undo()
+        self.assertFalse(self.p.model.modifiers())
+        self.assertEqual(self.p.model.get(wall), before)
+
+    def test_bim_face_modifier_rejects_extrusion_beyond_host_thickness(self):
+        level = self.p.manifest["levels"][0]["id"]
+        wall = self.execute("model.add_wall", level=level, start=[0, 0],
+                            end=[5000, 0], height=3, thickness=250)["id"]
+        # The wall end face spans 5 m along the wall; BIM limits still use the
+        # wall's 0.25 m construction thickness rather than the end-face width.
+        end = next(fid for fid, info in self.p.model.face_references(wall).items()
+                   if info["axis"] == 0 and info["sign"] == 1)
+        revision = self.p.revision
+        with self.assertRaises(Exception):
+            self.execute("model.modifier", id=wall, operation="face_extrude", face_id=end,
+                         parameters={"depth": .3, "mode": "add", "direction": "normal"})
+        self.assertEqual(self.p.revision, revision)
+        self.assertEqual(self.p.model.modifiers(), [])
 
     def test_exact_analytic_split_changes_view_not_authoritative_sgeo(self):
         source = self.generic_box()
