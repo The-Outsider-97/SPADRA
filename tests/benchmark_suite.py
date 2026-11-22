@@ -467,8 +467,25 @@ def blocked_reason(needs: tuple[str, ...]) -> str | None:
     return None
 
 
+def rebuild_blocked_reason(fixture: str) -> str | None:
+    """Reconstruction needs more than importable modules: a raster drawing needs OpenCV/scikit-image *and* the Tesseract program to read printed dimensions, a vector PDF needs pdfplumber.
+    SPADRA reports what is missing itself (``reconstruct.capabilities``); a task whose source cannot be read here is ``blocked`` with that reason, never ``fail``."""
+    from applications.SPADRA import reconstruct as R
+    from applications.SPADRA.tests import recon_fixtures as F
+    fx = next(f for f in F.fixtures() if f.name == fixture)
+    caps = R.capabilities()
+    if fx.kind == "pdf":
+        src = caps["sources"]["pdf"]
+        return None if src["available"] else src["reason"]
+    if not caps["sources"]["raster"]["available"]:
+        return caps["sources"]["raster"]["reason"]
+    if not caps["ocr"]["available"]:
+        return caps["ocr"]["reason"]
+    return None
+
+
 def run_one(t: Task) -> dict[str, Any]:
-    why = blocked_reason(t.needs)
+    why = blocked_reason(t.needs) or (rebuild_blocked_reason(t.spec["fixture"]) if t.category == "rebuild" and not blocked_reason(t.needs) else None)
     if why:
         return {"id": t.id, "category": t.category, "title": t.title, "status": "blocked", "reason": why, "spec": t.spec}
     runs = []
