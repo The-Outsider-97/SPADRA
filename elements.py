@@ -2719,6 +2719,9 @@ def set_property(project: Any, oid: str, key: str, value: Any, *, from_formula: 
     meta = meta_of(project, oid)
     cat = m(meta, "category")
     values: dict[str, Any] = {}
+    if cat in ("reference_line", "reference_arc") and key == "pinned":
+        _attach(project, oid, {"pinned": _choice(value, ("pinned", "free"), "position") == "pinned"})
+        return
     if not from_formula and isinstance(value, str):
         from . import parametric_properties as PP
         # Choice/text edits must not build a full Properties view merely to
@@ -3087,6 +3090,16 @@ def set_property(project: Any, oid: str, key: str, value: Any, *, from_formula: 
         from . import arrays as AY
         AY.set_property(project, oid, key, value)
         return
+    elif cat == "reference_arc":
+        from .reference_lines import arc
+        if key not in ("radius", "bearing", "sweep"):
+            raise BadRequest("Choose radius, bearing or sweep")
+        arc(project, {key: value}, .001, oid)
+        return
+    elif cat == "reference_line":
+        from .reference_lines import set_property as set_reference_property
+        set_reference_property(project, oid, key, value)
+        return
     elif cat == "grid":
         from . import datums as DT
         part = {"start_x": ("start", 0), "start_y": ("start", 1), "end_x": ("end", 0), "end_y": ("end", 1)}.get(key)
@@ -3190,6 +3203,14 @@ def move(project: Any, oid: str, dx: float, dy: float, dz: float) -> None:
     elif cat == "curtainwall":
         from . import curtainwall as CW
         CW.move(project, oid, meta, dx, dy, dz)
+    elif cat == "reference_arc":
+        from .reference_lines import arc
+        arc(project, {"centre": [v+d for v, d in zip(m(meta, "centre"), (dx, dy, dz))]}, 1, oid)
+        return
+    elif cat == "reference_line":
+        from .reference_lines import update
+        update(project, {key: [v+d for v, d in zip(m(meta, key), (dx, dy, dz))] for key in ("start", "end")}, 1, oid)
+        return
     elif cat == "grid":
         s, e = m(meta, "start"), m(meta, "end")
         _attach(project, oid, {"start": [s[0] + dx, s[1] + dy], "end": [e[0] + dx, e[1] + dy]})
@@ -3240,6 +3261,17 @@ def rotate(project: Any, oid: str, angle: float, centre: tuple[float, float], re
         raise BadRequest(f"A {cat} turns with its roof: select the roof to rotate it")
     if cat == "array":
         raise BadRequest("An array has no place of its own: turn its source and the array follows (or release the array first)")
+    if cat == "reference_arc":
+        from .reference_lines import arc
+        c = m(meta, "centre")
+        arc(project, {"centre": [*_turn(c, angle, centre), c[2]], "bearing": (m(meta, "bearing") + math.degrees(angle)) % 360}, 1, oid)
+        return
+    if cat == "reference_line":
+        from .reference_lines import update
+        normal = m(meta, "orientation")
+        values = {key: [*_turn(m(meta, key), angle, centre), m(meta, key)[2]] for key in ("start", "end")}
+        update(project, {**values, "orientation": [*_turn(normal, angle, (0, 0)), normal[2]]}, 1, oid)
+        return
     if cat in ("wall", "grid") or (cat == "structural" and not is_column(meta)):
         _attach(project, oid, {"start": _turn(m(meta, "start"), angle, centre), "end": _turn(m(meta, "end"), angle, centre)})
     elif cat in ("floor", "roof", "room"):
@@ -3661,6 +3693,13 @@ def plan_items(project: Any, level_id: str, f: float, *, cut_elevation: float | 
                                   "valid": valid, "warning": warning,
                                   "at": [met["centre"][0] * f, met["centre"][1] * f]}})
     from . import datums as DT
+    from .reference_lines import display_items
+    for datum in display_items(project):
+        polygon = [[x*f, y*f] for x, y, z in datum["points"]]
+        item = {"id": datum["id"], "category": datum["category"], "name": datum["name"], "polygon": polygon}
+        if datum["category"] == "reference_line":
+            item["axis"] = {"a": polygon[0], "b": polygon[-1], "thickness": 0}
+        out.append(item)
     out.extend(DT.grid_item(project, oid, f) for oid in DT.grids(project))                    # grids belong to no level: every plan shows them
     for oid in element_ids(project):
         obj = project.model.get(oid)
@@ -4070,6 +4109,12 @@ def _properties(project: Any, oid: str) -> dict[str, Any]:
     name_row = {"key": "name", "label": "Name", "type": "text", "value": obj["name"]}
     mm = lambda v: f"{v * 1000:,.0f} mm"                                                    # noqa: E731
     volume = volume_row(project, oid) if cat not in ("room", "void") and not m(meta, "void_mode") else {}  # cutters are not billable solids
+    if cat == "reference_arc":
+        from .reference_lines import arc_properties
+        return arc_properties(project, oid, out)
+    if cat == "reference_line":
+        from .reference_lines import properties
+        return properties(project, oid, out)
     if cat in ("stair", "generic", "grid", "gutter", "downpipe", "drain", "flashing", "foundation", "curtainwall", "array", *FORMS):
         if cat == "array":
             from . import arrays as AY

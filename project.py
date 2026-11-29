@@ -518,6 +518,9 @@ class Project:
                 E.refresh_opening_profiles_for_drawing(self, key.split(":", 1)[1],
                                                        MM_PER[self.manifest["unit"]] / 1000.0)
             if model_edit:
+                if self.manifest.get("reference_hosts"):
+                    from .reference_lines import reconcile
+                    reconcile(self)
                 GU.reconcile_drains(self)                               # ground inlets follow their downpipes, drains their floors (before the floors are re-cut)
                 FD.reconcile(self)                                      # foundations follow the walls and columns they stand on, and strips re-cut their joints
                 AY.reconcile(self)                                      # linked arrays follow their sources; items a person edited or deleted are let go
@@ -627,6 +630,8 @@ class Project:
 
         def node(kind: str, view: Mapping[str, Any]) -> dict[str, Any]:
             row = {"id": view["id"], "label": view["name"], "view_kind": kind, "open": {"kind": kind if kind in ("3d", "schedule") else "drawing", "id": view["id"]}}
+            if kind in ("3d", "plan", "section", "elevation"):
+                row["show_references"] = view.get("show_references", True)
             if kind == "3d":
                 row["visual"] = VZ.normalise(view.get("visual"))               # always complete and valid, whatever the file held
             return row
@@ -744,6 +749,8 @@ class Project:
                              top_elevation=cut_elevation + float(view.get("range_top", 1.5)),
                              bottom_elevation=base_elevation + float(view.get("range_bottom", -0.2)),
                              depth_elevation=base_elevation + float(view.get("range_depth", -1.0)), context=context)
+        if not view.get("show_references", True):
+            items = [item for item in items if item["category"] not in ("reference_line", "reference_arc")]
         return items, context
 
     def plan_overlay(self, view_id: str) -> list[dict[str, Any]]:
@@ -829,7 +836,9 @@ class Project:
             lo = [min(v[i] for v in points) for i in range(3)]
             hi = [max(v[i] for v in points) for i in range(3)]
             bounds = [lo, hi]
-        return {"unit": "m", "revision": self.revision, "objects": objects, "bounds": bounds}
+        from .reference_lines import display_items
+        references = list(display_items(self))
+        return {"unit": "m", "revision": self.revision, "objects": objects, "bounds": bounds, "references": references}
 
     @staticmethod
     def _layer_points(category: str, meta: Mapping[str, Any], verts: list[list[float]], faces: list[list[int]]) -> list[dict[str, Any]]:
@@ -2179,6 +2188,12 @@ class _Commands:
         oid = text(p.get("id"), "id", 80)
         if not E.alive(project, oid):
             raise NotFound(f"Element {oid} does not exist")
+        if E.m(E.meta_of(project, oid), "pinned"):
+            raise Conflict("Unpin the element before deleting it")
+        dependents = [child for child, link in project.manifest.get("reference_hosts", {}).items() if link["host"] == oid]
+        if dependents:
+            names = ", ".join(project.model.get(child)["name"] for child in dependents[:4])
+            raise Conflict(f"This reference hosts {names}", hint="Detach the dependent elements before deleting their host", details={"elements": dependents})
         going = {oid, *(E.hosted(project, oid) if E.m(E.meta_of(project, oid), "category") == "wall" else []), *GU.dependents(project, oid)}
         project.forget_animation(going)
         notes = RS.on_delete(project, oid)                       # what followed it follows its parent now; nothing is deleted with it or left dangling
@@ -2866,6 +2881,46 @@ class _Commands:
         return {"id": SR.add_stair(project, p, MM_PER[project.manifest["unit"]] / 1000.0)}
 
     @staticmethod
+    @command(_model_target("Add reference line"))
+    def model__add_reference_line(project: Project, p: dict[str, Any]) -> dict[str, Any]:
+        from .reference_lines import update
+        scale = MM_PER[project.manifest["unit"]] / 1000
+        if p.get("view"):
+            fr = D.frame_of(project.view(p["view"]))
+            p = dict(p)
+            for k in ("start", "end"):
+                u, v = _point(p.get(k), k)
+                p[k] = [fr.ox / scale + fr.ux*u, fr.oy / scale + fr.uy*u, v]
+            p["orientation"] = [fr.fx, fr.fy, 0]
+        return update(project, p, scale)
+
+    @staticmethod
+    @command(_model_target("Add reference arc"))
+    def model__add_reference_arc(project: Project, p: dict[str, Any]) -> dict[str, Any]:
+        from .reference_lines import arc
+        return arc(project, p, MM_PER[project.manifest["unit"]] / 1000)
+
+    @staticmethod
+    @command(_model_target("Place on reference plane"))
+    def model__place_on_reference(project: Project, p: dict[str, Any]) -> dict[str, Any]:
+        from .reference_lines import place_on_plane
+        return place_on_plane(project, p, MM_PER[project.manifest["unit"]] / 1000)
+
+    @staticmethod
+    @command(_model_target("Detach from reference plane"))
+    def model__detach_reference(project: Project, p: dict[str, Any]) -> dict[str, Any]:
+        oid = text(p.get("id"), "id", 80)
+        if not project.manifest.get("reference_hosts", {}).pop(oid, None):
+            raise BadRequest("Select an element hosted on a reference plane")
+        return {"id": oid}
+
+    @staticmethod
+    @command(_model_target("Edit reference line"))
+    def model__set_reference_line(project: Project, p: dict[str, Any]) -> dict[str, Any]:
+        from .reference_lines import update
+        return update(project, p, MM_PER[project.manifest["unit"]] / 1000, text(p.get("id"), "id", 80))
+
+    @staticmethod
     @command(_model_target("Add grid"))
     def model__add_grid(project: Project, p: dict[str, Any]) -> dict[str, Any]:
         """A named grid line between two points (drawing units); it is shown on every floor plan."""
@@ -3508,6 +3563,9 @@ class _Commands:
         opening-direction symbols are drawn (plan arcs, or the solid/dashed lines of a section or elevation). ``material_hatching``: whether
         cut elements are hatched by their material (off: plain filled cut)."""
         view = project.view(text(p.get("id"), "id", 80))
+        if p.get("key") == "references" and view["kind"] in ("3d", "plan", "section", "elevation"):
+            view["show_references"] = boolean(p.get("value"), "value")
+            return {"id": view["id"], "show_references": view["show_references"]}
         if view["kind"] not in ("plan", "section", "elevation"):
             raise BadRequest(f"'{view['name']}' is a {view['kind']} view; it draws no door or window symbols")
         key = text(p.get("key"), "key", 40)

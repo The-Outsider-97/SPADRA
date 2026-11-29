@@ -441,6 +441,27 @@ def project_view(project: Any, view: Mapping[str, Any], f: float) -> dict[str, A
     out: dict[str, Any] = {"kind": view["kind"], "items": items, "levels": levels,
                            "bounds": [[min(xs), min(ys)], [max(xs), max(ys)]] if xs else None}
     from . import datums as DT
+    from .reference_lines import display_items
+    refs = []
+    for datum in (display_items(project) if view.get("show_references", True) else ()):
+        clipped = []
+        for a, b in zip(datum["points"], datum["points"][1:]):
+            lo, hi = 0.0, 1.0
+            for plane in fr.planes():
+                da, db = plane(a), plane(b)
+                if max(da, db) < 0:
+                    hi = -1
+                    break
+                if da < 0:
+                    lo = max(lo, da / (da-db))
+                if db < 0:
+                    hi = min(hi, da / (da-db))
+            if lo <= hi:
+                segment = [[v + t*(w-v) for v, w in zip(a, b)] for t in (lo, hi)]
+                clipped.append([[fr.across(q)*f, q[2]*f] for q in segment])
+        if clipped:
+            refs.append({"id": datum["id"], "category": datum["category"], "segments": clipped})
+    out["reference_datums"] = refs
     out["grid_marks"] = DT.grid_marks(project, fr, f)                        # the grids that meet this picture, so a change to a grid reaches every view
     if fr.cut:
         out["span"] = round(float(fr.span or 0) * f, 4)

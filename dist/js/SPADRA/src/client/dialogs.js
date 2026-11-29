@@ -1,4 +1,5 @@
 /** Dialogs: new/open project, unsaved changes, the model-check review, appearance. Built on the shared dialog kit. */
+import { glyph } from "../../../tools/web/src/icons.js";
 import { h, s, labelled } from "../../../tools/web/src/dom.js";
 import { appearanceControls, applyAppearance, DEFAULT_APPEARANCE, normaliseAppearance } from "../../../tools/web/src/theme.js";
 import { openDialog, promptDialog, toast } from "../../../tools/web/src/ui.js";
@@ -127,37 +128,120 @@ export async function ensureClean(store) {
     const choice = await handle.result;
     return choice === "save" ? "clean" : choice === "discard" ? "discard" : null;
 }
+async function pickFolder(store, destination = false) {
+    const request = (data) => store.api.post("/project/folders", data);
+    try {
+        const native = await request({ native: true, destination });
+        if (native.available)
+            return native.path ?? null;
+        let listing = await request({});
+        const history = [listing.path];
+        let cursor = 0;
+        const address = h("input", { value: listing.path, attrs: { "aria-label": "Location" } });
+        const folders = h("select", { attrs: { size: 12, "aria-label": "Folders" } });
+        const paint = () => {
+            address.value = listing.path;
+            folders.replaceChildren(...listing.folders.map(f => h("option", { value: f.path, text: f.name })));
+            folders.selectedIndex = -1;
+            back.disabled = cursor === 0;
+            forward.disabled = cursor + 1 >= history.length;
+        };
+        let serial = 0;
+        const navigate = async (path, index) => {
+            const ticket = ++serial;
+            try {
+                const next = await request({ path });
+                if (ticket !== serial)
+                    return;
+                listing = next;
+                if (index !== undefined)
+                    cursor = index;
+                else {
+                    history.splice(cursor + 1, Infinity, next.path);
+                    cursor++;
+                }
+                paint();
+            }
+            catch (e) {
+                toast(String(e), { kind: "error" });
+            }
+        };
+        const button = (label, run) => h("button", { type: "button", class: "btn", text: label, on: { click: run } });
+        const back = button("Back", () => void navigate(history[cursor - 1], cursor - 1));
+        const forward = button("Forward", () => void navigate(history[cursor + 1], cursor + 1));
+        const choose = () => {
+            const path = folders.value || listing.path;
+            if (destination || path.endsWith(".spadra"))
+                return path;
+            void navigate(path);
+            return undefined;
+        };
+        const handle = openDialog({ title: destination ? "Choose project location" : "Open project",
+            body: h("div", { css: { display: "grid", gap: ".6rem" } }, h("div", {}, back, forward, button("Up", () => void navigate(listing.parent))), address, button("Go to folder", () => void navigate(address.value)), folders),
+            actions: [{ label: destination ? "Select folder" : "Open", kind: "primary", run: choose }] });
+        folders.ondblclick = () => {
+            if (!folders.value)
+                return;
+            if (!destination && folders.value.endsWith(".spadra"))
+                handle.close(folders.value);
+            else
+                void navigate(folders.value);
+        };
+        address.onkeydown = e => { if (e.key === "Enter") {
+            e.preventDefault();
+            void navigate(address.value);
+        } };
+        paint();
+        return await handle.result;
+    }
+    catch (e) {
+        toast(String(e), { kind: "error" });
+        return null;
+    }
+}
+export async function startupDialog(store) {
+    const latest = store.boot?.recent[0];
+    const action = (label, icon, value, disabled = false) => h("button", { type: "button", class: "btn", disabled, on: { click: () => handle.close(value) } }, glyph(icon), label);
+    const handle = openDialog({ title: "SPADRA", size: "narrow", body: h("div", { css: { display: "grid", gap: ".65rem" } }, action("New Project", "plus", "new"), action("Open Project", "folder", "open"), action(latest ? `Latest Project · ${latest.name}` : "Latest Project", "clock", "latest", !latest), latest ? h("details", {}, h("summary", { text: "Recent projects" }), ...(store.boot?.recent ?? []).map(r => action(r.name, "folder", "recent:" + r.path))) : null) });
+    const choice = await handle.result;
+    if (choice === "new")
+        await newProjectDialog(store);
+    if (choice === "open")
+        await openProjectDialog(store);
+    if (choice?.startsWith("recent:") && !await store.openProject(choice.slice(7)))
+        await openProjectDialog(store);
+    if (choice === "latest" && latest && !await store.openProject(latest.path))
+        await openProjectDialog(store);
+}
 export async function newProjectDialog(store) {
     const state = await ensureClean(store);
     if (!state)
         return;
     const name = h("input", { type: "text", value: "Untitled project", attrs: { maxlength: 80, autocomplete: "off" } });
     const unit = h("select", {}, ...(store.boot?.units ?? ["mm", "cm", "m"]).map((u) => h("option", { value: u, text: u, selected: u === "mm" })));
+    let directory;
+    const location = h("button", { type: "button", class: "btn", text: "Default project folder · Browse…" });
+    location.onclick = async () => {
+        const selected = await pickFolder(store, true);
+        if (selected) {
+            directory = selected;
+            location.textContent = selected;
+        }
+    };
     const handle = openDialog({
         title: "New project", size: "narrow", focus: () => name,
-        body: h("div", { css: { display: "grid", gap: "1rem" } }, labelled("Project name", name), labelled("Drawing unit", unit, { hint: "The unit drawings use. 3D models are always stored in metres." })),
-        actions: [{ label: "Create", kind: "primary", run: async () => ((await store.newProject(name.value.trim() || "Untitled project", unit.value, state === "discard")) ? true : undefined) }],
+        body: h("div", { css: { display: "grid", gap: "1rem" } }, labelled("Project name", name), labelled("Project location", location), labelled("Drawing unit", unit, { hint: "The unit drawings use. 3D models are always stored in metres." })),
+        actions: [{ label: "Create", kind: "primary", run: async () => ((await store.newProject(name.value.trim(), unit.value, state === "discard", directory)) ? true : undefined) }],
     });
     await handle.result;
 }
 export async function openProjectDialog(store) {
-    const state = await ensureClean(store);
-    if (!state)
+    const path = await pickFolder(store);
+    if (!path)
         return;
-    const recents = store.boot?.recent ?? [];
-    const path = h("input", { type: "text", placeholder: "Folder ending in .spadra", attrs: { autocomplete: "off" } });
-    let handle = null;
-    const open = (value) => store.openProject(value, state === "discard");
-    const list = recents.length
-        ? h("ul", { class: "recent-list" }, recents.map((r) => h("li", {}, h("button", { type: "button", on: { click: () => { void open(r.path).then((ok) => { if (ok)
-                    handle?.close(true); }); } } }, h("strong", { text: r.name }), h("span", { class: "path", text: r.path })))))
-        : h("p", { class: "muted", text: "No recent projects yet." });
-    handle = openDialog({
-        title: "Open project", size: "wide", focus: () => path,
-        body: h("div", { css: { display: "grid", gap: "1rem" } }, h("div", {}, h("h3", { text: "Recent projects" }), list), labelled("Or open by path", path, { hint: `Projects are kept in ${store.boot?.storage.projectsDir ?? "the SPADRA data folder"}. A bare folder name is looked up there.` })),
-        actions: [{ label: "Open", kind: "primary", run: async () => (path.value.trim() ? ((await open(path.value.trim())) ? true : undefined) : (toast("Choose a recent project or enter a path.", { kind: "info" }), undefined)) }],
-    });
-    await handle.result;
+    const state = await ensureClean(store);
+    if (state)
+        await store.openProject(path, state === "discard");
 }
 /** The row of the Project Browser that a check finding is about: an element, a view or a sheet. */
 export function findingTarget(store, ref) {

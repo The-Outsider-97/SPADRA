@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from typing import Any
 
 from ..tools.errors import BadRequest, Conflict, NotFound
@@ -31,12 +32,38 @@ def bootstrap(app: SpadraApp, req: Request) -> Any:
         return app.bootstrap()
 
 
+@router.route("GET", "/api/reference-lines")
+def reference_lines(app: SpadraApp, req: Request) -> Any:
+    from . import elements as E
+    with app.lock:
+        project = app.require()
+        hosts = E.all_ids(project.model, metadata={f"{E.NS}:category": "reference_line"})
+        return {"lines": [{"id": oid, "name": project.model.get(oid)["name"]} for oid in hosts],
+                "hosted": list(project.manifest.get("reference_hosts", {}))}
+
+
+@router.route("POST", "/api/project/folders")
+def project_folders(app: SpadraApp, req: Request) -> Any:
+    from .project_picker import list_folders, pick_folder
+    body = req.json()
+    recent = app.recents()
+    initial = Path(recent[0]["path"]).parent if recent else app.projects_dir
+    if not initial.is_dir():
+        initial = Path.home()
+    if body.get("native") is True:
+        return pick_folder(initial, "Choose project location" if body.get("destination") else "Choose a .spadra project folder")
+    path = Path(text(body["path"], "path", 32767)) if body.get("path") else initial
+    return list_folders(path)
+
+
 @router.route("POST", "/api/project/new")
 def project_new(app: SpadraApp, req: Request) -> Any:
     body = req.json()
     with app.lock:
         project = app.new_project(text(body.get("name", "Untitled project"), "name", 80), choice(body.get("unit", "mm"), UNITS, "unit"),
-                                  discard=boolean(body.get("discard", False), "discard"))
+                                  discard=boolean(body.get("discard", False), "discard"),
+                                  directory=text(body["directory"], "directory", 32767) if body.get("directory") else None,
+                                  persist=boolean(body.get("persist", False), "persist"))
         return created(project.summary())
 
 
@@ -44,7 +71,7 @@ def project_new(app: SpadraApp, req: Request) -> Any:
 def project_open(app: SpadraApp, req: Request) -> Any:
     with app.lock:
         body = req.json()
-        return app.open_project(text(body.get("path"), "path", 1024), discard=boolean(body.get("discard", False), "discard")).summary()
+        return app.open_project(text(body.get("path"), "path", 32767), discard=boolean(body.get("discard", False), "discard")).summary()
 
 
 @router.route("POST", "/api/project/save")
@@ -116,7 +143,11 @@ def scene(app: SpadraApp, req: Request) -> Any:
             seconds = float(t) if t not in (None, "") else None
         except ValueError:
             raise BadRequest("time must be a number of seconds") from None
-        return app.require().scene_data(app.settings.max_scene_vertices, seconds)
+        project = app.require()
+        result = project.scene_data(app.settings.max_scene_vertices, seconds)
+        if req.query.get("view") and not project.view(req.query["view"]).get("show_references", True):
+            result["references"] = []
+        return result
 
 
 @router.route("GET", "/api/animation")

@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import shutil
+from datetime import datetime, timezone
 import secrets
 import sys
 import threading
@@ -84,11 +87,29 @@ class SpadraApp:
             raise BadRequest("No project is open", hint="Create or open a project first")
         return self.project
 
-    def new_project(self, name: str, unit: str, *, discard: bool = False) -> Project:
+    def new_project(self, name: str, unit: str, *, discard: bool = False, directory: str | None = None, persist: bool = False) -> Project:
         if not discard:
             self._refuse_if_unsaved()
-        self.project = self._adopt(Project.create(name, unit=unit, undo_depth=self.settings.undo_depth))
-        self.provenance.on_new(self.project)
+        candidate = self._adopt(Project.create(name, unit=unit, undo_depth=self.settings.undo_depth))
+        if persist:
+            parent = Path(directory) if directory else self.projects_dir
+            if directory and not parent.is_dir():
+                raise BadRequest("Choose an existing project location")
+            target = parent / f"{slug(name)}{SUFFIX}"
+            try:
+                target.mkdir(parents=not directory, exist_ok=False)
+            except FileExistsError as exc:
+                raise Conflict("A folder with this project name already exists") from exc
+            try:
+                self.provenance.on_new(candidate)
+                candidate.save(target)
+            except Exception:
+                shutil.rmtree(target)
+                raise
+            self.remember(target)
+        else:
+            self.provenance.on_new(candidate)
+        self.project = candidate
         self.history_check = {"state": "new"}
         return self.project
 
@@ -164,13 +185,13 @@ class SpadraApp:
         except (OSError, ValueError):
             return []
         items = data if isinstance(data, list) else []
-        return [i for i in items if isinstance(i, dict) and isinstance(i.get("path"), str) and Path(i["path"]).is_dir()][: self.settings.recent_projects]
+        return [i for i in items if isinstance(i, dict) and isinstance(i.get("path"), str) and isinstance(i.get("name"), str) and i["path"]][: self.settings.recent_projects]
 
     def remember(self, folder: Path) -> None:
         if self.settings.recent_projects <= 0:
             return
-        entry = {"path": str(folder), "name": folder.stem}
-        items = [entry] + [i for i in self.recents() if i["path"] != entry["path"]]
+        entry = {"path": str(folder.resolve()), "name": folder.stem, "accessed": datetime.now(timezone.utc).isoformat()}
+        items = [entry] + [i for i in self.recents() if os.path.normcase(os.path.abspath(i["path"])) != os.path.normcase(entry["path"])]
         try:
             atomic_write_json(self.recent_path, items[: self.settings.recent_projects])
         except OSError:

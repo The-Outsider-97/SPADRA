@@ -94,6 +94,7 @@ before(async () => {
   page.on("console", (m) => { if (m.type() === "error") problems.push(`console: ${m.text()} ${m.location().url}`); });
   if (process.env.SPADRA_DEBUG) page.on("response", async (r) => { if (r.status() >= 400) console.error("HTTP", r.status(), r.request().method(), r.url().split("/api")[1], (r.request().postData() ?? "").slice(0, 700), (await r.text()).slice(0, 300)); });
   await page.goto(url);
+  await page.getByRole("button", { name: "New Project", exact: true }).click();
   await page.getByRole("button", { name: "Create" }).click(); await settle();
   const l1 = (await api("/project/tree")).levels[0].id, room = [[0, 0], [8000, 0], [8000, 5000], [0, 5000]];
   for (let i = 0; i < 4; i++) await cmd("model.add_wall", { start: room[i], end: room[(i + 1) % 4], level: l1, thickness: 250, height: 3.2 });

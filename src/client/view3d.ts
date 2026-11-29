@@ -431,7 +431,7 @@ export class ModelView {
     }
     if (this.store.tool === "measure" && !g) { this.measure?.move(x, y); return; }
     const tool = this.store.tool;
-    if (tool === "wall" || tool === "beam" || tool === "column" || tool === "floor" || tool === "roof" || tool === "section") this.ground = this.groundPoint(x, y, e.shiftKey);
+    if (tool === "reference_line" || tool === "wall" || tool === "beam" || tool === "column" || tool === "floor" || tool === "roof" || tool === "section") this.ground = this.groundPoint(x, y, e.shiftKey);
     else if (tool === "door" || tool === "window") {
       const hit = this.hitAt(x, y, "wall");
       this.hover = hit?.id ?? null; this.openingAt = hit?.point ?? null;
@@ -469,6 +469,17 @@ export class ModelView {
     if (cube) { this.cam.yaw = cube.yaw; this.cam.pitch = cube.pitch; this.draw(); return; }
     const tool = this.store.tool;
     if (tool === "measure") { await this.measure?.click(); return; }
+    if (tool === "reference_line") {
+      const point = this.hitAt(x, y)?.point ?? this.groundPoint(x, y, e.shiftKey);
+      if (!point) return;
+      if (!this.wallStart) this.wallStart = point;
+      else {
+        const scale = 1000 / MM_PER[this.store.unit];
+        const result = await this.store.run("model.add_reference_line", { start: this.wallStart.map(v => v*scale), end: point.map(v => v*scale) });
+        if (result) this.wallStart = null;
+      }
+      this.draw(); return;
+    }
     if (tool === "wall") { await this.placeWall(this.groundPoint(x, y, e.shiftKey)); return; }
     if (tool === "beam") { await this.placeBeam(this.groundPoint(x, y, e.shiftKey)); return; }
     if (tool === "column") { await this.placeColumn(this.groundPoint(x, y, false)); return; }
@@ -657,6 +668,23 @@ export class ModelView {
       }
       if (Number.isFinite(best)) hits.push({ id: d.id, distance: best,
         point: [ray.origin[0] + ray.dir[0] * best, ray.origin[1] + ray.dir[1] * best, ray.origin[2] + ray.dir[2] * best] });
+    }
+    if (!only && !this.clean) {
+      for (const d of this.store.scene?.references ?? []) {
+        let best: { id: string; point: Pt3; distance: number } | undefined;
+        for (let i = 1; i < d.points.length; i++) {
+          const a = d.points[i-1]!, b = d.points[i]!;
+          const p = this.project(a), q = this.project(b);
+          if (!p || !q) continue;
+          const dx = q[0]-p[0], dy = q[1]-p[1];
+          const t = Math.max(0, Math.min(1, ((x-p[0])*dx+(y-p[1])*dy)/(dx*dx+dy*dy || 1)));
+          if (Math.hypot(x-p[0]-t*dx, y-p[1]-t*dy) > 6) continue;
+          const point: Pt3 = [a[0]+t*(b[0]-a[0]), a[1]+t*(b[1]-a[1]), a[2]+t*(b[2]-a[2])];
+          const distance = Math.hypot(point[0]-ray.origin[0], point[1]-ray.origin[1], point[2]-ray.origin[2]);
+          if (!best || distance < best.distance) best = { id: d.id, point, distance };
+        }
+        if (best) hits.push(best);
+      }
     }
     return hits.sort((a, b) => a.distance - b.distance || a.id.localeCompare(b.id));
   }
@@ -1232,10 +1260,20 @@ export class ModelView {
     ctx.clearRect(0, 0, this.width, this.height);
     const font = this.css("--font-ui", "sans-serif");
     const ink = this.css("--ink", "#1a1d23"), select = this.css("--select", "#1a5fd1");
+    if (!this.clean) {
+      for (const datum of this.store.scene?.references ?? []) {
+        const points = datum.points.map(p => this.project(p));
+        ctx.strokeStyle = this.store.selection?.kind === "model" && this.store.selection.ids.includes(datum.id) ? select : "#148949";
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        points.forEach((p, i) => { if (p) { if (i && points[i - 1]) ctx.lineTo(...p); else ctx.moveTo(...p); } });
+        ctx.stroke();
+      }
+    }
     this.paintPlacement(ctx, font, select);
     if (!this.clean) { this.paintRelations(ctx); this.measure?.paint(ctx, font, select, this.css("--paper", "#fff"), ink); }
     // wall rubber band
-    if ((this.store.tool === "wall" || this.store.tool === "beam" || this.store.tool === "column" || this.store.tool === "section") && this.ground) {
+    if ((this.store.tool === "reference_line" || this.store.tool === "wall" || this.store.tool === "beam" || this.store.tool === "column" || this.store.tool === "section") && this.ground) {
       const g = this.project(this.ground);
       if (g) { ctx.strokeStyle = select; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(g[0], g[1], 5, 0, Math.PI * 2); ctx.stroke(); }
       if (this.wallStart && g) {

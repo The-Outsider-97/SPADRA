@@ -228,6 +228,21 @@ def _line(ctx: "_Context", oid: str, before: Sequence[Sequence[float]]) -> None:
     E._attach(ctx.project, oid, {"start": ctx.plane.point(E.m(meta, "start")), "end": ctx.plane.point(E.m(meta, "end"))})
 
 
+def _reference(ctx: "_Context", oid: str, before: Sequence[Sequence[float]]) -> None:
+    from . import reference_lines as RL
+    meta = E.meta_of(ctx.project, oid)
+    if E.category(ctx.project, oid) == "reference_arc":
+        RL.arc(ctx.project, {"centre": ctx.plane.vertex(E.m(meta, "centre")),
+                             "bearing": math.degrees(ctx.plane.angle(math.radians(E.m(meta, "bearing")))) % 360,
+                             "sweep": -E.m(meta, "sweep")}, 1, oid)
+    else:
+        normal = E.m(meta, "orientation")
+        endpoint = ctx.plane.point(normal)
+        origin = ctx.plane.point([0, 0])
+        direction = [endpoint[0]-origin[0], endpoint[1]-origin[1], normal[2]]
+        RL.update(ctx.project, {"orientation": direction, **{k: ctx.plane.vertex(E.m(meta, k)) for k in ("start", "end")}}, 1, oid)
+
+
 def _stair(ctx: "_Context", oid: str, before: Sequence[Sequence[float]]) -> None:
     meta = E.meta_of(ctx.project, oid)
     E._attach(ctx.project, oid, {"start": ctx.plane.point(E.m(meta, "start")), "angle": ctx.plane.angle(float(E.m(meta, "angle", 0.0)))})
@@ -255,6 +270,7 @@ def _form(ctx: "_Context", oid: str, before: Sequence[Sequence[float]]) -> None:
 #: category -> (handler, does it need its surface compared with the reflection afterwards)
 _HANDLERS: dict[str, tuple[Any, bool]] = {
     "floor": (_region, False), "roof": (_region, False), "room": (_region, False),
+    "reference_line": (_reference, False), "reference_arc": (_reference, False),
     "column": (_column, True), "beam": (_line, True), "grid": (_line, False),
     "stair": (_stair, True), "generic": (_generic, True), "extrusion": (_form, True), "void": (_form, True),
 }

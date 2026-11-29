@@ -81,6 +81,7 @@ before(async () => {
   page.on("console", (m) => { if (m.type() === "error") problems.push(`console: ${m.text()} ${m.location().url}`); });
   page.on("response", (r) => { if (r.status() >= 400 && !r.url().includes("/api/")) problems.push(`http ${r.status()} ${r.url()}`); });
   await page.goto(url);
+  await page.getByRole("button", { name: "New Project", exact: true }).click();
   await page.getByRole("button", { name: "Create" }).click();
   await page.getByRole("treeitem", { name: /^3D Model/ }).first().waitFor(); await settle();
 });

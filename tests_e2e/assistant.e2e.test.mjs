@@ -69,6 +69,7 @@ before(async () => {
   page.on("pageerror", (e) => problems.push(`pageerror: ${e.message}`));
   page.on("console", (m) => { if (m.type() === "error" && !/status of (400|409|503)/.test(m.text())) problems.push(`console: ${m.text()} ${m.location().url}`); });
   await page.goto(url);
+  await page.getByRole("button", { name: "New Project", exact: true }).click();
   await page.getByRole("button", { name: "Create" }).click(); await settle();
   caps = (await api("/bootstrap")).capabilities;
   level = (await api("/project/tree")).levels[0].id;

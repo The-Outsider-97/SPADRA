@@ -717,12 +717,28 @@ export class DrawingView {
             case "hatch":
                 await this.hatchClick(view, raw);
                 break;
+            case "reference_arc": {
+                if (this.pts.length < 2) {
+                    this.pts.push(p);
+                    break;
+                }
+                const centre = this.pts[0], start = this.pts[1];
+                const angle = (q) => Math.atan2(q[1] - centre[1], q[0] - centre[0]) * 180 / Math.PI;
+                const result = await this.store.run("model.add_reference_arc", { centre, radius: dist(centre, start),
+                    bearing: angle(start), sweep: (angle(p) - angle(start) + 360) % 360, level: this.data?.view.level_id });
+                if (result) {
+                    this.pts = [];
+                    await this.store.select({ kind: "model", ids: [result.result.id] });
+                }
+                break;
+            }
+            case "reference_line":
             case "grid": {
                 if (!last) {
                     this.pts = [p];
                     break;
                 }
-                const out = await this.store.run("model.add_grid", { start: last, end: p });
+                const out = await this.store.run(tool === "grid" ? "model.add_grid" : "model.add_reference_line", { start: last, end: p, level: this.data?.view.level_id, ...(this.data?.projection ? { view } : {}) });
                 const id = out?.result?.id;
                 this.pts = [];
                 if (id)
@@ -942,7 +958,7 @@ export class DrawingView {
         if (!ids.length)
             return [];
         const out = [];
-        const wall = ids.length === 1 ? data.model.find((w) => w.id === ids[0] && w.axis && (w.category === "wall" || w.category === "grid")) : undefined; // a strip foundation has an axis to snap to, but no ends to stretch
+        const wall = ids.length === 1 ? data.model.find((w) => w.id === ids[0] && w.axis && (w.category === "wall" || w.category === "grid" || w.category === "reference_line")) : undefined; // a strip foundation has an axis to snap to, but no ends to stretch
         if (wall?.axis) {
             const axis = wall.axis;
             for (const end of ["a", "b"])
@@ -985,8 +1001,8 @@ export class DrawingView {
     /** Send a finished handle drag to the server. */
     async commitEdit(ed) {
         if (ed.kind === "end") {
-            const grid = this.data?.model.find((w) => w.id === ed.id)?.category === "grid";
-            await this.store.run(grid ? "model.set_grid" : "model.set_wall_ends", { id: ed.id, [ed.end === "a" ? "start" : "end"]: ed.now });
+            const category = this.data?.model.find((w) => w.id === ed.id)?.category;
+            await this.store.run(category === "reference_line" ? "model.set_reference_line" : category === "grid" ? "model.set_grid" : "model.set_wall_ends", { id: ed.id, [ed.end === "a" ? "start" : "end"]: ed.now });
         }
         else if (ed.kind === "outline") {
             const next = this.outlineAfter(ed);
@@ -1037,11 +1053,11 @@ export class DrawingView {
             return;
         const unit = this.store.unit;
         const current = Math.round(dist(box.a, box.b) * 1000) / 1000;
-        const grid = this.data?.model.find((w) => w.id === box.id)?.category === "grid";
-        if (grid) {
-            const length = await numberPrompt({ title: "Grid length", label: "Length", unit, value: current, confirmLabel: "Set length" });
+        const category = this.data?.model.find((w) => w.id === box.id)?.category;
+        if (category === "grid" || category === "reference_line") {
+            const length = await numberPrompt({ title: category === "grid" ? "Grid length" : "Reference line length", label: "Length", unit, value: current, confirmLabel: "Set length" });
             if (length !== null && Math.abs(length - current) >= 1e-9)
-                await this.store.run("model.set_grid", { id: box.id, length });
+                await this.store.run(category === "grid" ? "model.set_grid" : "model.set_reference_line", { id: box.id, length });
             return;
         }
         const raw = await promptDialog({ title: "Wall length", label: `Length (${unit}) or formula (=expression)`,
@@ -1440,7 +1456,8 @@ export class DrawingView {
                 if (w)
                     candidates.splice(foundation, 0, w);
             }
-            return candidates;
+            const datums = projection.reference_datums?.filter(d => d.segments.some(([a, b]) => distToSegment(world, a, b) <= tolerance)) ?? [];
+            return [...datums.map(d => ({ id: d.id, category: d.category })), ...candidates];
         }
         const priority = (category) => ({ door: 0, window: 0, wall: 1, structural: 2, column: 2, foundation: 3,
             gutter: 4, downpipe: 4, floor: 5, roof: 5, room: 6 }[category] ?? 4);
@@ -1531,6 +1548,9 @@ export class DrawingView {
     /** How far a point is from a model element on the plan; a door is also hit on its open leaf. */
     modelDistance(w, p) {
         const s = w.symbol;
+        if (w.category === "reference_arc") {
+            return w.polygon.slice(1).reduce((distance, q, i) => Math.min(distance, distToSegment(p, w.polygon[i], q)), Infinity);
+        }
         const base = polygonDistance(p, w.polygon);
         return (w.category === "door" || w.category === "window") && s?.hinge && s.leaf_end ? Math.min(base, distToSegment(p, s.hinge, s.leaf_end)) : base;
     }
@@ -1932,7 +1952,7 @@ export class DrawingView {
             ctx.stroke();
         }
         const ends = list.filter((x) => x.shape === "square");
-        const wall = this.edit?.kind === "end" ? null : ends.length === 2 && !this.markSel ? this.data?.model.find((w) => w.axis && (w.category === "wall" || w.category === "grid") && this.allSelectedIds()[0] === w.id) : undefined;
+        const wall = this.edit?.kind === "end" ? null : ends.length === 2 && !this.markSel ? this.data?.model.find((w) => w.axis && (w.category === "wall" || w.category === "grid" || w.category === "reference_line") && this.allSelectedIds()[0] === w.id) : undefined;
         if (wall?.axis && !this.edit)
             this.paintLength(wall.axis.a, wall.axis.b, wall.axis.thickness, wall.id, k, true);
         const placed = this.data?.model.find((w) => w.category === "wall" && w.reference && this.allSelectedIds().includes(w.id));
@@ -2114,6 +2134,14 @@ export class DrawingView {
                 ctx.fillStyle = k.muted;
                 ctx.fillText(levelLabel(l.name, l.z, mmPerUnit), x0 - 6, y - 2);
             }
+        }
+        for (const d of pr.reference_datums ?? []) {
+            ctx.strokeStyle = sel.has(d.id) ? k.select : "#148949";
+            ctx.setLineDash([]);
+            ctx.beginPath();
+            for (const [a, b] of d.segments)
+                this.line(a, b);
+            ctx.stroke();
         }
         this.paintGridMarks(pr, k);
         const screen = (t) => { for (let i = 0; i < t.length; i += 2) {
@@ -2610,6 +2638,25 @@ export class DrawingView {
         }
         if (w.category === "stair") {
             this.paintStair(w, trace, color, selected, k);
+            return;
+        }
+        if (w.category === "reference_arc") {
+            ctx.strokeStyle = selected ? color : "#148949";
+            ctx.setLineDash([]);
+            ctx.beginPath();
+            w.polygon.forEach((p, i) => { const [x, y] = this.toScreen(p); if (i)
+                ctx.lineTo(x, y);
+            else
+                ctx.moveTo(x, y); });
+            ctx.stroke();
+            return;
+        }
+        if (w.category === "reference_line" && w.axis) {
+            ctx.strokeStyle = selected ? color : "#148949";
+            ctx.setLineDash([]);
+            ctx.beginPath();
+            this.line(w.axis.a, w.axis.b);
+            ctx.stroke();
             return;
         }
         if (w.category === "grid") {
@@ -3125,7 +3172,7 @@ export class DrawingView {
         ctx.setLineDash([6, 4]);
         ctx.beginPath();
         const first = this.pts[0];
-        if (tool === "line" || tool === "polyline" || tool === "floor" || tool === "roof" || tool === "room" || tool === "section" || tool === "grid" || tool === "stair" || tool === "wall" || tool === "curtainwall" || tool === "curtainwallrun" || tool === "extrude" || tool === "void" || tool === "sweep") {
+        if (tool === "line" || tool === "polyline" || tool === "floor" || tool === "roof" || tool === "room" || tool === "section" || tool === "reference_line" || tool === "grid" || tool === "stair" || tool === "wall" || tool === "curtainwall" || tool === "curtainwallrun" || tool === "extrude" || tool === "void" || tool === "sweep") {
             const all = [...this.pts, p, ...((tool === "floor" || tool === "roof" || tool === "room" || tool === "extrude" || tool === "void") && this.pts.length > 1 ? [first] : [])];
             for (let i = 0; i + 1 < all.length; i++)
                 this.line(all[i], all[i + 1]);
@@ -3229,6 +3276,7 @@ export class DrawingView {
             case "floor":
             case "roof":
             case "room":
+            case "reference_line":
             case "grid":
             case "stair":
             case "wall":
@@ -3308,6 +3356,8 @@ export class DrawingView {
     updateHint() {
         const n = this.pts.length;
         const hints = {
+            reference_arc: ["Pick the arc centre.", "Pick the start to set the radius.", "Pick the ending direction counterclockwise."][n] ?? "",
+            reference_line: n ? "Pick the end of the reference line." : "Pick the start of the reference line.",
             measure: "Measure on the plan: pick points (they snap to corners, ends and the grid). Enter finishes a path or closes an outline, Backspace undoes a pick, Esc starts again.",
             select: this.data?.projection ? "Click an element to select it. Sections and elevations are drawn from the model: change the model to change them." : "Click to select, drag a window to select several, drag an element to move it. Drag the square grips to stretch a wall or a section line, the round one to rotate. Click a wall's length to type a new one. Shift+double-click selects connected walls. Double-click a section line to open it; select the line and press Shift+F to reverse the actual cut direction.",
             line: n ? "Pick the next point. Shift keeps it horizontal or vertical. Esc ends the chain." : "Pick the first point of the line.",
