@@ -67,6 +67,7 @@ from . import foundations as FD
 from . import forms as FX
 from . import design_spec as DSP
 from . import reconstruct as RC
+from . import georef as GR
 from . import arrays as AY
 from . import datums as DT
 from . import families as FM
@@ -528,6 +529,7 @@ class Project:
                 RS.reconcile(self)                                      # links and groups drop what the command deleted (nothing is left dangling)
                 AN.sync_tags(self)                                      # tags follow their elements inside the same command
                 DL.sync(self)                                           # dimensions on wall faces follow the faces (a layer added, a wall moved)
+                GR.reconcile(self)                                      # geometry references (faces, edges, vertices) follow the edited geometry, or say they cannot
         except Exception as exc:
             self._rollback(key, before, manifest_before)
             if self.observers:
@@ -2418,6 +2420,23 @@ class _Commands:
         as ``spadra:recon``. ``level``, ``origin_mm``, ``height`` (m) and ``min_confidence`` (elements below it are skipped and reported) are optional."""
         model = RC.validate_model(p.get("model"))
         return RC.build_plan(project, model, p, _Commands.model__add_wall, MM_PER[project.manifest["unit"]] / 1000.0)
+
+    @staticmethod
+    @command(_model_target("Bind geometry reference"))
+    def ref__bind(project: Project, p: dict[str, Any]) -> dict[str, Any]:
+        """Give a face, edge or vertex of an element a persistent id (see ``georef.py``): it follows the element through edits, undo and save, or reports why it cannot."""
+        return GR.bind(project, p)
+
+    @staticmethod
+    @command(_model_target("Re-bind geometry reference"))
+    def ref__rebind(project: Project, p: dict[str, Any]) -> dict[str, Any]:
+        """Point a split, merged, deleted or ambiguous face reference at the face a person chose; the reference keeps its id."""
+        return GR.rebind(project, p)
+
+    @staticmethod
+    @command(_model_target("Release geometry reference"))
+    def ref__release(project: Project, p: dict[str, Any]) -> dict[str, Any]:
+        return GR.release(project, p)
 
     @staticmethod
     @command(_model_target("Edit design specification"))
