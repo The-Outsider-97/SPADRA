@@ -461,6 +461,13 @@ def project_view(project: Any, view: Mapping[str, Any], f: float) -> dict[str, A
                 clipped.append([[fr.across(q)*f, q[2]*f] for q in segment])
         if clipped:
             refs.append({"id": datum["id"], "category": datum["category"], "segments": clipped})
+    for datum in refs:
+        for segment in datum["segments"]:
+            for x, y in segment:
+                xs.append(x)
+                ys.append(y)
+    if xs:
+        out["bounds"] = [[min(xs), min(ys)], [max(xs), max(ys)]]
     out["reference_datums"] = refs
     out["grid_marks"] = DT.grid_marks(project, fr, f)                        # the grids that meet this picture, so a change to a grid reaches every view
     if fr.cut:

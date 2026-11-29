@@ -71,7 +71,7 @@ export function projectionAt(projection: Projection, p: Pt, tolerance = 0): stri
 
 /** Points worth snapping to: the corners of every cut loop and the end points of every drawn line. */
 export function snapPolygons(projection: Projection): Pt[][] {
-  const out: Pt[][] = [];
+  const out: Pt[][] = (projection.reference_datums ?? []).flatMap(d => d.segments);
   for (const item of projection.items) {
     for (const loop of item.cut) out.push(loop);
     for (const e of item.edges) out.push([[e[0] ?? 0, e[1] ?? 0], [e[2] ?? 0, e[3] ?? 0]]);

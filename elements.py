@@ -2719,7 +2719,7 @@ def set_property(project: Any, oid: str, key: str, value: Any, *, from_formula: 
     meta = meta_of(project, oid)
     cat = m(meta, "category")
     values: dict[str, Any] = {}
-    if cat in ("reference_line", "reference_arc") and key == "pinned":
+    if cat in ("reference_line", "reference_arc", "reference_polyline") and key == "pinned":
         _attach(project, oid, {"pinned": _choice(value, ("pinned", "free"), "position") == "pinned"})
         return
     if not from_formula and isinstance(value, str):
@@ -3090,6 +3090,15 @@ def set_property(project: Any, oid: str, key: str, value: Any, *, from_formula: 
         from . import arrays as AY
         AY.set_property(project, oid, key, value)
         return
+    elif cat == "reference_polyline":
+        from .reference_lines import polyline
+        parts = key.split("_")
+        points = [list(q) for q in m(meta, "points")]
+        if len(parts) != 3 or parts[0] != "vertex" or not parts[1].isdigit() or int(parts[1]) >= len(points) or parts[2] not in ("x", "y", "z"):
+            raise BadRequest("Choose a reference vertex coordinate")
+        points[int(parts[1])]["xyz".index(parts[2])] = number(value, key, -1e9, 1e9) * .001
+        polyline(project, {"points": points}, 1, oid)
+        return
     elif cat == "reference_arc":
         from .reference_lines import arc
         if key not in ("radius", "bearing", "sweep"):
@@ -3203,6 +3212,11 @@ def move(project: Any, oid: str, dx: float, dy: float, dz: float) -> None:
     elif cat == "curtainwall":
         from . import curtainwall as CW
         CW.move(project, oid, meta, dx, dy, dz)
+    elif cat == "reference_polyline":
+        from .reference_lines import polyline
+        points = [[v+d for v, d in zip(q, (dx, dy, dz))] for q in m(meta, "points")]
+        polyline(project, {"points": points}, 1, oid)
+        return
     elif cat == "reference_arc":
         from .reference_lines import arc
         arc(project, {"centre": [v+d for v, d in zip(m(meta, "centre"), (dx, dy, dz))]}, 1, oid)
@@ -3261,6 +3275,11 @@ def rotate(project: Any, oid: str, angle: float, centre: tuple[float, float], re
         raise BadRequest(f"A {cat} turns with its roof: select the roof to rotate it")
     if cat == "array":
         raise BadRequest("An array has no place of its own: turn its source and the array follows (or release the array first)")
+    if cat == "reference_polyline":
+        from .reference_lines import polyline
+        points = [[*_turn(q, angle, centre), q[2]] for q in m(meta, "points")]
+        polyline(project, {"points": points}, 1, oid)
+        return
     if cat == "reference_arc":
         from .reference_lines import arc
         c = m(meta, "centre")
@@ -4109,9 +4128,9 @@ def _properties(project: Any, oid: str) -> dict[str, Any]:
     name_row = {"key": "name", "label": "Name", "type": "text", "value": obj["name"]}
     mm = lambda v: f"{v * 1000:,.0f} mm"                                                    # noqa: E731
     volume = volume_row(project, oid) if cat not in ("room", "void") and not m(meta, "void_mode") else {}  # cutters are not billable solids
-    if cat == "reference_arc":
-        from .reference_lines import arc_properties
-        return arc_properties(project, oid, out)
+    if cat in ("reference_arc", "reference_polyline"):
+        from .reference_lines import curve_properties
+        return curve_properties(project, oid, out)
     if cat == "reference_line":
         from .reference_lines import properties
         return properties(project, oid, out)

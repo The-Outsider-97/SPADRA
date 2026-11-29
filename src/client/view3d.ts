@@ -127,6 +127,7 @@ export class ModelView {
         pick("wall.reference", "Reference line", [["near", "Near face"], ["centre", "Centre"], ["far", "Far face"]]), num("wall.offset", "Offset (mm)", "0", "-100000", "10")),
       group("door", "Click on a wall to place a door.", num("door.width", "Width (mm)", "900", "100", "50"), num("door.height", "Height (mm)", "2100", "100", "50")),
       group("window", "Click on a wall to place a window.", num("window.width", "Width (mm)", "1200", "100", "50"), num("window.height", "Height (mm)", "1200", "100", "50"), num("window.sill", "Sill (mm)", "900", "0", "50")),
+      group("reference_polyline", "Pick reference vertices. Enter or double-click finishes, Esc cancels."),
       group("floor", "Click the corners. Enter or double-click finishes, Esc cancels.", num("floor.thickness", "Thickness (mm)", "200", "10", "10")),
       group("roof", "Click the corners (four, at right angles, for a shed, gable or hip roof). Enter or double-click finishes. Change the type and the pitch later in Properties.", pick("roof.kind", "Roof", [["flat", "Flat"], ["shed", "Shed"], ["gable", "Gable"], ["hip", "Hip"]]),
         num("roof.pitch", "Pitch (°)", "30", "1", "1"), num("roof.thickness", "Thickness (mm)", "200", "10", "10")),
@@ -408,7 +409,7 @@ export class ModelView {
     c.addEventListener("pointerup", (e) => { void this.up(e); });
     c.addEventListener("pointerleave", () => { this.hover = null; this.ground = null; this.openingAt = null; this.draw(); });
     c.addEventListener("dblclick", (e) => {
-      if (this.store.tool === "floor" || this.store.tool === "roof") { void this.commitOutline(); return; }
+      if (this.store.tool === "reference_polyline" || this.store.tool === "floor" || this.store.tool === "roof") { void this.commitOutline(); return; }
       if (this.store.tool === "select") { const [x, y] = this.pointer(e); void this.editPartAt(x, y); }
     });
     c.addEventListener("keydown", (e) => { void this.key(e); });
@@ -431,7 +432,7 @@ export class ModelView {
     }
     if (this.store.tool === "measure" && !g) { this.measure?.move(x, y); return; }
     const tool = this.store.tool;
-    if (tool === "reference_line" || tool === "wall" || tool === "beam" || tool === "column" || tool === "floor" || tool === "roof" || tool === "section") this.ground = this.groundPoint(x, y, e.shiftKey);
+    if (tool === "reference_line" || tool === "wall" || tool === "beam" || tool === "column" || tool === "reference_polyline" || tool === "floor" || tool === "roof" || tool === "section") this.ground = this.groundPoint(x, y, e.shiftKey);
     else if (tool === "door" || tool === "window") {
       const hit = this.hitAt(x, y, "wall");
       this.hover = hit?.id ?? null; this.openingAt = hit?.point ?? null;
@@ -484,7 +485,7 @@ export class ModelView {
     if (tool === "beam") { await this.placeBeam(this.groundPoint(x, y, e.shiftKey)); return; }
     if (tool === "column") { await this.placeColumn(this.groundPoint(x, y, false)); return; }
     if (tool === "section") { await this.placeSection(this.groundPoint(x, y, e.shiftKey)); return; }
-    if (tool === "floor" || tool === "roof") { const p = this.groundPoint(x, y, false); if (p) { this.polyPts.push(p); this.draw(); } return; }
+    if (tool === "reference_polyline" || tool === "floor" || tool === "roof") { const p = this.groundPoint(x, y, false); if (p) { this.polyPts.push(p); this.draw(); } return; }
     if (tool === "door" || tool === "window") { await this.placeOpening(tool, this.hitAt(x, y, "wall")); return; }
     const candidates = this.hitCandidates(x, y);
     // Alt+click cycles through *every* solid under this ray, including a wall
@@ -525,7 +526,7 @@ export class ModelView {
   private async key(e: KeyboardEvent): Promise<void> {
     if (this.measure?.key(e)) { e.preventDefault(); return; }
     if (e.key === "Escape") { if (this.wallStart || this.polyPts.length) { this.wallStart = null; this.polyPts = []; this.draw(); } else this.store.setTool("select"); return; }
-    if (e.key === "Enter" && (this.store.tool === "floor" || this.store.tool === "roof")) { await this.commitOutline(); return; }
+    if (e.key === "Enter" && (this.store.tool === "reference_polyline" || this.store.tool === "floor" || this.store.tool === "roof")) { await this.commitOutline(); return; }
     if (e.key === "Home") { this.home(); return; }
     if (e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey)) {
       const id = this.selectedIds()[0], obj = this.drawables.find((d) => d.id === id);
@@ -842,6 +843,12 @@ export class ModelView {
   private async commitOutline(): Promise<void> {
     const tool = this.store.tool;
     const pts = this.polyPts.filter((p, i) => i === 0 || Math.hypot(p[0] - (this.polyPts[i - 1]?.[0] ?? p[0]), p[1] - (this.polyPts[i - 1]?.[1] ?? p[1])) > 1e-6);
+    if (tool === "reference_polyline") {
+      if (pts.length < 2) { toast("Pick at least two reference vertices.", { kind: "info" }); return; }
+      const scale = 1000 / MM_PER[this.store.unit];
+      if (await this.store.run("model.add_reference_polyline", { points: pts.map(p => p.map(v => v * scale)) })) this.polyPts = [];
+      this.draw(); return;
+    }
     if (pts.length < 3) { toast("An outline needs at least three corners.", { kind: "info" }); return; }
     const f = 1000 / MM_PER[this.store.unit];
     const points = pts.map((p) => [p[0] * f, p[1] * f]);
@@ -875,7 +882,7 @@ export class ModelView {
 
   private paint(): void {
     const tool = this.store.tool;
-    const hudTool = ["wall", "door", "window", "floor", "roof", "beam", "column", "section"].includes(tool);
+    const hudTool = ["reference_line", "reference_polyline", "wall", "door", "window", "floor", "roof", "beam", "column", "section"].includes(tool);
     this.hud.hidden = !hudTool;
     this.orbitButton?.setAttribute("aria-pressed", String(this.store.orbitSelection));
     for (const g of this.hudGroups) g.hidden = g.dataset["tool"] !== tool;
@@ -1307,11 +1314,11 @@ export class ModelView {
   private paintPlacement(ctx: CanvasRenderingContext2D, font: string, color: string): void {
     const tool = this.store.tool;
     ctx.strokeStyle = color; ctx.fillStyle = color; ctx.lineWidth = 1.5;
-    if ((tool === "floor" || tool === "roof") && (this.polyPts.length || this.ground)) {
+    if ((tool === "reference_polyline" || tool === "floor" || tool === "roof") && (this.polyPts.length || this.ground)) {
       const pts = [...this.polyPts, ...(this.ground ? [this.ground] : [])].map((p) => this.project(p)).filter((q): q is [number, number] => !!q);
       ctx.setLineDash([6, 4]); ctx.beginPath();
       pts.forEach((q, i) => { if (i) ctx.lineTo(q[0], q[1]); else ctx.moveTo(q[0], q[1]); });
-      if (this.polyPts.length > 1) ctx.lineTo((pts[0] ?? [0, 0])[0], (pts[0] ?? [0, 0])[1]);
+      if (tool !== "reference_polyline" && this.polyPts.length > 1) ctx.lineTo((pts[0] ?? [0, 0])[0], (pts[0] ?? [0, 0])[1]);
       ctx.stroke(); ctx.setLineDash([]);
       for (const q of pts) { ctx.beginPath(); ctx.arc(q[0], q[1], 3.5, 0, Math.PI * 2); ctx.fill(); }
     }

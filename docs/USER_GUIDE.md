@@ -20,13 +20,21 @@ Use **Save** to write changes. **Save As** creates a separate project. Before sw
 
 Two coincident endpoints are rejected. A line drawn directly in a section or elevation uses that view's plane. In a 3D view, pick points on model geometry or the ground. The application shows construction geometry as an editing overlay.
 
+In a level plan, you can also pick the start and press **Enter** to specify length, angle and inclination. For an arc, pressing **Enter** after picking the centre accepts the default one-metre radius and 90° sweep.
+
+## Draw and move a reference polyline
+
+Choose **Modifier → Reference Polyline** in a level plan or 3D view. Pick successive vertices, then press **Enter** or double-click to finish. **Esc** cancels the sketch. The connected segments form one model element. Select it to edit individual vertex coordinates in **Properties**.
+
+In a level plan, drag a reference segment to move the whole line, arc or polyline. For an exact displacement, select the reference and choose **Modifier → Move Reference**. Enter X, Y and Z offsets in project units. A pinned reference must be set to **Free** first. Use the view’s **Hide references** or **Show references** control to change visibility independently for each plan.
+
 ## Place a wall on a rotating reference plane
 
 1. Draw a horizontal reference line from the origin on Level 01.
 2. Select **Modifier → Work Plane**, choose the line, select **Creation plane**, then choose **Wall** and Level 01.
 3. In a millimetre project, enter start U/V of 0, 0 and end U/V of 2000, 0. Choose **Place**. The resulting wall is two metres long.
 4. Select the parent line and set **Angle** to 90°. The wall rotates with it around the start point. Undo restores both in one operation.
-5. To keep the wall independently, select it and choose **Detach from Plane**. Deleting a host with attached elements reports the dependents first.
+5. To keep the wall independently, select it and choose **Detach from Plane**. Deleting a host with attached elements reports the dependents first. To remove the whole hosted branch, select the reference, choose **Delete with Dependents** and confirm. Undo restores the branch and its links.
 
 The other plane choices are the perpendicular longitudinal plane and the two endpoint planes. A child reference line can use any of the four. A wall needs a horizontal baseline at its own level. When an edit would move its baseline away from that elevation, the transaction is refused.
 

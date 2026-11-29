@@ -750,7 +750,7 @@ class Project:
                              bottom_elevation=base_elevation + float(view.get("range_bottom", -0.2)),
                              depth_elevation=base_elevation + float(view.get("range_depth", -1.0)), context=context)
         if not view.get("show_references", True):
-            items = [item for item in items if item["category"] not in ("reference_line", "reference_arc")]
+            items = [item for item in items if item["category"] not in ("reference_line", "reference_arc", "reference_polyline")]
         return items, context
 
     def plan_overlay(self, view_id: str) -> list[dict[str, Any]]:
@@ -830,14 +830,15 @@ class Project:
                             **related.get(oid, {})})
         # Derived geometry, not the source's unmodified bounding box,
         # defines camera fit and zoom extent.
+        from .reference_lines import display_items
+        references = list(display_items(self))
         points = [vertex for item in objects for vertex in item["vertices"]]
+        points.extend(q for datum in references for q in datum["points"])
         bounds = None
         if points:
             lo = [min(v[i] for v in points) for i in range(3)]
             hi = [max(v[i] for v in points) for i in range(3)]
             bounds = [lo, hi]
-        from .reference_lines import display_items
-        references = list(display_items(self))
         return {"unit": "m", "revision": self.revision, "objects": objects, "bounds": bounds, "references": references}
 
     @staticmethod
@@ -2120,6 +2121,8 @@ class _Commands:
         if scope not in ("group", "member"):
             raise BadRequest("scope must be group or member")
         moved = RS.apply_move(project, ids, dx, dy, dz, groups=scope == "group")     # an element's position is its parameters, so they move, not just the geometry
+        from .reference_lines import move_hosted_references
+        move_hosted_references(project, moved, (dx, dy, dz))
         return {"id": ids[0], "ids": ids, "moved": moved}
 
     @staticmethod
@@ -2190,6 +2193,18 @@ class _Commands:
             raise NotFound(f"Element {oid} does not exist")
         if E.m(E.meta_of(project, oid), "pinned"):
             raise Conflict("Unpin the element before deleting it")
+        if p.get("include_reference_dependents") is True:
+            from . import reference_lines as refs
+            category = E.category(project, oid)
+            if category == "reference_arc":
+                refs.detach_arc(project, oid)
+            elif category in ("reference_line", "reference_polyline"):
+                refs.detach(project, oid)
+            elif oid in project.manifest.get("reference_hosts", {}):
+                refs.detach_hosted(project, oid)
+            else:
+                raise BadRequest("Select a reference or an element hosted on its plane")
+            return {"deleted": oid}
         dependents = [child for child, link in project.manifest.get("reference_hosts", {}).items() if link["host"] == oid]
         if dependents:
             names = ", ".join(project.model.get(child)["name"] for child in dependents[:4])
@@ -2889,10 +2904,18 @@ class _Commands:
             fr = D.frame_of(project.view(p["view"]))
             p = dict(p)
             for k in ("start", "end"):
+                if k not in p:
+                    continue
                 u, v = _point(p.get(k), k)
                 p[k] = [fr.ox / scale + fr.ux*u, fr.oy / scale + fr.uy*u, v]
             p["orientation"] = [fr.fx, fr.fy, 0]
         return update(project, p, scale)
+
+    @staticmethod
+    @command(_model_target("Add reference polyline"))
+    def model__add_reference_polyline(project: Project, p: dict[str, Any]) -> dict[str, Any]:
+        from .reference_lines import polyline
+        return polyline(project, p, MM_PER[project.manifest["unit"]] / 1000)
 
     @staticmethod
     @command(_model_target("Add reference arc"))

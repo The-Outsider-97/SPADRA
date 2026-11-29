@@ -19,7 +19,7 @@ import type {
 export type Tool =
   | "select" | "line" | "polyline" | "rectangle" | "circle" | "dimension" | "text" | "wall" | "curtainwall" | "curtainwallrun"
   | "offset" | "trim" | "extend" | "fillet" | "mirror" | "hatch"
-  | "door" | "window" | "floor" | "roof" | "beam" | "column" | "room" | "section" | "reference_line" | "reference_arc" | "grid" | "stair" | "family" | "tag" | "rotate" | "extrude" | "void" | "sweep" | "measure";
+  | "door" | "window" | "floor" | "roof" | "beam" | "column" | "room" | "section" | "reference_line" | "reference_polyline" | "reference_arc" | "grid" | "stair" | "family" | "tag" | "rotate" | "extrude" | "void" | "sweep" | "measure";
 
 export type Selection =
   /** ``part`` picks one component of an assembly (a downpipe fitting, a curtain-wall panel or member); Properties then edits that component. */
