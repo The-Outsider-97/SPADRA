@@ -17,6 +17,7 @@ import { optimizeDialog, scriptsDialog, stairDesignDialog } from "./parametric_u
 import { reconstructDialog } from "./reconstruct_ui.js";
 import { propertiesDialog, recoverDialog } from "./project_dialogs.js";
 import { appearanceDialog, arrayDialog, releaseArray, modifierDialog, ensureClean, newProjectDialog, numberPrompt, openProjectDialog, reviewDialog } from "./dialogs.js";
+import { referencePlaneDialog } from "./reference_ui.js";
 import { mirrorElements } from "./transfer_ui.js";
 import { downpipeDialog, drainageDialog, drainDialog, gutterDialog, roofEndDialog } from "./gutters.js";
 import { curtainWallDialog } from "./curtainwall.js";
@@ -629,7 +630,11 @@ export class Shell {
                 const twoPicked = kind === "3d" ? models.length >= 2 : onDrawing && drawings.length >= 2;
                 const choose = (op) => () => modifierDialog(store, op);
                 return [
-                    [T("boolean", "Boolean", "boolean", !!store.project && twoPicked, { run: choose("boolean"),
+                    [T("reference_line", "Reference Line", "line", kind === "drawing" || kind === "3d", { tool: "reference_line" }),
+                        T("reference_plane", "Work Plane", "grid", !!store.project, { run: () => { void referencePlaneDialog(store); } }),
+                        T("detach_reference", "Detach from Plane", "link", models.length === 1, { run: () => { void store.run("model.detach_reference", { id: models[0] }); } }),
+                        T("reference_arc", "Reference Arc", "circle", onPlan, { tool: "reference_arc" }),
+                        T("boolean", "Boolean", "boolean", !!store.project && twoPicked, { run: choose("boolean"),
                             note: "Select source then operand; Union, Subtract or Intersection through the native SGEO/SDRW evaluator" }),
                         T("trim", "Trim", "trim", onDrawing, { tool: "trim", note: "Trim eligible 2D linework against intersecting boundaries" }),
                         T("split", "Split", "split", modelPick, { run: choose("split"),

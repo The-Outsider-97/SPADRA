@@ -63,7 +63,7 @@ before(async () => {
   page.on("pageerror", (e) => problems.push(`pageerror: ${e.message}`));
   page.on("console", (m) => { if (m.type() === "error") problems.push(`console: ${m.text()} ${m.location().url}`); });
   await page.goto(url);
-  await page.getByRole("button", { name: "Create" }).click(); await settle();
+  await api("/project/new", { method: "POST", body: JSON.stringify({ name: "Untitled project", unit: "mm" }) }); await page.reload(); await settle();
   level = (await api("/project/tree")).levels[0].id;
 });
 after(async () => { await browser?.close(); server?.kill(); if (dataDir) rmSync(dataDir, { recursive: true, force: true }); });

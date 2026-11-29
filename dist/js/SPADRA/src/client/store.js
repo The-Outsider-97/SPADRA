@@ -390,8 +390,8 @@ export class Store {
         await handle.result;
     }
     // ------------------------------------------------------------------------------------------------------- project lifecycle
-    async newProject(name, unit, discard = false) {
-        const summary = await this.guard(() => this.api.post("/project/new", { name, unit, discard }), "Creating the project");
+    async newProject(name, unit, discard = false, directory) {
+        const summary = await this.guard(() => this.api.post("/project/new", { name, unit, discard, directory, persist: true }), "Creating the project");
         if (!summary)
             return false;
         this.project = summary;

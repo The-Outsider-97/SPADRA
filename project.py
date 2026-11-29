@@ -518,6 +518,9 @@ class Project:
                 E.refresh_opening_profiles_for_drawing(self, key.split(":", 1)[1],
                                                        MM_PER[self.manifest["unit"]] / 1000.0)
             if model_edit:
+                if self.manifest.get("reference_hosts"):
+                    from .reference_lines import reconcile
+                    reconcile(self)
                 GU.reconcile_drains(self)                               # ground inlets follow their downpipes, drains their floors (before the floors are re-cut)
                 FD.reconcile(self)                                      # foundations follow the walls and columns they stand on, and strips re-cut their joints
                 AY.reconcile(self)                                      # linked arrays follow their sources; items a person edited or deleted are let go
@@ -829,7 +832,9 @@ class Project:
             lo = [min(v[i] for v in points) for i in range(3)]
             hi = [max(v[i] for v in points) for i in range(3)]
             bounds = [lo, hi]
-        return {"unit": "m", "revision": self.revision, "objects": objects, "bounds": bounds}
+        from .reference_lines import display_items
+        references = list(display_items(self))
+        return {"unit": "m", "revision": self.revision, "objects": objects, "bounds": bounds, "references": references}
 
     @staticmethod
     def _layer_points(category: str, meta: Mapping[str, Any], verts: list[list[float]], faces: list[list[int]]) -> list[dict[str, Any]]:
@@ -2179,6 +2184,12 @@ class _Commands:
         oid = text(p.get("id"), "id", 80)
         if not E.alive(project, oid):
             raise NotFound(f"Element {oid} does not exist")
+        if E.m(E.meta_of(project, oid), "pinned"):
+            raise Conflict("Unpin the element before deleting it")
+        dependents = [child for child, link in project.manifest.get("reference_hosts", {}).items() if link["host"] == oid]
+        if dependents:
+            names = ", ".join(project.model.get(child)["name"] for child in dependents[:4])
+            raise Conflict(f"This reference hosts {names}", hint="Detach the dependent elements before deleting their host", details={"elements": dependents})
         going = {oid, *(E.hosted(project, oid) if E.m(E.meta_of(project, oid), "category") == "wall" else []), *GU.dependents(project, oid)}
         project.forget_animation(going)
         notes = RS.on_delete(project, oid)                       # what followed it follows its parent now; nothing is deleted with it or left dangling
@@ -2864,6 +2875,46 @@ class _Commands:
     def model__add_stair(project: Project, p: dict[str, Any]) -> dict[str, Any]:
         """A straight stair from ``level`` to ``top_level`` (default: the next level up) along the line start → end (drawing units)."""
         return {"id": SR.add_stair(project, p, MM_PER[project.manifest["unit"]] / 1000.0)}
+
+    @staticmethod
+    @command(_model_target("Add reference line"))
+    def model__add_reference_line(project: Project, p: dict[str, Any]) -> dict[str, Any]:
+        from .reference_lines import update
+        scale = MM_PER[project.manifest["unit"]] / 1000
+        if p.get("view"):
+            fr = D.frame_of(project.view(p["view"]))
+            p = dict(p)
+            for k in ("start", "end"):
+                u, v = _point(p.get(k), k)
+                p[k] = [fr.ox / scale + fr.ux*u, fr.oy / scale + fr.uy*u, v]
+            p["orientation"] = [fr.fx, fr.fy, 0]
+        return update(project, p, scale)
+
+    @staticmethod
+    @command(_model_target("Add reference arc"))
+    def model__add_reference_arc(project: Project, p: dict[str, Any]) -> dict[str, Any]:
+        from .reference_lines import arc
+        return arc(project, p, MM_PER[project.manifest["unit"]] / 1000)
+
+    @staticmethod
+    @command(_model_target("Place on reference plane"))
+    def model__place_on_reference(project: Project, p: dict[str, Any]) -> dict[str, Any]:
+        from .reference_lines import place_on_plane
+        return place_on_plane(project, p, MM_PER[project.manifest["unit"]] / 1000)
+
+    @staticmethod
+    @command(_model_target("Detach from reference plane"))
+    def model__detach_reference(project: Project, p: dict[str, Any]) -> dict[str, Any]:
+        oid = text(p.get("id"), "id", 80)
+        if not project.manifest.get("reference_hosts", {}).pop(oid, None):
+            raise BadRequest("Select an element hosted on a reference plane")
+        return {"id": oid}
+
+    @staticmethod
+    @command(_model_target("Edit reference line"))
+    def model__set_reference_line(project: Project, p: dict[str, Any]) -> dict[str, Any]:
+        from .reference_lines import update
+        return update(project, p, MM_PER[project.manifest["unit"]] / 1000, text(p.get("id"), "id", 80))
 
     @staticmethod
     @command(_model_target("Add grid"))

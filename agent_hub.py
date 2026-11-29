@@ -18,8 +18,13 @@ import importlib
 from dataclasses import dataclass
 from typing import Any
 
-from ..tools.agents import AGENTS_PACKAGE, MEMORY_MODULE, AgentHub
-from ..tools.agents import AgentSpec as SharedSpec
+try:
+    from ..tools.agents import AGENTS_PACKAGE, MEMORY_MODULE, AgentHub, AgentSpec as SharedSpec
+except ModuleNotFoundError as exc:
+    if exc.name != "applications.tools.agents":
+        raise
+    from .utils.agent_host import AGENTS_PACKAGE, MEMORY_MODULE, AgentHub, AgentSpec as SharedSpec
+
 
 __all__ = ["AGENTS_PACKAGE", "MEMORY_MODULE", "AgentSpec", "SPECS", "BY_KEY", "Hub", "HUB", "ROLES", "roles"]
 

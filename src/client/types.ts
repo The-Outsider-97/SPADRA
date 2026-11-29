@@ -137,6 +137,7 @@ export interface ProjItem {
 export interface Projection {
   kind: "section" | "elevation"; items: ProjItem[]; levels: Array<{ name: string; z: number }>; bounds: [Pt, Pt] | null; span?: number; far?: number;
   /** The grids this picture meets: a vertical line at `x` (along the picture), with its bubble above. */
+  reference_datums?: { id: string; category: string; segments: [Pt, Pt][] }[];
   grid_marks?: Array<{ id: string; name: string; x: number }>;
 }
 /** A section's cut line on a plan: its end points, which way it looks (a unit vector) and how far. */
@@ -176,7 +177,7 @@ export interface SceneComponentRun { id: string; count: number; part?: string }
 export interface DoorHandle { part: string | null; key: string | null; hinge: Pt3; free: Pt3; closed: Pt3; sign: number; angle: number; open: boolean }
 /** A part of a curtain wall picked from a plan (``/curtainwall/pick``). */
 export interface PickedPart { id: string; part: string; label: string; kind: string }
-export interface Scene { unit: "m"; revision: number; objects: SceneObject[]; bounds: [Pt3, Pt3] | null; time?: number }
+export interface Scene { references?: { id: string; category: string; name: string; points: Pt3[] }[]; unit: "m"; revision: number; objects: SceneObject[]; bounds: [Pt3, Pt3] | null; time?: number }
 
 /** The model's animation as the SLAI Animation Agent holds it in the SGEO scene. Times are seconds. ``lanes`` is the same tracks in the units
  *  the UI works in (metres, degrees, scale factors, visible / hidden). */

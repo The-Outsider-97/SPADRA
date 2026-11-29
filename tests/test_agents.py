@@ -18,8 +18,7 @@ from applications.SPADRA.agent_hub import BY_KEY, HUB, SPECS, roles
 from applications.SPADRA.assistant import Assistant
 from applications.SPADRA.project import Project
 from applications.SPADRA.spatial_bridge import BRIDGE as SPATIAL
-from applications.tools.agents import AgentHub
-from applications.tools.agents import AgentSpec as SharedSpec
+from applications.SPADRA.agent_hub import AgentHub, SharedSpec
 from applications.tools.commit_host import ADAPTER_MODULE
 from applications.tools.errors import BadRequest
 

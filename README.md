@@ -3,6 +3,16 @@ Spatial Parametric Authoring, Design & Engineering.
 
 Intelligent CAD, BIM & Engineering powered by SLAI
 
+## Projects and reference geometry
+
+The startup dialog offers **New Project**, **Open Project** and **Latest Project**. Open selects a directory-based `.spadra` package. The project loader reads its manifest and native SGEO and SDRW documents. New Project accepts the default location or a parent folder selected by browsing.
+
+**Modifier → Reference Line** creates a finite, non-physical straight datum from two points in a floor plan. Properties exposes the endpoints, length, azimuth and inclination. The editing overlay also shows the line in 3D. See the [User Guide](docs/USER_GUIDE.md) for a worked example.
+
+**Modifier → Reference Arc** creates a circular datum with editable radius, bearing and sweep. **Work Plane** places a dependent reference line or wall in one of the four planes of a straight reference line. Project commands save these relationships and update the dependent geometry in the same undo step.
+
+SPADRA uses the installed SLAI agent host when available and includes a compatibility adapter for SLAI checkouts that omit it. This update is installed entirely within the SPADRA repository.
+
 ## Install and run SPADRA on Windows
 
 **Starting from an empty computer? Follow these steps in order.** `python -m applications.SPADRA --check` only checks an installation; it does **not** clone repositories, install dependencies, or build SPADRA.

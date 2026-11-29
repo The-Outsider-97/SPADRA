@@ -19,7 +19,7 @@ import type {
 export type Tool =
   | "select" | "line" | "polyline" | "rectangle" | "circle" | "dimension" | "text" | "wall" | "curtainwall" | "curtainwallrun"
   | "offset" | "trim" | "extend" | "fillet" | "mirror" | "hatch"
-  | "door" | "window" | "floor" | "roof" | "beam" | "column" | "room" | "section" | "grid" | "stair" | "family" | "tag" | "rotate" | "extrude" | "void" | "sweep" | "measure";
+  | "door" | "window" | "floor" | "roof" | "beam" | "column" | "room" | "section" | "reference_line" | "reference_arc" | "grid" | "stair" | "family" | "tag" | "rotate" | "extrude" | "void" | "sweep" | "measure";
 
 export type Selection =
   /** ``part`` picks one component of an assembly (a downpipe fitting, a curtain-wall panel or member); Properties then edits that component. */
@@ -385,8 +385,8 @@ export class Store {
   }
 
   // ------------------------------------------------------------------------------------------------------- project lifecycle
-  async newProject(name: string, unit: string, discard = false): Promise<boolean> {
-    const summary = await this.guard(() => this.api.post<ProjectSummary>("/project/new", { name, unit, discard }), "Creating the project");
+  async newProject(name: string, unit: string, discard = false, directory?: string): Promise<boolean> {
+    const summary = await this.guard(() => this.api.post<ProjectSummary>("/project/new", { name, unit, discard, directory, persist: true }), "Creating the project");
     if (!summary) return false;
     this.project = summary;
     this.tabs = []; this.active = -1; this.selection = null; this.properties = null; this.drawing = null; this.scene = null;

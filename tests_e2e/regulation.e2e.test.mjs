@@ -50,6 +50,7 @@ before(async () => {
   page.on("pageerror", (e) => problems.push(`pageerror: ${e.message}`));
   page.on("console", (m) => { if (m.type() === "error" && !/status of (400|409|503)/.test(m.text())) problems.push(`console: ${m.text()} ${m.location().url}`); });
   await page.goto(url);
+  await page.getByRole("button", { name: "New Project", exact: true }).click();
   await page.getByRole("button", { name: "Create" }).click(); await page.waitForTimeout(450);
   level = (await api("/project/tree")).levels[0].id;
   wall = (await cmd("model.add_wall", { start: [0, 0], end: [9000, 0], level, thickness: 250, height: 3.2 })).id;
