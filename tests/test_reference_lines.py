@@ -81,3 +81,60 @@ class HostedReferenceTests(unittest.TestCase):
         self.assertNotEqual(copy, oid)
         self.assertEqual(elements.m(elements.meta_of(project, copy), "sweep"), -120)
         self.assertEqual(project.scene_data()["objects"], [])
+
+    def test_polyline_move_visibility_properties_and_undo(self):
+        from applications.SPADRA.project import Project
+        project = Project.create("Bent datum")
+        plans = [v for v in project.manifest["views"] if v["kind"] == "plan"]
+        level = plans[-1]["level_id"]
+        oid = project.execute("model.add_reference_polyline", {"level": level,
+                              "points": [[0, 0], [1000, 0], [1000, 2000]]})["result"]["id"]
+        z = project.level(level)["elevation"]
+        original = [[0, 0, z], [1, 0, z], [1, 2, z]]
+        points = lambda: elements.m(elements.meta_of(project, oid), "points")
+        self.assertEqual(points(), original)
+        for view in plans:
+            self.assertIn(oid, [w["id"] for w in project.plan_overlay(view["id"])])
+        plans[0]["show_references"] = False
+        self.assertNotIn(oid, [w["id"] for w in project.plan_overlay(plans[0]["id"])])
+        project.execute("model.move", {"id": oid, "dx": 2, "dy": -1, "dz": 1})
+        translated = [[x+2, y-1, h+1] for x, y, h in original]
+        self.assertEqual(points(), translated)
+        self.assertEqual(project.scene_data()["references"][0]["points"], translated)
+        project.undo()
+        self.assertEqual(points(), original)
+        project.execute("model.set_property", {"id": oid, "key": "vertex_1_x", "value": 400})
+        self.assertEqual(points()[1][0], .4)
+        project.execute("model.set_property", {"id": oid, "key": "pinned", "value": "pinned"})
+        with self.assertRaises(BadRequest):
+            project.execute("model.move", {"id": oid, "dx": 1})
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp) / "Bent.spadra"
+            project.save(root)
+            self.assertEqual(Project.open(root).scene_data()["references"][0]["points"], points())
+
+    def test_recursive_reference_deletion_is_one_undo(self):
+        from applications.SPADRA.project import Project
+        project = Project.create("Hosted lines")
+        host = project.execute("model.add_reference_line", {"start": [0, 0], "length": 1200})["result"]["id"]
+        child = project.execute("model.place_on_reference", {"host": host, "plane": "longitudinal",
+                                "start": [0, 0], "end": [200, 0]})["result"]["id"]
+        project.execute("model.delete", {"id": host, "include_reference_dependents": True})
+        self.assertFalse(elements.alive(project, child))
+        project.undo()
+        self.assertTrue(elements.alive(project, host))
+        self.assertEqual(project.manifest["reference_hosts"][child]["host"], host)
+
+    def test_hosted_reference_move_persists_in_plane_and_follows_parent(self):
+        from applications.SPADRA.project import Project
+        project = Project.create("Hosted move")
+        host = project.execute("model.add_reference_line", {"start": [0, 0], "length": 1000})["result"]["id"]
+        child = project.execute("model.place_on_reference", {"host": host, "plane": "longitudinal",
+                                "start": [0, 0], "end": [200, 0]})["result"]["id"]
+        project.execute("model.move", {"id": child, "dy": 1})
+        project.execute("model.move", {"ids": [child, host], "dx": 2})
+        start = lambda: elements.m(elements.meta_of(project, child), "start")
+        self.assertEqual(start(), [2, 1, 0])
+        with self.assertRaises(BadRequest):
+            project.execute("model.move", {"id": child, "dz": .5})
+        self.assertEqual(start(), [2, 1, 0])

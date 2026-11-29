@@ -172,13 +172,33 @@ def arc(project, p, scale, oid=None):
     return {"id": oid}
 
 
+def polyline(project, p, scale, oid=None):
+    if oid:
+        meta = E.meta_of(project, oid)
+        if E.m(meta, "category") != "reference_polyline" or E.m(meta, "pinned"):
+            raise BadRequest("Choose an unpinned reference polyline")
+    raw = p.get("points")
+    if not isinstance(raw, (list, tuple)) or len(raw) < 2:
+        raise BadRequest("Choose at least two reference vertices")
+    z = project.level(p["level"])["elevation"] if p.get("level") else DEFAULT_LEVEL
+    points = [_point(q, scale, z) for q in raw]
+    if any(math.dist(a, b) < 1e-6 for a, b in zip(points, points[1:])):
+        raise BadRequest("Adjacent reference vertices must be distinct")
+    if oid is None:
+        oid = project.model.add_group(name=text(p.get("name", "Reference polyline"), "name", 80))
+    E._attach(project, oid, {"category": "reference_polyline", "type": "Reference Polyline", "points": points})
+    return {"id": oid}
+
+
 def display_items(project):
-    for category in ("reference_line", "reference_arc"):
+    for category in ("reference_line", "reference_arc", "reference_polyline"):
         for oid in E.all_ids(project.model, metadata={f"{E.NS}:category": category}):
             obj = project.model.get(oid)
             meta = obj["metadata"]
             if category == "reference_line":
                 points = [E.m(meta, "start"), E.m(meta, "end")]
+            elif category == "reference_polyline":
+                points = E.m(meta, "points")
             else:
                 x, y, z = E.m(meta, "centre")
                 r, start, sweep = (E.m(meta, k) for k in ("radius", "bearing", "sweep"))
@@ -188,12 +208,18 @@ def display_items(project):
             yield {"id": oid, "category": category, "name": obj["name"], "points": points}
 
 
-def arc_properties(project, oid, out):
+def curve_properties(project, oid, out):
     meta = E.meta_of(project, oid)
-    rows = [{"key": k, "label": k.title(), "unit": unit, "type": "number", "value": E.m(meta, k)*factor}
-            for k, unit, factor in (("radius", "mm", 1000), ("bearing", "°", 1), ("sweep", "°", 1))]
+    poly = E.m(meta, "category") == "reference_polyline"
+    if poly:
+        rows = [{"key": f"vertex_{i}_{axis}", "label": f"Vertex {i + 1} {axis.upper()}",
+                 "unit": "mm", "type": "number", "value": v * 1000}
+                for i, point in enumerate(E.m(meta, "points")) for axis, v in zip("xyz", point)]
+    else:
+        rows = [{"key": k, "label": k.title(), "unit": unit, "type": "number", "value": E.m(meta, k)*factor}
+                for k, unit, factor in (("radius", "mm", 1000), ("bearing", "°", 1), ("sweep", "°", 1))]
     out["top"] = [{"key": "name", "label": "Name", "type": "text", "value": project.model.get(oid)["name"]}]
-    out["groups"] = [{"title": "Arc geometry", "rows": rows}]
+    out["groups"] = [{"title": "Polyline vertices" if poly else "Arc geometry", "rows": rows}]
     out["groups"].append({"title": "Constraints", "rows": [
         {"key": "pinned", "type": "choice", "label": "Position",
          "value": "pinned" if E.m(meta, "pinned") else "free",
@@ -244,6 +270,27 @@ def place_on_plane(project, p, scale):
     return result
 
 
+def move_hosted_references(project, moved, delta):
+    links = project.manifest.get("reference_hosts", {})
+    moved = set(moved)
+    for oid in moved.intersection(links):
+        if E.category(project, oid) != "reference_line":
+            continue
+        link = links[oid]
+        ancestor = link["host"]
+        while ancestor in links and ancestor not in moved:
+            ancestor = links[ancestor]["host"]
+        if ancestor in moved:
+            continue
+        _, u, v, normal = frame(project, link["host"], link["plane"])
+        def component(axis):
+            return sum(a*b for a, b in zip(delta, axis))
+        if abs(component(normal)) > 1e-7:
+            raise BadRequest("Detach the reference to move it off its work plane")
+        du, dv = component(u), component(v)
+        link["points"] = [[x+du, y+dv, z] for x, y, z in link["points"]]
+
+
 def reconcile(project):
     """Re-evaluate a hosted baseline after its parent. Cycles and lost hosts abort the transaction."""
     links = project.manifest.get("reference_hosts", {})
@@ -287,7 +334,7 @@ def _detach_tree(project, oid):
     for child, link in tuple(links.items()):
         if link["host"] == oid:
             _detach_tree(project, child)
-    project.model.remove(oid)
+    project._commands["model.delete"](project, {"id": oid})
     return {"id": oid}
 
 

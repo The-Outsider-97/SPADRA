@@ -1,5 +1,5 @@
 import { h, labelled } from "../../../tools/web/src/dom.js";
-import { openDialog, toast } from "../../../tools/web/src/ui.js";
+import { confirmDialog, openDialog, toast } from "../../../tools/web/src/ui.js";
 import type { Store } from "./store.js";
 
 export async function referencePlaneDialog(store: Store): Promise<void> {
@@ -26,4 +26,41 @@ export async function referencePlaneDialog(store: Store): Promise<void> {
       return result ? true : undefined;
     } }] });
   await dialog.result;
+}
+
+export async function moveReferenceDialog(store: Store, id: string): Promise<void> {
+  const fields = ["X", "Y", "Z"].map(axis => {
+    const input = h("input", { type: "number", value: "0", step: "any" });
+    return { input, label: labelled(`Δ${axis} (${store.unit})`, input) };
+  });
+  const scale = { mm: .001, cm: .01, m: 1 }[store.unit];
+  await openDialog({ title: "Move reference", body: h("div", {}, ...fields.map(f => f.label)),
+    actions: [{ label: "Move", kind: "primary", run: async () => {
+      const offsets = fields.map(f => f.input.valueAsNumber * scale);
+      if (!offsets.every(Number.isFinite)) { toast("Enter a distance for each axis.", { kind: "error" }); return; }
+      const [dx, dy, dz] = offsets;
+      return await store.run("model.move", { id, dx, dy, dz }) ? true : undefined;
+    } }] }).result;
+}
+
+export async function deleteReferenceTree(store: Store, id: string): Promise<void> {
+  if (await confirmDialog({ title: "Delete reference and hosted elements?", message: "This removes the selected reference and every element hosted on its work planes, including nested dependents.", confirmLabel: "Delete with dependents", danger: true }))
+    await store.run("model.delete", { id, include_reference_dependents: true });
+}
+
+export async function dimensionedReference(store: Store, start: readonly number[], level?: string | null): Promise<boolean> {
+  const unitLength = { mm: 1000, cm: 100, m: 1 }[store.unit];
+  const fields = [unitLength, 0, 0].map(value => h("input", { type: "number", step: "any", value: String(value) }));
+  let created = false;
+  await openDialog({ title: "Reference line dimensions", body: h("div", {},
+    ...fields.map((f, i) => labelled([`Length (${store.unit})`, "Angle (°)", "Inclination (°)"][i]!, f))),
+    actions: [{ label: "Create", kind: "primary", run: async () => {
+      const values = fields.map(f => f.valueAsNumber);
+      if (!values.every(Number.isFinite)) { toast("Enter a value for each dimension.", { kind: "error" }); return; }
+      const [length, angle, inclination] = values;
+      const result = await store.run("model.add_reference_line", { start, level, length, angle, inclination });
+      created = !!result;
+      return created || undefined;
+    } }] }).result;
+  return created;
 }
