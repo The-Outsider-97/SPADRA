@@ -443,7 +443,7 @@ def project_view(project: Any, view: Mapping[str, Any], f: float) -> dict[str, A
     from . import datums as DT
     from .reference_lines import display_items
     refs = []
-    for datum in display_items(project):
+    for datum in (display_items(project) if view.get("show_references", True) else ()):
         clipped = []
         for a, b in zip(datum["points"], datum["points"][1:]):
             lo, hi = 0.0, 1.0

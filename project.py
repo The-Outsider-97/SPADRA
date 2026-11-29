@@ -630,6 +630,8 @@ class Project:
 
         def node(kind: str, view: Mapping[str, Any]) -> dict[str, Any]:
             row = {"id": view["id"], "label": view["name"], "view_kind": kind, "open": {"kind": kind if kind in ("3d", "schedule") else "drawing", "id": view["id"]}}
+            if kind in ("3d", "plan", "section", "elevation"):
+                row["show_references"] = view.get("show_references", True)
             if kind == "3d":
                 row["visual"] = VZ.normalise(view.get("visual"))               # always complete and valid, whatever the file held
             return row
@@ -747,6 +749,8 @@ class Project:
                              top_elevation=cut_elevation + float(view.get("range_top", 1.5)),
                              bottom_elevation=base_elevation + float(view.get("range_bottom", -0.2)),
                              depth_elevation=base_elevation + float(view.get("range_depth", -1.0)), context=context)
+        if not view.get("show_references", True):
+            items = [item for item in items if item["category"] not in ("reference_line", "reference_arc")]
         return items, context
 
     def plan_overlay(self, view_id: str) -> list[dict[str, Any]]:
@@ -3559,6 +3563,9 @@ class _Commands:
         opening-direction symbols are drawn (plan arcs, or the solid/dashed lines of a section or elevation). ``material_hatching``: whether
         cut elements are hatched by their material (off: plain filled cut)."""
         view = project.view(text(p.get("id"), "id", 80))
+        if p.get("key") == "references" and view["kind"] in ("3d", "plan", "section", "elevation"):
+            view["show_references"] = boolean(p.get("value"), "value")
+            return {"id": view["id"], "show_references": view["show_references"]}
         if view["kind"] not in ("plan", "section", "elevation"):
             raise BadRequest(f"'{view['name']}' is a {view['kind']} view; it draws no door or window symbols")
         key = text(p.get("key"), "key", 40)

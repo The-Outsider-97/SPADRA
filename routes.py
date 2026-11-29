@@ -143,7 +143,11 @@ def scene(app: SpadraApp, req: Request) -> Any:
             seconds = float(t) if t not in (None, "") else None
         except ValueError:
             raise BadRequest("time must be a number of seconds") from None
-        return app.require().scene_data(app.settings.max_scene_vertices, seconds)
+        project = app.require()
+        result = project.scene_data(app.settings.max_scene_vertices, seconds)
+        if req.query.get("view") and not project.view(req.query["view"]).get("show_references", True):
+            result["references"] = []
+        return result
 
 
 @router.route("GET", "/api/animation")

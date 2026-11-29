@@ -615,7 +615,8 @@ export class Store {
     }
     /** ``time`` is asked for whenever an animation exists, including at 0: a key at the start may already differ from the model as built. */
     sceneQuery(time = this.animTime) {
-        return this.animation?.animation ? { time: String(time) } : undefined;
+        const view = this.tab?.ref.kind === "3d" ? { view: this.tab.ref.id } : {};
+        return { ...view, ...(this.animation?.animation ? { time: String(time) } : {}) };
     }
     async loadAnimation() {
         if (!this.project || !this.boot?.capabilities.animation) {

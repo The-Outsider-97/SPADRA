@@ -35,3 +35,5 @@ The other plane choices are the perpendicular longitudinal plane and the two end
 In a plan choose **Modifier → Reference Arc**. Pick its centre, a start point to establish radius and bearing, then an ending direction. Placement measures the sweep counterclockwise. Properties accepts a negative sweep for clockwise rotation. For a 1.2-metre radius, enter `=1.2 m` in Radius. Use **Position → Pinned** to lock the datum and **Free** to edit it again. Mirror creates a reflected arc with the opposite sweep when copying.
 
 A temporary snap assists a pick. For a persistent endpoint relationship between guides, place a child line on the parent's start or end plane. The straight reference also participates in the existing plan constraint solver. Reference arcs have their own geometry and do not expose the four straight-line hosting planes.
+
+Use **View → Hide references** to hide both datum categories in the active modeling view. **Show references** restores them. Hidden datums no longer participate in viewport selection or snapping in that view. Other views retain their own setting.

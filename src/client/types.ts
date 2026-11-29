@@ -21,6 +21,7 @@ export interface View {
 export type OpenRef = { kind: "3d" | "drawing" | "sheet" | "schedule"; id: string; timeline?: boolean };
 /** One row of the Project Browser. What clicking it does is stated by the server: open a view, select an element, open a dialog, or show a report. */
 export interface TreeNode {
+  show_references?: boolean;
   id: string; label: string; detail?: string; view_kind?: View["kind"];
   /** A 3D view's visualization settings (mode, edge thickness, shadows, sun), as the server stores them; see visual_shading.ts. */
   visual?: import("./visual_shading.js").Visual;

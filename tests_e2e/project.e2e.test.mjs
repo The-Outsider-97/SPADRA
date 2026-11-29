@@ -171,7 +171,7 @@ describe("project properties, backups and recovery", () => {
     const tools = (await page.locator(".ribbon .tool").allTextContents()).map(s => s.trim());
     await page.getByRole("tab", { name: "Modifier", exact: true }).click(); await settle();
     const modifiers = (await page.locator(".ribbon .tool").allTextContents()).map(s => s.trim());
-    for (const name of ["Boolean", "Trim", "Split", "Chamfer", "Weld", "Subdivision", "Bend",
+    for (const name of ["Reference Line", "Reference Arc", "Work Plane", "Mirror", "Boolean", "Trim", "Split", "Chamfer", "Weld", "Subdivision", "Bend",
                         "Array", "Release array", "Extrude", "Void", "Sweep", "Make void"]) {
       assert.ok(modifiers.includes(name), name + " belongs to Modifier");
     }

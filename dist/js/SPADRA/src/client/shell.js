@@ -569,19 +569,24 @@ export class Shell {
                     T("redo", "Redo", "redo", true, { run: () => store.redo() }),
                     T("delview", "Delete view", "close", isDoc, { run: () => this.deleteView(), note: isDoc ? "Delete this section, elevation or schedule" : "Open a section, elevation or schedule to delete it" }),
                 ]];
-            case "View": return [[
-                    T("home", "Home view", "home", kind === "3d", { run: () => this.model.home() }),
-                    T("fit", "Zoom to fit", "fit", kind === "3d" || kind === "drawing", { run: () => { if (kind === "3d")
-                            this.model.fit();
-                        else
-                            this.drawing.fit(); } }),
-                    T("zin", "Zoom in", "zoomin", kind === "drawing", { run: () => this.drawing.zoom(1.5) }),
-                    T("zout", "Zoom out", "zoomout", kind === "drawing", { run: () => this.drawing.zoom(1 / 1.5) }),
-                    T("proj", this.model.cam.ortho ? "Perspective" : "Orthographic", "cube", kind === "3d", { run: () => this.model.setOrtho(!this.model.cam.ortho) }),
-                    T("snap", store.snapGrid ? "Grid snap: on" : "Grid snap: off", "grid", kind === "3d" || kind === "drawing", { run: () => store.setSnapGrid(!store.snapGrid), note: "Snap the pointer to the grid" }),
-                    T("showgrid", store.showGrid ? "Grid: shown" : "Grid: hidden", "grid", kind === "3d" || kind === "drawing", { run: () => { store.setShowGrid(!store.showGrid); this.drawing.draw(); this.model.draw(); }, note: "Show or hide the grid lines (the axes stay)" }),
-                    T("theme", "Appearance", "palette", true, { run: () => appearanceDialog() }),
-                ]];
+            case "View": {
+                const id = store.tab?.ref.id;
+                const shown = flatten(store.tree).find(n => n.open?.id === id)?.show_references ?? true;
+                return [[
+                        T("showreferences", shown ? "Hide references" : "Show references", "line", kind === "drawing" || kind === "3d", { run: () => { void store.run("view.set_option", { id, key: "references", value: !shown }); } }),
+                        T("home", "Home view", "home", kind === "3d", { run: () => this.model.home() }),
+                        T("fit", "Zoom to fit", "fit", kind === "3d" || kind === "drawing", { run: () => { if (kind === "3d")
+                                this.model.fit();
+                            else
+                                this.drawing.fit(); } }),
+                        T("zin", "Zoom in", "zoomin", kind === "drawing", { run: () => this.drawing.zoom(1.5) }),
+                        T("zout", "Zoom out", "zoomout", kind === "drawing", { run: () => this.drawing.zoom(1 / 1.5) }),
+                        T("proj", this.model.cam.ortho ? "Perspective" : "Orthographic", "cube", kind === "3d", { run: () => this.model.setOrtho(!this.model.cam.ortho) }),
+                        T("snap", store.snapGrid ? "Grid snap: on" : "Grid snap: off", "grid", kind === "3d" || kind === "drawing", { run: () => store.setSnapGrid(!store.snapGrid), note: "Snap the pointer to the grid" }),
+                        T("showgrid", store.showGrid ? "Grid: shown" : "Grid: hidden", "grid", kind === "3d" || kind === "drawing", { run: () => { store.setShowGrid(!store.showGrid); this.drawing.draw(); this.model.draw(); }, note: "Show or hide the grid lines (the axes stay)" }),
+                        T("theme", "Appearance", "palette", true, { run: () => appearanceDialog() }),
+                    ]];
+            }
             case "Insert": return [[T("wall", "Wall", "wall", on3dOrPlan, { tool: "wall" }), T("sheet", "New sheet", "page", !!store.project, { run: () => this.newSheet() }),
                     T("door", "Door", "door", on3dOrPlan, { tool: "door" }), T("window", "Window", "window", on3dOrPlan, { tool: "window" }),
                     T("curtainwall", "Curtain wall", "curtainwall", on3dOrPlan, onPlan ? { tool: "curtainwall" } : { run: () => void curtainWallDialog(store), note: "Parametric mullion/transom framing with panels and doors" }),
@@ -653,13 +658,8 @@ export class Shell {
                             note: "Inline straight chamfer along one edge of a selected face or subface" })],
                     [T("bend", "Bend", "bend", modelPick || (onDrawing && drawings.length === 1), { run: choose("bend"),
                             note: "Controlled nonlinear deformation around an axis and span" })],
-                    [T("mirrorelement", "Mirror", "mirror", models.length > 0 && (kind === "3d" || onPlan), { run: () => { if (kind === "drawing") {
-                                store.setTool("mirror");
-                                toast("Pick the two points of the mirror line in the plan.", { kind: "info", timeoutMs: 3000 });
-                            }
-                            else
-                                void mirrorElements(store, models); },
-                            note: "Mirror the selected elements across a vertical plane: copies by default, doors and windows go with their wall" }),
+                    [T("mirror", "Mirror", "mirror", onDrawing || (kind === "3d" && models.length > 0), onDrawing ? { tool: "mirror", note: "Pick two points of the mirror line for drawing or model elements" }
+                            : { run: () => { void mirrorElements(store, models); }, note: "Mirror the selected model elements across a vertical plane" }),
                         T("array", "Array", "array", !!store.project, { run: () => arrayDialog(store),
                             note: "Repeat the selection along X, Y, Z or around a centre" }),
                         T("releasearray", "Release array", "array", !!store.project, { run: () => releaseArray(store),
@@ -750,8 +750,7 @@ export class Shell {
                 [T("print", "Print / PDF", "print", true, { run: () => this.sheet.print(), note: "Print the sheet, or choose Save as PDF in the print dialog" })]];
         }
         return [[sel],
-            [T("mirror", "Mirror", "mirror", kind === "drawing", { tool: "mirror", note: "Mirror drawing objects, or the selected model elements across a vertical plane (pick two points of the plan)" }),
-                T("hatch", "Hatch", "hatch", kind === "drawing", { tool: "hatch" }),
+            [T("hatch", "Hatch", "hatch", kind === "drawing", { tool: "hatch" }),
                 T("extend", "Extend", "extend", kind === "drawing", { tool: "extend" }),
                 T("rotate", "Rotate", "rotate", onPlan, { tool: "rotate" })],
             [T("wall", "Wall", "wall", onPlan, { tool: "wall" }),
