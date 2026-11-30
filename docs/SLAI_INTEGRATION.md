@@ -37,3 +37,17 @@ Reproduce with `python -m applications.SPADRA.tests.benchmark_assistant` from th
 | 16–18. Priorities, deliverables and release | Partially implemented | README, User Guide, this matrix and repeatable workload are supplied. P0 still has unresolved authority and recovery gaps. P1 and P2 remain open. |
 
 The native SLAI gate requires a trusted host to supply identity, policy and enforcement mode. Installing a permissive authority in SPADRA would make deployment-specific authorization decisions on the operator's behalf. An end-to-end enforcement test must exercise an actual bound sender, deny and revoke decisions at execution time, recipient delivery, and failure recovery under that host configuration.
+
+## Regression results for implementation commit 6edf851
+
+| Verification | Result |
+|---|---|
+| SPADRA Python discovery from the SLAI root | 2,358 run, 2,346 passed, 12 skipped, zero failures or errors |
+| TypeScript type checking | Passed |
+| TypeScript unit tests | 228 passed using Node's test runner with the tsx loader. The npm wrapper's Unix-socket listener was unavailable in this environment. |
+| Assistant browser suite | 12 passed against a running SPADRA server with real agent-backed dialogs in headless Chromium on Linux |
+| SLAI Governance runtime suite | 20 passed |
+| SLAI Communication native and unit suites | 26 run, 25 passed, one skipped |
+| SLAI native SLDC suites | 194 passed, six skipped, one failed. The future-format preview of a malformed heading contains a null level field. The compatibility contract expects that field to be absent. The failure is in the shared SLAI source. |
+
+The original SPADRA run exposed stale Provenance role assertions, a Profiler session leak and an intermittent SDRW decompression error. The CADCon registry test also required the actual submodule at the commit pinned by SLAI. The final run used that submodule. Development runs caught two implementation regressions involving the shared call recorder and undoing design alternatives individually. Both regression tests pass on the implementation commit.
