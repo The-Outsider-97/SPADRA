@@ -6,9 +6,12 @@ import { addLayerDialog, hatchDialog, mirrorKeepDialog, numberPrompt, type Hatch
 import { clamp } from "../../../tools/web/src/util.js";
 import {
   alongFrom, angleBetween, closedLoop, distToSegment, dist, entityDistance, entityBounds, fitBox, formatDimension, gripAt, grips, gridLines, gridSpec, hatchLoops, insideBox, mid, normaliseRect, orthoConstrain,
-  pointInPolygon, polygonDistance, polygonsBounds, rotateAbout, roundAngle, segments, snapPoint, textBox, wallBand, wallCentreShift, type Grip, type GridSpec, type Snap,
+  pointInPolygon, polygonDistance, polygonsBounds, rotateAbout, roundAngle, segments, snapPoint, UNIT_MM, textBox, wallBand, wallCentreShift, type Grip, type GridSpec, type Snap,
 } from "./geom2d.js";
 import { cssColor, withAlpha } from "./palette.js";
+import { dimensionedReference } from "./reference_ui.js";
+import { mirrorElements } from "./transfer_ui.js";
+import { MeasureTool } from "./measure_ui.js";
 import { cornerDialog, curtainWallDialog } from "./curtainwall.js";
 import { downpipeComponentsDialog } from "./gutters.js";
 import { cutStyle, cutWeight, hatchFill, patternPath, levelLabel, markArrows, markLabel, itemContains, projectionAt, snapPolygons, visibleLevels } from "./projection.js";
@@ -23,7 +26,9 @@ const DRAG_PX = 4;
 const TOOL_KINDS: Record<string, readonly string[]> = {
   offset: ["line", "polyline", "circle"], trim: ["line", "polyline"], extend: ["line", "polyline"], fillet: ["line"],
 };
-const PAINT_ORDER = ["foundation", "floor", "roof", "room", "extrusion", "sweep", "generic", "stair", "wall", "curtainwall", "structural", "window", "door", "opening_profile", "column", "gutter", "downpipe", "drain", "flashing", "void", "grid"];
+/** How strongly another level's geometry is tinted and outlined in a plan (opacity of the muted colour). */
+const HALFTONE_FILL = 0.2, HALFTONE_LINE = 0.55;
+const PAINT_ORDER = ["foundation", "floor", "roof", "room", "extrusion", "sweep", "generic", "stair", "wall", "curtainwall", "structural", "window", "door", "opening_profile", "column", "gutter", "downpipe", "drain", "flashing", "void", "grid", "reference_line", "reference_arc", "reference_polyline"];
 const CURVE_TOOLS = new Set<string>(["offset", "trim", "extend", "fillet", "hatch"]);
 
 /** An edit being dragged with a handle: a wall end, a turn of the selection about its centre, or a section's cut line (an end, or all of it). */
@@ -42,8 +47,14 @@ const PIVOT_NAMES: Record<(typeof PIVOTS)[number], string> = { "top-left": "Top 
 
 interface Colors { paper: string; grid: string; gridMajor: string; axisX: string; axisY: string; ink: string; muted: string; select: string; accent: string; hover: string }
 
+/** What a related element is tinted in the plan when something it is linked to or grouped with is selected (the same colours as the 3D view). */
+const ROLE_RGB: Record<string, [number, number, number, number]> = {
+  parent: [224, 140, 12, 0.34], ancestor: [224, 140, 12, 0.18], child: [31, 158, 140, 0.34], descendant: [31, 158, 140, 0.18], group: [148, 94, 209, 0.22],
+};
+
 export class DrawingView {
   readonly el: HTMLElement;
+  private readonly measureTool: MeasureTool;
   private readonly canvas: HTMLCanvasElement;
   private readonly ctx: CanvasRenderingContext2D;
   private readonly hint: HTMLElement;
@@ -110,6 +121,8 @@ export class DrawingView {
       h("span", { class: "muted", text: "Click each corner · Shift keeps it straight · Esc ends", attrs: { title: "The path you draw is the reference line (near face = right of the path). Shift keeps it straight. Double-click or Esc ends." } }));
     this.buildFormHuds();
     this.el = h("div", { class: "canvas-wrap" }, this.canvas, this.layerControls, this.junctionControls, this.contextAnchor, this.wallHud, ...[...this.formHuds.values()].map((x) => x.el), this.hint);
+    this.measureTool = new MeasureTool({ store: this.store, el: this.el, flat: true, redraw: () => this.draw(), hit: () => null,
+      project: (p) => { const f = 1000 / (UNIT_MM[this.store.unit] ?? 1); return this.toScreen([p[0] * f, p[1] * f]); } });
     new ResizeObserver(() => this.resize()).observe(this.el);
     this.bind();
   }
@@ -261,13 +274,20 @@ export class DrawingView {
     for (const w of this.data?.model ?? []) if (w.axis && !seen.has(w.id) && w.id !== own) { seen.add(w.id); out.push([w.axis.a, w.axis.b]); if (w.reference && (w.reference.kind !== "centre" || w.reference.offset)) out.push([w.reference.a, w.reference.b]); }
     return out;
   }
+  /** Lower levels' outlines as snap references, only when the plan's "Lower levels" option is on (off by default). They are read-only: a snap to them
+   *  places a point, it never selects or moves them. */
+  private contextPolygons(): Pt[][] {
+    if (!this.data?.view_range?.snap_context) return [];
+    return (this.data.context ?? []).flatMap((c) => c.rings);
+  }
   private visible(e: Entity): boolean { return this.data?.layers.find((l) => l.name === e.layer)?.visible !== false; }
 
   private pointFor(e: PointerEvent | MouseEvent): { world: Pt; snap: Snap } {
     const [x, y] = this.local(e);
     const raw = this.toWorld(x, y);
     const snap = snapPoint(raw, this.entities().filter((en) => this.visible(en)), SNAP_PX / this.scale, this.store.snapGrid ? this.grid().snap : null,
-      [...(this.data?.model ?? []).map((w) => w.polygon), ...this.axisPolygons(), ...this.projectionPolygons()]);
+      [...(this.data?.model ?? []).flatMap(w => w.category === "reference_polyline" || w.category === "reference_arc"
+        ? w.polygon.slice(1).map((q, i) => [w.polygon[i]!, q]) : [w.polygon]), ...this.axisPolygons(), ...this.projectionPolygons(), ...this.contextPolygons()]);
     let point = snap.point;
     const last = this.pts[this.pts.length - 1] ?? this.anchor;
     if (e.shiftKey && last && (this.store.tool !== "select" || this.anchor) && this.store.tool !== "circle") { point = orthoConstrain(last, raw); return { world: point, snap: { point, kind: "none" } }; }
@@ -302,7 +322,7 @@ export class DrawingView {
     });
     this.el.addEventListener("pointerleave", () => { this.cursor = null; this.snap = null; this.hover = null; this.draw(); });
     c.addEventListener("dblclick", (e) => {
-      if (this.store.tool === "polyline" || this.store.tool === "floor" || this.store.tool === "roof" || this.store.tool === "room" || this.store.tool === "extrude" || this.store.tool === "void" || this.store.tool === "sweep") { void this.finish(true); return; }
+      if (this.store.tool === "polyline" || this.store.tool === "reference_polyline" || this.store.tool === "floor" || this.store.tool === "roof" || this.store.tool === "room" || this.store.tool === "extrude" || this.store.tool === "void" || this.store.tool === "sweep") { void this.finish(true); return; }
       if (this.store.tool === "wall") { void this.finish(false); return; }
       if (this.store.tool === "curtainwallrun") { void this.finish(this.pts.length >= 2); return; }
       if (this.store.tool === "select" && !e.shiftKey && !this.data?.projection && this.data?.view.level_id) {        // double-click an assembly to edit one of its parts
@@ -368,6 +388,7 @@ export class DrawingView {
     }
     const { world, snap } = this.pointFor(e);
     this.cursor = world; this.snap = snap;
+    if (this.store.tool === "measure") this.measureTool.flatHover(this.metres(world));
     if (this.store.tool !== "select") this.canvas.style.setProperty("cursor", "crosshair");        // a drawing tool shows where it will act
     if (this.edit) {
       const ed = this.edit;
@@ -429,7 +450,8 @@ export class DrawingView {
         if (this.isModel(ids[0])) {                      // a wall moves in the model, in metres; the plan follows
           const f = MM_PER[this.store.unit] / 1000;
           const hangs = (id: string): boolean => this.data?.model.find((w) => w.id === id)?.category === "gutter";      // a gutter hangs on its roof: it moves with the roof
-          for (const id of ids) if (!hangs(id) && !(await this.store.run("model.move", { id, dx: dx * f, dy: dy * f }))) break;
+          const moving = ids.filter((id) => !hangs(id));
+          if (moving.length) await this.store.run("model.move", { ids: moving, dx: dx * f, dy: dy * f });          // one command: an element that follows another, or shares its group, moves once and the drag is one undo step
         } else await this.store.run("draw.move", { drawing: view, ids, dx, dy });
         if (ids.length !== before.length || ids.some((i) => !before.includes(i))) await this.store.select(this.isModel(ids[0]) ? { kind: "model", ids } : { kind: "drawing", view, ids });      // what was dragged is what is selected
         return;
@@ -464,6 +486,7 @@ export class DrawingView {
         if (!last) { this.pts = [p]; break; }
         if (await this.store.run("draw.line", { drawing: view, start: last, end: p })) this.pts = [p];
         break;
+      case "reference_polyline": this.pts.push(p); break;
       case "polyline":
         // Coming back to the first point closes the shape, as in other CAD tools.
         if (this.pts.length >= 3 && this.pts[0] && dist(this.toScreen(p), this.toScreen(this.pts[0])) <= PICK_PX + 2) { await this.finish(true, true); break; }
@@ -497,6 +520,7 @@ export class DrawingView {
       }
       case "fillet": await this.filletClick(view, raw); break;
       case "mirror": await this.mirrorClick(view, p); break;
+      case "measure": await this.measureTool.flatPoint(this.metres(p)); break;
       case "door": case "window": {
         const wall = this.wallAt(raw);
         if (!wall) { toast(`Click on a wall to place the ${tool}.`, { kind: "info" }); break; }
@@ -545,9 +569,18 @@ export class DrawingView {
         break;
       }
       case "hatch": await this.hatchClick(view, raw); break;
-      case "grid": {
+      case "reference_arc": {
+        if (this.pts.length < 2) { this.pts.push(p); break; }
+        const centre = this.pts[0]!, start = this.pts[1]!;
+        const angle = (q: Pt) => Math.atan2(q[1] - centre[1], q[0] - centre[0]) * 180 / Math.PI;
+        const result = await this.store.run("model.add_reference_arc", { centre, radius: dist(centre, start),
+          bearing: angle(start), sweep: (angle(p) - angle(start) + 360) % 360, level: this.data?.view.level_id });
+        if (result) { this.pts = []; await this.store.select({ kind: "model", ids: [(result.result as { id: string }).id] }); }
+        break;
+      }
+      case "reference_line": case "grid": {
         if (!last) { this.pts = [p]; break; }
-        const out = await this.store.run("model.add_grid", { start: last, end: p });
+        const out = await this.store.run(tool === "grid" ? "model.add_grid" : "model.add_reference_line", { start: last, end: p, level: this.data?.view.level_id, ...(this.data?.projection ? { view } : {}) });
         const id = (out?.result as { id?: string } | undefined)?.id;
         this.pts = [];
         if (id) await this.store.select({ kind: "model", ids: [id] });
@@ -647,13 +680,17 @@ export class DrawingView {
 
   /** Mirror the selected entities across a line given by two points. */
   private async mirrorClick(view: string, p: Pt): Promise<void> {
+    const sel = this.store.selection;
+    const modelIds = sel?.kind === "model" ? sel.ids : [];
     const ids = this.selectedIds();
-    if (!ids.length) { toast("Select what to mirror first, then choose Mirror.", { kind: "info" }); return; }
+    if (!ids.length && !modelIds.length) { toast("Select what to mirror first, then choose Mirror.", { kind: "info" }); return; }
     if (this.pts.length === 0) { this.pts = [p]; return; }
     const a = this.pts[0] as Pt;
     this.pts = [];
+    if (Math.hypot(p[0] - a[0], p[1] - a[1]) < 1e-9) { toast("Pick a second point away from the first.", { kind: "info" }); return; }
     const keep = await mirrorKeepDialog();
     if (keep === null) return;
+    if (!ids.length) { await mirrorElements(this.store, modelIds, { p1: a, p2: p, copy: keep }); return; }
     await this.store.run("draw.mirror", { drawing: view, ids, p1: a, p2: p, copy: keep });
   }
 
@@ -694,7 +731,7 @@ export class DrawingView {
     const ids = this.turnable();
     if (!ids.length) return [];
     const out: Handle[] = [];
-    const wall = ids.length === 1 ? data.model.find((w) => w.id === ids[0] && w.axis && (w.category === "wall" || w.category === "grid")) : undefined;      // a strip foundation has an axis to snap to, but no ends to stretch
+    const wall = ids.length === 1 ? data.model.find((w) => w.id === ids[0] && w.axis && (w.category === "wall" || w.category === "grid" || w.category === "reference_line")) : undefined;      // a strip foundation has an axis to snap to, but no ends to stretch
     if (wall?.axis) {
       const axis = wall.axis;
       for (const end of ["a", "b"] as const) out.push({ at: axis[end], shape: "square", edit: (): Edit => ({ kind: "end", id: wall.id, end, axis, from: axis[end], now: axis[end], moved: false }) });
@@ -733,8 +770,8 @@ export class DrawingView {
   /** Send a finished handle drag to the server. */
   private async commitEdit(ed: Edit): Promise<void> {
     if (ed.kind === "end") {
-      const grid = this.data?.model.find((w) => w.id === ed.id)?.category === "grid";
-      await this.store.run(grid ? "model.set_grid" : "model.set_wall_ends", { id: ed.id, [ed.end === "a" ? "start" : "end"]: ed.now });
+      const category = this.data?.model.find((w) => w.id === ed.id)?.category;
+      await this.store.run(category === "reference_line" ? "model.set_reference_line" : category === "grid" ? "model.set_grid" : "model.set_wall_ends", { id: ed.id, [ed.end === "a" ? "start" : "end"]: ed.now });
     } else if (ed.kind === "outline") {
       const next = this.outlineAfter(ed);
       if (next) await this.store.run("model.set_boundary", { id: ed.id, points: next });
@@ -775,11 +812,11 @@ export class DrawingView {
     if (!box) return;
     const unit = this.store.unit;
     const current = Math.round(dist(box.a, box.b) * 1000) / 1000;
-    const grid = this.data?.model.find((w) => w.id === box.id)?.category === "grid";
-    if (grid) {
-      const length = await numberPrompt({ title: "Grid length", label: "Length", unit, value: current, confirmLabel: "Set length" });
+    const category = this.data?.model.find((w) => w.id === box.id)?.category;
+    if (category === "grid" || category === "reference_line") {
+      const length = await numberPrompt({ title: category === "grid" ? "Grid length" : "Reference line length", label: "Length", unit, value: current, confirmLabel: "Set length" });
       if (length !== null && Math.abs(length - current) >= 1e-9)
-        await this.store.run("model.set_grid", { id: box.id, length });
+        await this.store.run(category === "grid" ? "model.set_grid" : "model.set_reference_line", { id: box.id, length });
       return;
     }
     const raw = await promptDialog({ title: "Wall length", label: `Length (${unit}) or formula (=expression)`,
@@ -861,6 +898,10 @@ export class DrawingView {
     // pending target; never allow a later unrelated polyline to attach there.
     if (!commit && this.store.tool === "polyline") this.store.cancelPendingOpeningSketch();
     const view = this.data?.view.id;
+    if (commit && this.store.tool === "reference_polyline") {
+      if (this.pts.length < 2) { toast("Pick at least two reference vertices.", { kind: "info" }); return; }
+      if (!await this.store.run("model.add_reference_polyline", { points: this.pts, level: this.data?.view.level_id })) return;
+    }
     if (commit && this.store.tool === "polyline" && view) {
       const pts = this.pts.filter((p, i) => i === 0 || dist(p, this.pts[i - 1] ?? p) > 1e-9);
       if (pts.length >= 2) await this.store.run("draw.polyline", { drawing: view, points: pts, closed });
@@ -928,8 +969,48 @@ export class DrawingView {
     this.draw();
   }
 
+  /** Tint what the selection is linked to or grouped with, and draw an arrow from each parent to its child (those on this plan). */
+  private paintRelations(): void {
+    const roles = this.store.relationRoles;
+    if (!roles || !this.data) return;
+    const ctx = this.ctx, centres = new Map<string, [number, number]>();
+    ctx.save();
+    for (const w of this.data.model) {
+      const rgb = ROLE_RGB[roles[w.id] ?? ""];
+      if (!rgb || !w.polygon.length) continue;
+      ctx.beginPath();
+      w.polygon.forEach((q, i) => { const [x, y] = this.toScreen(q); if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y); });
+      ctx.closePath();
+      ctx.fillStyle = `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${rgb[3]})`; ctx.fill();
+      ctx.strokeStyle = `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, 0.95)`; ctx.lineWidth = 2; ctx.stroke();
+    }
+    for (const w of this.data.model) if (w.polygon.length) {
+      const b = polygonsBounds([w.polygon]);
+      if (b) centres.set(w.id, this.toScreen([(b[0][0] + b[1][0]) / 2, (b[0][1] + b[1][1]) / 2]));
+    }
+    ctx.lineWidth = 1.5; ctx.strokeStyle = "rgba(224, 140, 12, 0.95)"; ctx.fillStyle = "rgba(224, 140, 12, 0.95)"; ctx.setLineDash([6, 4]);
+    for (const [parent, child] of this.store.relationEdges) {
+      const a = centres.get(parent ?? ""), b = centres.get(child ?? "");
+      if (!a || !b) continue;
+      ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke();
+      const ang = Math.atan2(b[1] - a[1], b[0] - a[0]);
+      ctx.setLineDash([]);
+      ctx.beginPath(); ctx.moveTo(b[0], b[1]); ctx.lineTo(b[0] - 10 * Math.cos(ang - 0.4), b[1] - 10 * Math.sin(ang - 0.4)); ctx.lineTo(b[0] - 10 * Math.cos(ang + 0.4), b[1] - 10 * Math.sin(ang + 0.4)); ctx.closePath(); ctx.fill();
+      ctx.setLineDash([6, 4]);
+    }
+    ctx.restore();
+  }
+
+  /** A point of the drawing (its unit) as metres in the model, at the height of the plan's level, for the Measure tool. */
+  private metres(p: Pt): [number, number, number] {
+    const f = (UNIT_MM[this.store.unit] ?? 1) / 1000;
+    const level = this.store.levels.find((l) => l.id === this.data?.view.level_id);
+    return [p[0] * f, p[1] * f, level?.elevation ?? 0];
+  }
+
   private async key(e: KeyboardEvent): Promise<void> {
     if (e.key === " ") { this.spaceDown = true; e.preventDefault(); return; }
+    if (this.measureTool.key(e)) { e.preventDefault(); return; }
     const arrow: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
     const step = arrow[e.key];
     if (step && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); const px = e.shiftKey ? 240 : 60; this.panBy(step[0] * px, step[1] * px); return; }
@@ -942,6 +1023,15 @@ export class DrawingView {
       this.draw(); return;
     }
     if (e.key === "Escape") { if (this.edit) { this.edit = null; this.anchor = null; this.draw(); } else if (this.grip) { this.grip = null; this.draw(); } else if (this.pts.length || this.target || this.tagOf) await this.finish(false); else this.store.setTool("select"); return; }
+    if (e.key === "Enter" && this.pts.length === 1 && this.data?.view.kind === "plan" &&
+        (this.store.tool === "reference_line" || this.store.tool === "reference_arc")) {
+      e.preventDefault();
+      const anchor = this.pts[0]!, level = this.data.view.level_id;
+      const created = this.store.tool === "reference_line" ? await dimensionedReference(this.store, anchor, level)
+        : await this.store.run("model.add_reference_arc", { centre: anchor, level });
+      if (created) this.pts = [];
+      this.updateHint(); this.draw(); return;
+    }
     if (e.key === "Enter" && this.store.tool === "dimension") {
       e.preventDefault();
       if (this.pts.length === 2 && this.cursor && this.data) {
@@ -958,7 +1048,7 @@ export class DrawingView {
       e.preventDefault(); this.pts.pop(); this.updateHint(); this.draw(); return;
     }
     if (e.key === "Enter" && this.store.tool === "curtainwallrun") { e.preventDefault(); await this.finish(this.pts.length >= 2); return; }
-    if (e.key === "Enter" && (this.store.tool === "polyline" || this.store.tool === "floor" || this.store.tool === "roof" || this.store.tool === "room" || this.store.tool === "extrude" || this.store.tool === "void" || this.store.tool === "sweep")) { await this.finish(true); return; }
+    if (e.key === "Enter" && (this.store.tool === "polyline" || this.store.tool === "reference_polyline" || this.store.tool === "floor" || this.store.tool === "roof" || this.store.tool === "room" || this.store.tool === "extrude" || this.store.tool === "void" || this.store.tool === "sweep")) { await this.finish(true); return; }
     if ((e.key === "c" || e.key === "C") && (this.store.tool === "polyline" || this.store.tool === "sweep") && this.pts.length > 2) { await this.finish(true, true); return; }
     const sel = this.store.selection;
     if ((e.key === "Delete" || e.key === "Backspace") && sel?.kind === "drawing" && this.data) {
@@ -971,7 +1061,7 @@ export class DrawingView {
   }
 
   private isModel(id: string | undefined): boolean {
-    return !!id && ((this.data?.model ?? []).some((w) => w.id === id) || !!this.data?.projection?.items.some((i) => i.id === id));
+    return !!id && ((this.data?.model ?? []).some((w) => w.id === id) || !!this.data?.projection?.items.some((i) => i.id === id) || !!this.data?.projection?.reference_datums?.some(d => d.id === id));
   }
 
   /** The section whose cut line is under a plan point, if any. */
@@ -1016,9 +1106,10 @@ export class DrawingView {
         const [w] = candidates.splice(wall, 1);
         if (w) candidates.splice(foundation, 0, w);
       }
-      return candidates;
+      const datums = projection.reference_datums?.filter(d => d.segments.some(([a, b]) => distToSegment(world, a, b) <= tolerance)) ?? [];
+      return [...datums.map(d => ({ id: d.id, category: d.category })), ...candidates];
     }
-    const priority = (category: string): number => ({ door: 0, window: 0, wall: 1, structural: 2, column: 2, foundation: 3,
+    const priority = (category: string): number => ({ reference_line: -1, reference_polyline: -1, reference_arc: -1, door: 0, window: 0, wall: 1, structural: 2, column: 2, foundation: 3,
       gutter: 4, downpipe: 4, floor: 5, roof: 5, room: 6 } as Record<string, number>)[category] ?? 4;
     const seen = new Set<string>();
     return (this.data?.model ?? []).map((item, index) => ({ item, index, distance: this.modelDistance(item, world) }))
@@ -1092,6 +1183,9 @@ export class DrawingView {
   /** How far a point is from a model element on the plan; a door is also hit on its open leaf. */
   private modelDistance(w: PlanWall, p: Pt): number {
     const s = w.symbol;
+    if (w.category === "reference_arc" || w.category === "reference_polyline") {
+      return w.polygon.slice(1).reduce((distance, q, i) => Math.min(distance, distToSegment(p, w.polygon[i]!, q)), Infinity);
+    }
     const base = polygonDistance(p, w.polygon);
     return (w.category === "door" || w.category === "window") && s?.hinge && s.leaf_end ? Math.min(base, distToSegment(p, s.hinge, s.leaf_end)) : base;
   }
@@ -1145,6 +1239,7 @@ export class DrawingView {
     this.paintGrid(k);
     const sel = new Set(this.allSelectedIds());
     if (this.data?.projection) this.paintProjection(this.data.projection, sel, k);
+    this.paintContext(k);
     for (const cat of PAINT_ORDER) {
       for (const w of this.data?.model ?? []) if (w.category === cat) this.paintItem(w, sel.has(w.id) ? k.select : w.id === this.hover ? k.hover : k.ink, sel.has(w.id), k);
     }
@@ -1161,6 +1256,9 @@ export class DrawingView {
     this.syncLayerControls();
     this.syncJunctionControls();
     this.paintPreview(k);
+    this.paintRelations();
+    this.measureTool.setActive(this.store.tool === "measure");
+    this.measureTool.paint(ctx, getComputedStyle(document.documentElement).getPropertyValue("--font-ui") || "sans-serif", k.select, k.paper, k.ink);
     if (this.drag?.moved) this.paintMoveGhost(k);
     if (this.edit?.moved) this.paintEditGhost(this.edit, k);
     this.syncWallHud();
@@ -1170,6 +1268,39 @@ export class DrawingView {
       ctx.fillRect(a[0], a[1], b[0] - a[0], b[1] - a[1]); ctx.strokeRect(a[0], a[1], b[0] - a[0], b[1] - a[1]);
     }
     if (this.snap && this.snap.kind !== "none" && this.cursor) this.paintSnap(this.snap, k);
+    ctx.restore();
+  }
+
+  /** Other levels' geometry inside the view depth, in halftone: a light tint and thin lines under everything the plan owns. It is drawn from
+   *  ``data.context``, a list that no hit test, selection, grip or edit ever reads, so it cannot be picked or changed from here. */
+  private paintContext(k: Colors): void {
+    const items = this.data?.context;
+    if (!items?.length) return;
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.setLineDash([]); ctx.lineJoin = "round"; ctx.lineCap = "round";
+    ctx.fillStyle = withAlpha(k.muted, HALFTONE_FILL);
+    for (const c of items) {
+      if (c.tris.length) {
+        ctx.beginPath();
+        for (const t of c.tris) {
+          const a = this.toScreen([t[0] ?? 0, t[1] ?? 0]), b = this.toScreen([t[2] ?? 0, t[3] ?? 0]), d = this.toScreen([t[4] ?? 0, t[5] ?? 0]);
+          ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.lineTo(d[0], d[1]); ctx.closePath();
+        }
+        ctx.fill("nonzero");
+      } else if (c.rings.length) {
+        ctx.beginPath();
+        for (const ring of c.rings) { ring.forEach((p, i) => { const [x, y] = this.toScreen(p); if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y); }); ctx.closePath(); }
+        ctx.fill("evenodd");
+      }
+    }
+    ctx.strokeStyle = withAlpha(k.muted, HALFTONE_LINE); ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (const c of items) {
+      for (const ring of c.rings) { ring.forEach((p, i) => { const [x, y] = this.toScreen(p); if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y); }); ctx.closePath(); }
+      for (const l of c.lines) { const a = this.toScreen([l[0] ?? 0, l[1] ?? 0]), b = this.toScreen([l[2] ?? 0, l[3] ?? 0]); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); }
+    }
+    ctx.stroke();
     ctx.restore();
   }
 
@@ -1359,7 +1490,7 @@ export class DrawingView {
       ctx.beginPath(); ctx.moveTo(x + 4, y - 5.6); ctx.lineTo(x + 4.6, y - 1.2); ctx.lineTo(x + 0.6, y - 3.6); ctx.stroke();
     }
     const ends = list.filter((x) => x.shape === "square");
-    const wall = this.edit?.kind === "end" ? null : ends.length === 2 && !this.markSel ? this.data?.model.find((w) => w.axis && (w.category === "wall" || w.category === "grid") && this.allSelectedIds()[0] === w.id) : undefined;
+    const wall = this.edit?.kind === "end" ? null : ends.length === 2 && !this.markSel ? this.data?.model.find((w) => w.axis && (w.category === "wall" || w.category === "grid" || w.category === "reference_line") && this.allSelectedIds()[0] === w.id) : undefined;
     if (wall?.axis && !this.edit) this.paintLength(wall.axis.a, wall.axis.b, wall.axis.thickness, wall.id, k, true);
     const placed = this.data?.model.find((w) => w.category === "wall" && w.reference && this.allSelectedIds().includes(w.id));
     if (placed?.reference && !this.edit) this.paintReference(placed.reference, k);
@@ -1514,6 +1645,11 @@ export class DrawingView {
       ctx.lineWidth = picked ? 2.5 : 1.8; ctx.strokeStyle = picked ? k.select : k.ink; ctx.stroke();
       if (item.cut_hatch) this.paintCutHatch(item.cut, item.cut_hatch, picked ? k.select : k.ink);
     }
+    for (const d of pr.reference_datums ?? []) {
+      ctx.strokeStyle = sel.has(d.id) ? k.select : "#148949"; ctx.setLineDash([]); ctx.beginPath();
+      for (const [a, b] of d.segments) this.line(a, b);
+      ctx.stroke();
+    }
   }
 
   /** A cut's hatch, drawn in screen units so its spacing reads the same at any zoom (the pattern's spacing on paper at about 4 px per mm). */
@@ -1649,6 +1785,10 @@ export class DrawingView {
       for (const ring of [w.polygon, ...(w.holes ?? [])]) { ring.forEach((p, i) => { const [x, y] = this.toScreen(p); if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y); }); ctx.closePath(); }
     };
     ctx.lineJoin = "round"; ctx.lineCap = "round";
+    if (w.category === "wall" && w.cut === false) {                                                         // within the view range but not reached by the cut plane: seen below it, outlined and unhatched
+      trace(); ctx.setLineDash([7, 4]); ctx.lineWidth = selected ? 2.2 : 1.2; ctx.fillStyle = withAlpha(color, selected ? 0.22 : 0.07); ctx.fill(); ctx.strokeStyle = color; ctx.stroke(); ctx.setLineDash([]);
+      return;
+    }
     if (w.category === "wall") {
       this.paintWall(w.polygon, color, selected);
       if (w.bands?.length) {                                                                                // a layered wall: every layer's band with its own hatch and edges
@@ -1707,6 +1847,15 @@ export class DrawingView {
     }
     if (w.category === "room") { this.paintRoom(w, trace, color, selected, k); return; }
     if (w.category === "stair") { this.paintStair(w, trace, color, selected, k); return; }
+    if (w.category === "reference_arc" || w.category === "reference_polyline") {
+      ctx.strokeStyle = selected ? color : "#148949"; ctx.setLineDash([]); ctx.beginPath();
+      w.polygon.forEach((p, i) => { const [x, y] = this.toScreen(p); if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y); });
+      ctx.stroke(); return;
+    }
+    if (w.category === "reference_line" && w.axis) {
+      ctx.strokeStyle = selected ? color : "#148949"; ctx.setLineDash([]);
+      ctx.beginPath(); this.line(w.axis.a, w.axis.b); ctx.stroke(); return;
+    }
     if (w.category === "grid") { this.paintGrid2(w, color, selected, k); return; }
     if (w.category === "curtainwall") { this.paintCurtainWall(w, color, selected, k); return; }
     if (w.category === "generic") { trace(); ctx.setLineDash([]); ctx.fillStyle = withAlpha(color, selected ? 0.4 : 0.22); ctx.fill(); ctx.stroke(); return; }
@@ -2009,7 +2158,7 @@ export class DrawingView {
     ctx.strokeStyle = k.select; ctx.fillStyle = k.select; ctx.lineWidth = 1.5; ctx.setLineDash([6, 4]);
     ctx.beginPath();
     const first = this.pts[0] as Pt;
-    if (tool === "line" || tool === "polyline" || tool === "floor" || tool === "roof" || tool === "room" || tool === "section" || tool === "grid" || tool === "stair" || tool === "wall" || tool === "curtainwall" || tool === "curtainwallrun" || tool === "extrude" || tool === "void" || tool === "sweep") {
+    if (tool === "line" || tool === "reference_polyline" || tool === "polyline" || tool === "floor" || tool === "roof" || tool === "room" || tool === "section" || tool === "reference_line" || tool === "grid" || tool === "stair" || tool === "wall" || tool === "curtainwall" || tool === "curtainwallrun" || tool === "extrude" || tool === "void" || tool === "sweep") {
       const all = [...this.pts, p, ...((tool === "floor" || tool === "roof" || tool === "room" || tool === "extrude" || tool === "void") && this.pts.length > 1 ? [first] : [])];
       for (let i = 0; i + 1 < all.length; i++) this.line(all[i] as Pt, all[i + 1] as Pt);
       const from = this.pts[this.pts.length - 1] as Pt;
@@ -2078,7 +2227,7 @@ export class DrawingView {
     const f = (n: number): string => `${n.toLocaleString(undefined, { maximumFractionDigits: 1 })} ${u}`;
     switch (this.store.tool) {
       case "rotate": return this.pts.length > 1 ? `${((angleBetween(first, this.pts[1] as Pt, p) * 180) / Math.PI).toFixed(1)}°` : "";
-      case "line": case "polyline": case "floor": case "roof": case "room": case "grid": case "stair": case "wall": case "curtainwall": case "curtainwallrun": case "extrude": case "void": case "sweep": {
+      case "line": case "reference_polyline": case "polyline": case "floor": case "roof": case "room": case "reference_line": case "grid": case "stair": case "wall": case "curtainwall": case "curtainwallrun": case "extrude": case "void": case "sweep": {
         const from = this.pts[this.pts.length - 1] as Pt;
         const deg = (Math.atan2(p[1] - from[1], p[0] - from[0]) * 180) / Math.PI;
         return `${f(dist(from, p))}  ${deg.toFixed(1)}°`;
@@ -2099,7 +2248,10 @@ export class DrawingView {
     ctx.globalAlpha = 0.55;
     for (const e of this.entities()) if (this.drag.ids.includes(e.id)) this.paintEntity(e, k.select, 1.5);
     ctx.setLineDash([6, 4]); ctx.strokeStyle = k.select; ctx.fillStyle = withAlpha(k.select, 0.14); ctx.lineWidth = 1.5 / 1;
-    for (const w of this.data?.model ?? []) if (this.drag.ids.includes(w.id) && w.category !== "grid") { ctx.beginPath(); this.tracePolygon(w.polygon); ctx.fill(); ctx.stroke(); }
+    for (const w of this.data?.model ?? []) if (this.drag.ids.includes(w.id) && w.category !== "grid") {
+      if (w.category.startsWith("reference_")) this.paintItem(w, k.select, true, k);
+      else { ctx.beginPath(); this.tracePolygon(w.polygon); ctx.fill(); ctx.stroke(); }
+    }
     ctx.restore();
   }
 
@@ -2119,6 +2271,10 @@ export class DrawingView {
   private updateHint(): void {
     const n = this.pts.length;
     const hints: Record<Tool, string> = {
+      reference_polyline: n ? "Pick the next vertex. Enter or double-click finishes. Esc cancels." : "Pick the first reference vertex.",
+      reference_arc: ["Pick the arc centre.", "Pick the start to set the radius, or press Enter for the default arc.", "Pick the ending direction counterclockwise."][n] ?? "",
+      reference_line: n ? this.data?.view.kind === "plan" ? "Pick the end or press Enter to enter dimensions." : "Pick the end of the reference line." : "Pick the start of the reference line.",
+      measure: "Measure on the plan: pick points (they snap to corners, ends and the grid). Enter finishes a path or closes an outline, Backspace undoes a pick, Esc starts again.",
       select: this.data?.projection ? "Click an element to select it. Sections and elevations are drawn from the model: change the model to change them." : "Click to select, drag a window to select several, drag an element to move it. Drag the square grips to stretch a wall or a section line, the round one to rotate. Click a wall's length to type a new one. Shift+double-click selects connected walls. Double-click a section line to open it; select the line and press Shift+F to reverse the actual cut direction.",
       line: n ? "Pick the next point. Shift keeps it horizontal or vertical. Esc ends the chain." : "Pick the first point of the line.",
       polyline: n ? "Pick the next point. Enter or double-click finishes, C closes it, Esc cancels." : "Pick the first point of the polyline.",
@@ -2132,7 +2288,7 @@ export class DrawingView {
       trim: "Click the part of a line or polyline to remove. It is cut back to the nearest crossing curves.",
       extend: "Click near the end of a line or open polyline to run it on to the next curve.",
       fillet: this.target ? "Click the second line (on the side to keep)." : "Click the first line near the end to keep. Radius 0 makes a sharp corner.",
-      mirror: this.selectedIds().length ? (n ? "Pick the second point of the mirror line." : "Pick the first point of the mirror line.") : "Select what to mirror first, then choose Mirror.",
+      mirror: this.selectedIds().length || this.store.selection?.kind === "model" ? (n ? "Pick the second point of the mirror line." : "Pick the first point of the mirror line.") : "Select what to mirror first, then choose Mirror.",
       hatch: "Click inside a closed shape (rectangle, closed polyline or circle) to hatch it.",
       door: "Click on a wall to place a door. Change its size in Properties.",
       window: "Click on a wall to place a window. Change its size and sill in Properties.",

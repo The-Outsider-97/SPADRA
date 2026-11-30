@@ -442,3 +442,118 @@ class LayeredFloorWithVoid(Case):
         self.assertEqual(self.classes(v)["Generic Floor"]["state"] if "Generic Floor" in self.classes(v) else "cut", "cut")
         self.assertIn("issues", self.p.check())
         self.assertEqual(FX.cut_ids(FX._cuts(self.p, f, FX.voids(self.p))[2]), {v})
+
+
+class ExcludedElementsAreNeverCut(Case):
+    """A void's cutting policy alone decides what it cuts. These look at the Boolean modifiers the model really holds (not at what a Properties row says), so
+    they need no Boolean backend: an element that a void leaves alone must have no modifier from that void, whichever way the modifier got there."""
+
+    def stair(self, x=1000):
+        return self.run_("model.add_stair", level=self.l1, start=[x, 1000], end=[x, 5000], risers=18, width=1000)["id"]
+
+    def tall_void(self, points=((500, 2500), (3500, 2500), (3500, 4500), (500, 4500)), **extra):
+        return self.void([list(q) for q in points], height=2500, **extra)
+
+    def cutters(self, oid):
+        """The voids that really have a Boolean modifier on this element."""
+        return sorted(m["operands"][0]["item_id"] for m in self.p.model.modifiers()
+                      if m["kind"] == "sgeo.boolean" and m["target"]["item_id"] == oid)
+
+    def assert_every_modifier_is_owned(self):
+        """Each Boolean modifier is the one its element's metadata records for that void: nothing is cut that the bookkeeping does not know about."""
+        for m in self.p.model.modifiers():
+            if m["kind"] != "sgeo.boolean":
+                continue
+            oid, vid = m["target"]["item_id"], m["operands"][0]["item_id"]
+            self.assertEqual((E.m(self.meta(oid), "void_boolean_modifiers") or {}).get(vid), m["id"])
+        for oid in E.element_ids(self.p):
+            for vid, mid in (E.m(self.meta(oid), "void_boolean_modifiers") or {}).items():
+                mod = next((m for m in self.p.model.modifiers() if m["id"] == mid), None)
+                self.assertIsNotNone(mod, "the metadata names a modifier that does not exist")
+                self.assertEqual((mod["target"]["item_id"], mod["operands"][0]["item_id"]), (oid, vid))
+
+    def test_an_excluded_stair_is_not_cut_and_is_cut_again_when_the_exclusion_is_removed(self):
+        s, v = self.stair(), self.tall_void()
+        self.assertEqual(self.cutters(s), [v])
+        self.set(v, "exclude_add", s)
+        self.assertEqual(self.cutters(s), [])
+        self.assertEqual(self.classes(v)["Stair"]["state"], "excluded")
+        self.set(v, "exclude_remove", s)
+        self.assertEqual(self.cutters(s), [v])
+        self.assert_every_modifier_is_owned()
+
+    def test_excluding_by_category_and_by_every_policy_leaves_the_stair_whole(self):
+        s, v = self.stair(), self.tall_void()
+        self.set(v, "exclude_category_add", "stair")
+        self.assertEqual(self.cutters(s), [])
+        self.set(v, "exclude_category_remove", "stair")
+        self.assertEqual(self.cutters(s), [v])
+        self.set(v, "exclude_add", s)
+        for policy in ("targets", "automatic", "hosted"):                          # the exclusion wins over every policy, including a target list that names the stair
+            self.set(v, "cut_policy", policy)
+            if policy == "targets":
+                self.set(v, "target_add", s)
+            self.assertEqual(self.cutters(s), [], policy)
+        self.set(v, "cut_enabled", "Disabled")
+        self.set(v, "cut_enabled", "Enabled")
+        self.assertEqual(self.cutters(s), [])
+
+    def test_a_boolean_modifier_the_metadata_does_not_know_about_is_governed_by_the_policy(self):
+        """A modifier from an older build, or one that came in with a copy, must not escape the exclusion (the stair stayed cut while Properties said it was left alone)."""
+        s, v = self.stair(), self.tall_void()
+        self.set(v, "exclude_add", s)
+        stray = self.p.model.add_modifier(s, kind="sgeo.boolean", operands=[v], parameters={"operation": "subtract"},
+                                          evaluation_policy={"mode": "tolerance_controlled", "absolute": 1e-6})
+        self.assertEqual(self.cutters(s), [v])
+        self.set(v, "cut_policy", "automatic")                                     # any model edit reconciles
+        self.assertEqual(self.cutters(s), [], "the excluded stair was still cut by a modifier nobody was tracking")
+        self.assertNotIn(stray, [m["id"] for m in self.p.model.modifiers()])
+
+    def test_an_untracked_modifier_on_an_element_that_is_cut_is_adopted_not_doubled(self):
+        s, v = self.stair(), self.tall_void()
+        mine = next(iter((E.m(self.meta(s), "void_boolean_modifiers") or {}).values()))
+        E._attach(self.p, s, {"void_boolean_modifiers": {}})                      # forget the bookkeeping, as an older file would
+        self.set(v, "cut_policy", "automatic")
+        self.assertEqual(self.cutters(s), [v])                                     # one cut, not two
+        self.assertEqual(len([m for m in self.p.model.modifiers() if m["kind"] == "sgeo.boolean"]), 1)
+        self.assertEqual(E.m(self.meta(s), "void_boolean_modifiers"), {v: mine})
+        self.assert_every_modifier_is_owned()
+
+    def test_a_copy_does_not_inherit_the_cut_ownership_of_its_source(self):
+        """Array items and mirrored copies start with their source's metadata, which names the *source's* modifiers."""
+        s = self.stair()
+        v = self.tall_void()
+        made = self.run_("model.array", ids=[s], count=2, step=[2000, 0, 0])
+        copy = next(i for i in made["ids"] if i != s and E.category(self.p, i) == "stair")
+        self.assertEqual(self.cutters(s), [v])
+        self.assertEqual(self.cutters(copy), [v])                                 # the copy is under the wide void too, and is cut by a modifier of its own
+        self.assert_every_modifier_is_owned()
+        self.set(v, "exclude_add", copy)                                           # excluding the copy must not uncut the source, nor the reverse
+        self.assertEqual(self.cutters(copy), [])
+        self.assertEqual(self.cutters(s), [v])
+        self.set(v, "exclude_add", s)
+        self.set(v, "exclude_remove", copy)
+        self.assertEqual((self.cutters(s), self.cutters(copy)), ([], [v]))
+        self.assert_every_modifier_is_owned()
+
+    def test_exclusions_hold_after_undo_and_redo(self):
+        s, v = self.stair(), self.tall_void()
+        self.set(v, "exclude_add", s)
+        self.p.undo()
+        self.assertEqual(self.cutters(s), [v])                                     # undo puts the exclusion and the cut back together
+        self.p.redo()
+        self.assertEqual(self.cutters(s), [])
+        self.assert_every_modifier_is_owned()
+
+    def test_exclusions_hold_after_saving_and_reopening(self):
+        s, v = self.stair(), self.tall_void()
+        self.set(v, "exclude_add", s)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "excluded-stair.spadra"
+            try:
+                self.p.save(path)
+            except ImportError as exc:                                              # an old jsonschema cannot validate the document: not what this tests
+                self.skipTest(str(exc))
+            reopened = Project.open(path)
+            reopened.execute("model.set_property", {"id": v, "key": "cut_policy", "value": "automatic"})       # a reconcile on the reopened project
+            self.assertEqual([m for m in reopened.model.modifiers() if m["kind"] == "sgeo.boolean"], [])

@@ -29,6 +29,7 @@ import math
 import re
 import threading
 import time
+import weakref
 from typing import Any, Callable, Mapping, Sequence
 
 from ..tools.errors import AppError, BadRequest, Conflict, NotFound, DependencyMissing
@@ -39,9 +40,11 @@ from . import elements as E
 from . import optimization_bridge as OB
 from . import simulation_bridge as SB
 from . import structural as S
-from .agent_hub import HUB
+from .agent_hub import CallTrace, HUB
 from .spatial_bridge import BRIDGE as SPATIAL
 from .project import MM_PER, new_id
+from . import provenance_bridge as PB
+from . import assistance as AS
 
 INTERPRETER = {"name": "SPADRA pattern interpreter", "language_model": False,
                "note": "Recognises a fixed set of request forms. It is not a language model and does not guess at other wording."}
@@ -109,19 +112,28 @@ class Assistant:
     def __init__(self) -> None:
         self.messages: list[dict[str, Any]] = []
         self.proposals: dict[str, dict[str, Any]] = {}
+        self._project = None
         self._project_id: str | None = None
         self._lock = threading.RLock()
 
     # --------------------------------------------------------------------------------------------------------------- state
     def _bind(self, project: Any) -> None:
-        if self._project_id != project.manifest["id"]:
+        if self._project is None or self._project() is not project or self._project_id != project.manifest["id"]:
+            self._project = weakref.ref(project)
             self.messages, self.proposals, self._project_id = [], {}, project.manifest["id"]
+
+    def release(self, project: Any) -> None:
+        with self._lock:
+            if self._project is not None and self._project() is project:
+                self.messages.clear()
+                self.proposals.clear()
+                self._project = self._project_id = None
 
     def history(self, project: Any) -> dict[str, Any]:
         with self._lock:
             self._bind(project)
             self._mark_stale(project)
-            return {"revision": project.revision, "interpreter": INTERPRETER, "capabilities": CAPABILITIES, "messages": list(self.messages)}
+            return {"revision": project.revision, "interpreter": INTERPRETER, "capabilities": CAPABILITIES, "messages": list(self.messages), "assistance": AS.summary(project)}
 
     def _mark_stale(self, project: Any) -> None:
         for p in self.proposals.values():
@@ -129,12 +141,17 @@ class Assistant:
                 p["status"] = "stale"
                 p["status_note"] = f"The project changed (revision {project.revision}); this proposal was made for revision {p['revision']}."
 
-    def _post(self, project: Any, request: str | None, kind: str, body: str, context: Mapping[str, Any], calls_from: int, **extra: Any) -> dict[str, Any]:
+    def _post(self, project: Any, request: str | None, kind: str, body: str, context: Mapping[str, Any], calls: CallTrace, **extra: Any) -> dict[str, Any]:
         assert kind in KINDS
         msg = {"id": new_id(), "kind": kind, "request": request, "text": body, "revision": project.revision, "context": dict(context), "created": time.time(),
-               "interpreter": INTERPRETER["name"], "agents": [dict(c) for c in HUB.calls[calls_from:]], **extra}
+               "interpreter": INTERPRETER["name"], "agents": [dict(row) for row in calls], "agent_call_count": calls.total, **extra}
         self.messages.append(msg)
-        del self.messages[:-MAX_MESSAGES]
+        if len(self.messages) > MAX_MESSAGES:
+            index = next(i for i, message in enumerate(self.messages)
+                         if (message.get("proposal") or {}).get("status") != "pending")
+            expired = self.messages.pop(index).get("proposal")
+            if expired and not any(m.get("proposal") is expired for m in self.messages):
+                self.proposals.pop(expired["id"], None)
         return msg
 
     # -------------------------------------------------------------------------------------------------------------- context
@@ -161,11 +178,11 @@ class Assistant:
     # ------------------------------------------------------------------------------------------------------------------ ask
     def ask(self, project: Any, request: str, ctx: Mapping[str, Any] | None = None) -> dict[str, Any]:
         request = text(request, "request", 600)
-        with self._lock:
+        AS.require_enabled(project, "answer requests")                    # Disabled mode: no request is interpreted and nothing is proposed
+        with self._lock, HUB.capture_calls() as mark:
             self._bind(project)
             self._mark_stale(project)
             context = self.collect_context(project, ctx)
-            mark = len(HUB.calls)
             t = " ".join(request.lower().split())
             try:
                 for name, matcher, handler in self._routes():
@@ -194,7 +211,7 @@ class Assistant:
             ("set_property", has(r"\b(?:change|set|make|update|adjust|resize)\b"), self._set_property),
         ]
 
-    def _unsupported(self, project: Any, request: str, context: Mapping[str, Any], mark: int) -> dict[str, Any]:
+    def _unsupported(self, project: Any, request: str, context: Mapping[str, Any], mark: CallTrace) -> dict[str, Any]:
         lines = "; ".join(f"“{c['example']}”" for c in CAPABILITIES[:6])
         return self._post(project, request, "unsupported",
                           "I could not match that to something I can do reliably. I am a pattern interpreter, not a language model, so I only act on the request forms "
@@ -361,22 +378,26 @@ class Assistant:
                              targets=[ch["id"]], units="mm", evidence=out, risk="medium", evidence_kind="optimization")
 
     def propose_commands(self, project: Any, *, source: str, title: str, explanation: str, steps: list[dict[str, Any]], targets: Sequence[str] = (),
-                         evidence: Any = None, evidence_kind: str | None = None, risk: str = "medium") -> dict[str, Any]:
+                         evidence: Any = None, evidence_kind: str | None = None, risk: str = "medium", post_check: Mapping[str, Any] | None = None) -> dict[str, Any]:
         """Turn a computation's result (a script run, an optimization, an agent's suggestion) into a *proposal* a person reviews: the steps are dry-run on a
         scratch copy, nothing changes, and only ``consent`` followed by ``run`` (see ``commits.py``) can apply it. ``source`` says who proposed it."""
-        with self._lock:
+        if not str(source).startswith("script:"):                                  # a script is the person's own tool; every agent- or assistant-made proposal waits for the mode
+            AS.require_enabled(project, "make proposals")
+        with self._lock, HUB.capture_calls() as mark:
             self._bind(project)
             self._mark_stale(project)
             if not steps or len(steps) > 200:
                 raise BadRequest("A proposal has 1 to 200 steps")
-            return self._propose(project, f"[{source}]", {"revision": project.revision, "source": source}, len(HUB.calls), intent=source, title=title, explanation=explanation,
-                                 steps=steps, targets=list(targets), units=project.manifest["unit"], risk=risk, evidence=evidence, evidence_kind=evidence_kind)
+            return self._propose(project, f"[{source}]", {"revision": project.revision, "source": source}, mark, intent=source, title=title, explanation=explanation,
+                                 steps=steps, targets=list(targets), units=project.manifest["unit"], risk=risk, evidence=evidence, evidence_kind=evidence_kind, post_check=post_check)
 
     # ------------------------------------------------------------------------------------------------------------- proposals
-    def _propose(self, project: Any, request: str, context: Mapping[str, Any], mark: int, *, intent: str, title: str, explanation: str, steps: list[dict[str, Any]],
+    def _propose(self, project: Any, request: str, context: Mapping[str, Any], mark: CallTrace, *, intent: str, title: str, explanation: str, steps: list[dict[str, Any]],
                  targets: Sequence[str], units: str, risk: str = "low", assumptions: Sequence[str] = (), skipped: Sequence[str] = (), evidence: Any = None,
-                 evidence_kind: str | None = None) -> dict[str, Any]:
+                 evidence_kind: str | None = None, post_check: Mapping[str, Any] | None = None) -> dict[str, Any]:
         """Validate a structured proposal by running it on a scratch copy; if the project refuses it, no proposal is made."""
+        if sum(p["status"] == "pending" for p in self.proposals.values()) >= MAX_MESSAGES:
+            raise Conflict("Review or cancel an outstanding proposal before making another")
         preview = self._dry_run(project, steps, targets)
         n_targets = len(set(targets))
         if risk != "high" and n_targets >= HIGH_RISK_ELEMENTS:
@@ -385,8 +406,10 @@ class Assistant:
                     "steps": steps, "units": units, "title": title, "explanation": explanation, "risk": risk, "requires_confirmation": risk == "high",
                     "preconditions": [f"The project is still at revision {project.revision}", "Every step passes the project's own validation when it runs"],
                     "validation": preview["validation"], "changes": preview["changes"], "assumptions": list(assumptions), "skipped": list(skipped),
-                    "status": "pending", "created": time.time(), "evidence": evidence, "evidence_kind": evidence_kind}
+                    "status": "pending", "created": time.time(), "evidence": evidence, "evidence_kind": evidence_kind,
+                    "post_check": dict(post_check) if post_check else None}
         self.proposals[proposal["id"]] = proposal
+        self._record(project, "made", proposal, actor=PB.proposal_actor(intent))
         return self._post(project, request, "proposal", f"{title}. Nothing has been changed yet; review the proposal and approve or reject it.", context, mark, proposal=proposal)
 
     @staticmethod
@@ -414,6 +437,7 @@ class Assistant:
                 res = scratch.execute(step["op"], step["params"])
             except AppError as exc:
                 raise BadRequest(f"Step {n} ({step['op']}) would be refused by the project: {exc.message}", hint=getattr(exc, "hint", None)) from exc
+            scratch.undo_stack.clear()  # previews never undo completed steps
             if step["op"] == "anim.pose":
                 prm = step["params"]
                 v = prm["values"]["translation"]
@@ -611,12 +635,22 @@ class Assistant:
         self._mark_stale(project)
         return p
 
+    @staticmethod
+    def _record(project: Any, stage: str, p: Mapping[str, Any], **kw: Any) -> str | None:
+        """Write one stage of a proposal to the project's history; the history never blocks or changes what the proposal does."""
+        try:
+            return PB.record_proposal(project, stage, p, **kw)
+        except Exception:                                                    # noqa: BLE001
+            return None
+
     def reject(self, project: Any, pid: str) -> dict[str, Any]:
         with self._lock:
             p = self._get(project, pid)
             if p["status"] not in ("pending", "stale"):
                 raise Conflict(f"This proposal is already {p['status']}")
             p["status"] = "rejected"
+            self._record(project, "rejected", p, actor=PB.HUMAN, causes=[PB.proposal_event_id(project, p, "made")])
+            AS.learn_proposal(project, p, "rejected")
             return p
 
     def cancel(self, project: Any, pid: str) -> dict[str, Any]:
@@ -626,7 +660,23 @@ class Assistant:
             if p["status"] not in ("pending", "stale"):
                 raise Conflict(f"This proposal is already {p['status']}")
             p["status"] = "cancelled"
+            self._record(project, "cancelled", p, actor=PB.HUMAN, causes=[PB.proposal_event_id(project, p, "made")])
+            AS.learn_proposal(project, p, "cancelled")
             return p
+
+    def withdraw_pending(self, project: Any, reason: str) -> int:
+        """Cancel every proposal that is still waiting (Assistance was turned off). Not the person's verdict on the proposals, so it is not counted for learning."""
+        with self._lock:
+            if self._project is None or self._project() is not project:
+                return 0
+            n = 0
+            for p in self.proposals.values():
+                if p["status"] in ("pending", "stale"):
+                    p["status"] = "cancelled"
+                    p["status_note"] = reason
+                    self._record(project, "cancelled", p, actor=PB.HUMAN, causes=[PB.proposal_event_id(project, p, "made")])
+                    n += 1
+            return n
 
     def consent(self, project: Any, pid: str, *, actor: str, expected_revision: int | None = None, confirm_high_risk: bool = False) -> dict[str, Any]:
         """The person's agreement to one proposal, recorded on it. This is the only way a proposal becomes executable, and nothing here changes the
@@ -646,6 +696,9 @@ class Assistant:
                 raise Conflict("This is a high-risk change and needs your explicit confirmation", hint="Approve again with the confirmation ticked",
                                details={"requires_confirmation": True, "risk": p["risk"]})
             p["consent"] = {"actor": actor, "at": time.time()}
+            self._record(project, "approved", p, actor=PB.HUMAN, payload={"approval_channel": str(actor)[:60], "confirmed_high_risk": bool(confirm_high_risk)},
+                         causes=[PB.proposal_event_id(project, p, "made")])
+            AS.learn_proposal(project, p, "approved")
             return p
 
     def approve(self, project: Any, pid: str, *, expected_revision: int | None = None, confirm_high_risk: bool = False, actor: str = "direct") -> dict[str, Any]:
@@ -655,7 +708,7 @@ class Assistant:
 
     def run(self, project: Any, pid: str) -> dict[str, Any]:
         """Execute a proposal the person consented to, through the project's own commands, all or nothing. Returns the message that reports it."""
-        with self._lock:
+        with self._lock, HUB.capture_calls() as mark:
             p = self._get(project, pid)
             if p.get("consent") is None:
                 raise Conflict("This proposal has not been approved by a person, so it cannot be run")
@@ -664,37 +717,52 @@ class Assistant:
             if project.revision != p["revision"]:
                 p["status"] = "stale"
                 raise Conflict(f"The project changed (now revision {project.revision}); this proposal was made for revision {p['revision']}", hint="Ask again")
+            kind = (p.get("post_check") or {}).get("kind")
+            if kind == "regulation":                                  # a regulation correction is never applied without its record: the history must be writable now
+                recorder = getattr(project, "provenance", None)
+                if recorder is None or not recorder.ready(project):
+                    raise Conflict("A regulation correction is not applied unless its record can be written to the project's history, and the history cannot be written right now",
+                                   hint="Open the History view to see why, then try again")
             applied = 0
-            mark = len(HUB.calls)
             results = []
+            chain = [PB.proposal_event_id(project, p, "made"), PB.proposal_event_id(project, p, "approved")]
+            individual_undo = p["task"] == "alternatives" and len(p["steps"]) <= project.undo_depth
+            verification = []
+            broken = []
             try:
-                for step in p["steps"]:
-                    out = project.execute(step["op"], step["params"], expected_revision=project.revision)
-                    applied += 1
-                    results.append(out.get("result"))
+                with project.command_group(p["title"], individual_undo=individual_undo), PB.context(actor=PB.HUMAN, origin=f"proposal:{p['id']}", causes=chain, note=f"approved by the person; proposed by {p.get('task')}"):
+                    for step in p["steps"]:
+                        out = project.execute(step["op"], step["params"], expected_revision=project.revision)
+                        applied += 1
+                        results.append(out.get("result"))
+                    verification = self._verify(project, p, results)
+                    if kind:
+                        extra = self._post_check(project, p)
+                        verification.extend(extra)
+                        broken = [v for v in extra if v.get("strict") and not v["ok"]]
+                        if broken:
+                            detail = "; ".join(f"{v['label']}: wanted {v['wanted']}, found {v['found']}" for v in broken)
+                            raise Conflict(f"The change did not verify ({detail})")
             except Exception as exc:
-                for _ in range(applied):                      # all or nothing: take back what was already applied
-                    project.undo()
-                p["status"] = "failed"
-                p["status_note"] = f"Step {applied + 1} failed ({exc}); the {applied} earlier step(s) were undone."
                 msg = exc.message if isinstance(exc, AppError) else str(exc)
-                p["result"] = {"applied": 0, "error": msg}
-                note = f"The change was not applied: {msg}"
-                if applied:
-                    note += f" The {applied} earlier step(s) were undone."
-                return self._finish(project, p, "failed", note, mark)
-            verification = self._verify(project, p, results)
+                p["status"] = "failed"
+                p["status_note"] = f"The change was not kept: {msg}"
+                p["result"] = {"applied": 0, "error": msg, "verification": verification}
+                self._record(project, "failed", p, actor=PB.SYSTEM, payload={"applied_then_undone": applied, "error": msg[:300],
+                             "verification_failed": [v["label"] for v in broken]}, causes=chain)
+                return self._finish(project, p, "failed", p["status_note"], mark)
             p["status"] = "executed"
-            p["undo_steps"] = applied
+            p["undo_steps"] = applied if individual_undo else 1
             p["result"] = {"applied": applied, "revision": project.revision, "results": results, "verification": verification}
             ok = all(v["ok"] for v in verification)
+            self._record(project, "executed", p, actor=PB.HUMAN, payload={"applied": applied, "revision_after": project.revision, "verified": bool(ok and verification)}, causes=chain)
             body = (f"{p['title']}: applied in {applied} step{'s' if applied != 1 else ''}; revision {project.revision}. "
                     + ("Verified by reading the result back from the project." if ok and verification else "Some figures did not read back as expected." if verification
                        else "The result was not independently read back; check it in the views.")
-                    + f" Undo {applied} time{'s' if applied != 1 else ''} to revert.")
+                    + (" Undo each alternative separately." if individual_undo else " Undo once to revert the proposal."))
             return self._finish(project, p, "success", body, mark)
 
-    def _finish(self, project: Any, p: dict[str, Any], kind: str, body: str, mark: int) -> dict[str, Any]:
+    def _finish(self, project: Any, p: dict[str, Any], kind: str, body: str, mark: CallTrace) -> dict[str, Any]:
         msg = self._post(project, None, kind, body, {"revision": project.revision}, mark, proposal=p)
         p["outcome_message"] = msg["id"]
         return msg
@@ -707,6 +775,14 @@ class Assistant:
                 if msg["id"] == p.get("outcome_message"):
                     return msg
             raise NotFound("The report of this proposal is no longer in the conversation")
+
+    @staticmethod
+    def _post_check(project: Any, p: dict[str, Any]) -> list[dict[str, Any]]:
+        """Checks a proposal's own domain made it promise (``post_check``): a regulation correction must leave its finding resolved and nothing else worse."""
+        if (p.get("post_check") or {}).get("kind") == "regulation":
+            from .regulations import corrections as RCO
+            return RCO.post_check(project, p)
+        return []
 
     def _verify(self, project: Any, p: dict[str, Any], results: Sequence[Any]) -> list[dict[str, Any]]:
         """After running, read back from the project what can be read back and compare it with what was asked for. Steps with nothing to read back

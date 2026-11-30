@@ -21,7 +21,10 @@ export interface View {
 export type OpenRef = { kind: "3d" | "drawing" | "sheet" | "schedule"; id: string; timeline?: boolean };
 /** One row of the Project Browser. What clicking it does is stated by the server: open a view, select an element, open a dialog, or show a report. */
 export interface TreeNode {
+  show_references?: boolean;
   id: string; label: string; detail?: string; view_kind?: View["kind"];
+  /** A 3D view's visualization settings (mode, edge thickness, shadows, sun), as the server stores them; see visual_shading.ts. */
+  visual?: import("./visual_shading.js").Visual;
   open?: OpenRef; select?: { model: string };
   /** A dialog to open (``families``) and what it is about. */
   dialog?: string; ref?: string;
@@ -36,7 +39,7 @@ export interface TreeResponse { project: ProjectSummary; tree: { sections: TreeN
 export interface Capabilities {
   drawing2d: boolean; model3d: boolean; walls: boolean; sheets: string | boolean; exportSvg: boolean; exportGlb: boolean; exportStl: boolean;
   sections: boolean; elevations: boolean; schedules: boolean; animation: boolean; engineering: boolean; assistant: boolean; simulation: boolean;
-  optimization?: boolean; spatial?: boolean; calculator?: boolean;
+  optimization?: boolean; spatial?: boolean; calculator?: boolean; history?: boolean;
 }
 /** What a failure means to the person (served once by the server, so the screen has no table of its own). */
 export interface ErrorInfo { category: string; recovery: string }
@@ -135,13 +138,26 @@ export interface ProjItem {
 export interface Projection {
   kind: "section" | "elevation"; items: ProjItem[]; levels: Array<{ name: string; z: number }>; bounds: [Pt, Pt] | null; span?: number; far?: number;
   /** The grids this picture meets: a vertical line at `x` (along the picture), with its bubble above. */
+  reference_datums?: { id: string; category: string; segments: [Pt, Pt][] }[];
   grid_marks?: Array<{ id: string; name: string; x: number }>;
 }
 /** A section's cut line on a plan: its end points, which way it looks (a unit vector) and how far. */
 export interface SectionMark { id: string; name: string; a: Pt; b: Pt; look: Pt; looking: string; depth: number }
+/** Geometry of another level that lies inside a floor plan's view depth: a halftone footprint for reference. It is not a model item, so it is never
+ *  selected, edited or deleted from the plan. ``tris`` are flat triangles (x0,y0,x1,y1,x2,y2), ``rings`` closed outlines filled even-odd, ``lines`` edges (x0,y0,x1,y1). */
+export interface ContextItem { id: string; category: string; name: string; level: string; z: [number, number]; tris: number[][]; rings: Pt[][]; lines: number[][] }
+/** A floor plan's resolved view range in metres: each boundary as the offset it is edited as and as the absolute elevation it is (see viewrange.py). */
+export interface ViewRange {
+  level: string; level_name: string; reference_level: string; reference_name: string; level_z: number; reference_z: number;
+  /** The cut plane above its reference level (the status bar's View Height) and the depth below the plan's level (the status bar's View Depth). */
+  height: number; depth: number; top_above_cut: number; bottom_offset: number; depth_offset: number; bottom: number;
+  cut_z: number; top_z: number; bottom_z: number; depth_z: number; valid: boolean; snap_context: boolean;
+}
 export interface DrawingData {
   view: View; unit: string; revision: number; doc_revision: number; layers: Layer[]; entities: Entity[]; model: PlanWall[]; bounds: [Pt, Pt] | null;
   projection: Projection | null; section_marks: SectionMark[];
+  /** Other levels' geometry within the view depth (halftone, read-only) and the plan's view range. Both are absent for views that are not floor plans. */
+  context?: ContextItem[]; view_range?: ViewRange | null;
 }
 
 export interface ScheduleColumn { key: string; label: string; unit: string; total: boolean; align: "left" | "right" }
@@ -150,7 +166,7 @@ export interface ScheduleData {
   totals: Record<string, number>; count: number; note: string;
 }
 
-export interface SceneObject { id: string; name: string; category: string; material: string | null; color?: string | null; layer_colors?: Array<{ count: number; color: string | null }>;
+export interface SceneObject { id: string; name: string; category: string; material: string | null; /** The element this one follows (a link) and the outermost group it is in. */ parent?: string; group?: string; color?: string | null; layer_colors?: Array<{ count: number; color: string | null }>;
   gradient?: { mode: "gradient"; top: string; bottom: string; transition: "fade" | "abrupt"; position: number; fade_width: number } | null;
   layer_gradients?: Array<SceneObject["gradient"]> | null;
   ridge_handle?: { point: Pt3; across: Pt; offset_mm: number } | null; vertices: Pt3[]; faces: number[][]; layer_points?: Array<{ side: string; point: Pt3 }>;
@@ -162,7 +178,7 @@ export interface SceneComponentRun { id: string; count: number; part?: string }
 export interface DoorHandle { part: string | null; key: string | null; hinge: Pt3; free: Pt3; closed: Pt3; sign: number; angle: number; open: boolean }
 /** A part of a curtain wall picked from a plan (``/curtainwall/pick``). */
 export interface PickedPart { id: string; part: string; label: string; kind: string }
-export interface Scene { unit: "m"; revision: number; objects: SceneObject[]; bounds: [Pt3, Pt3] | null; time?: number }
+export interface Scene { references?: { id: string; category: string; name: string; points: Pt3[] }[]; unit: "m"; revision: number; objects: SceneObject[]; bounds: [Pt3, Pt3] | null; time?: number }
 
 /** The model's animation as the SLAI Animation Agent holds it in the SGEO scene. Times are seconds. ``lanes`` is the same tracks in the units
  *  the UI works in (metres, degrees, scale factors, visible / hidden). */

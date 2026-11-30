@@ -63,7 +63,7 @@ before(async () => {
   page.on("pageerror", (e) => problems.push(`pageerror: ${e.message}`));
   page.on("console", (m) => { if (m.type() === "error") problems.push(`console: ${m.text()} ${m.location().url}`); });
   await page.goto(url);
-  await page.getByRole("button", { name: "Create" }).click(); await settle();
+  await api("/project/new", { method: "POST", body: JSON.stringify({ name: "Untitled project", unit: "mm" }) }); await page.reload(); await settle();
   level = (await api("/project/tree")).levels[0].id;
 });
 after(async () => { await browser?.close(); server?.kill(); if (dataDir) rmSync(dataDir, { recursive: true, force: true }); });
@@ -171,7 +171,7 @@ describe("project properties, backups and recovery", () => {
     const tools = (await page.locator(".ribbon .tool").allTextContents()).map(s => s.trim());
     await page.getByRole("tab", { name: "Modifier", exact: true }).click(); await settle();
     const modifiers = (await page.locator(".ribbon .tool").allTextContents()).map(s => s.trim());
-    for (const name of ["Boolean", "Trim", "Split", "Chamfer", "Weld", "Subdivision", "Bend",
+    for (const name of ["Reference Line", "Reference Arc", "Work Plane", "Mirror", "Boolean", "Trim", "Split", "Chamfer", "Weld", "Subdivision", "Bend",
                         "Array", "Release array", "Extrude", "Void", "Sweep", "Make void"]) {
       assert.ok(modifiers.includes(name), name + " belongs to Modifier");
     }

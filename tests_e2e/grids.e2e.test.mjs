@@ -84,6 +84,7 @@ before(async () => {
   page.on("console", (m) => { if (m.type() === "error") problems.push(`console: ${m.text()} ${m.location().url}`); });
   if (process.env.SPADRA_DEBUG) page.on("response", async (r) => { if (r.status() >= 400) console.error("HTTP", r.status(), r.request().method(), r.url().split("/api")[1], r.request().postData()?.slice(0, 160), (await r.text()).slice(0, 200)); });
   await page.goto(url);
+  await page.getByRole("button", { name: "New Project", exact: true }).click();
   await page.getByRole("button", { name: "Create" }).click(); await settle();
   const level = (await api("/project/tree")).levels.find((l) => l.name === "Level 01").id;
   await cmd("model.add_wall", { level, start: [0, 0], end: [8000, 0] });                        // something for the plan to fit around
@@ -196,4 +197,32 @@ describe("the same grid in a section", () => {
   });
 
   it("raised no errors in the browser", () => { assert.deepEqual(problems.filter((m) => !/409/.test(m)), [], "no errors apart from the one refused duplicate label"); assert.equal(problems.length, refused); });
+});
+
+it("draws a visible model reference polyline on a level and drags it as one element", async () => {
+  await reload();
+  await page.getByRole("tab", { name: "Modifier", exact: true }).click();
+  await page.getByRole("button", { name: "Reference Polyline", exact: true }).click();
+  for (const point of [[1000, 1000], [2000, 1000], [2000, 1800]]) await clickAt(point);
+  await page.keyboard.press("Enter");
+  await settle();
+  const before = (await drawing()).model.find(w => w.category === "reference_polyline");
+  assert.equal(before?.polygon.length, 3);
+  const [a, b] = before.polygon;
+  const mid = [(a[0]+b[0])/2, (a[1]+b[1])/2];
+  await page.keyboard.press("v");
+  await page.mouse.move(0, 0);
+  await settle();
+  const visible = await canvas().evaluate((el, p) => {
+    const [x, y] = el.spadraView.screenOf(p);
+    const scale = el.width / el.getBoundingClientRect().width;
+    const rgba = el.getContext("2d").getImageData(Math.round(x*scale)-2, Math.round(y*scale)-2, 5, 5).data;
+    return rgba.some((g, i) => i % 4 === 1 && g > rgba[i-1]+35 && g > rgba[i+1]+25);
+  }, mid);
+  assert.ok(visible, "the plan canvas paints the green reference segment");
+  await dragFrom(await screen(mid), await screen([mid[0], mid[1]+400]));
+  const after = (await drawing()).model.find(w => w.id === before.id);
+  const delta = after.polygon[0].map((v, i) => v-a[i]);
+  assert.ok(delta[1] > 200);
+  after.polygon.forEach((q, i) => assert.ok(near(q, before.polygon[i].map((v, j) => v+delta[j]))));
 });

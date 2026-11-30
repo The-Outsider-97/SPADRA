@@ -60,6 +60,7 @@ before(async () => {
   page.on("pageerror", (e) => problems.push(`pageerror: ${e.message}`));
   page.on("console", (m) => { if (m.type() === "error" && !(/status of 400/.test(m.text()) && /\/api\/engineering\/beam$/.test(m.location().url))) problems.push(`console: ${m.text()} ${m.location().url}`); });
   await page.goto(url);
+  await page.getByRole("button", { name: "New Project", exact: true }).click();
   await page.getByRole("button", { name: "Create" }).click(); await settle();
   available = !!(await api("/bootstrap")).capabilities.engineering;
   if (!available) return;

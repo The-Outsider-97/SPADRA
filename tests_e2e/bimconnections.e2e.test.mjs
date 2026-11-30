@@ -110,6 +110,7 @@ before(async () => {
   page.on("pageerror", (e) => problems.push(`pageerror: ${e.message}`));
   page.on("console", (m) => { if (m.type() === "error" && !/status of 400/.test(m.text())) problems.push(`console: ${m.text()} ${m.location().url}`); });
   await page.goto(url);
+  await page.getByRole("button", { name: "New Project", exact: true }).click();
   await page.getByRole("button", { name: "Create" }).click(); await settle();
   const levels = (await api("/project/tree")).levels;
   l1 = levels[0].id; roofLevel = levels.find((l) => l.name === "Roof Level").id;

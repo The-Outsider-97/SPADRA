@@ -1,7 +1,7 @@
 import { $ } from "../../../tools/web/src/dom.js";
 import { applyAppearance } from "../../../tools/web/src/theme.js";
 import { toast } from "../../../tools/web/src/ui.js";
-import { loadAppearance, newProjectDialog, openProjectDialog } from "./dialogs.js";
+import { loadAppearance, startupDialog } from "./dialogs.js";
 import { registerSpadraGlyphs } from "./icons.js";
 import { Shell } from "./shell.js";
 import { store } from "./store.js";
@@ -23,13 +23,6 @@ async function start() {
     if (initialized)
         window.dispatchEvent(new Event('slai:ready'));
     if (initialized && !store.project)
-        void (async () => { await openOrNew(); })();
-}
-/** With no project open, offer the two ways to begin. */
-async function openOrNew() {
-    if ((store.boot?.recent.length ?? 0) > 0)
-        await openProjectDialog(store);
-    else
-        await newProjectDialog(store);
+        await startupDialog(store);
 }
 void start();

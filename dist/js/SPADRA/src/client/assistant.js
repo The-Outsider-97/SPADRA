@@ -8,6 +8,18 @@ export const KIND_LABEL = {
     calculation: "Calculation from the model", unsupported: "Unsupported", failed: "Failed", cancelled: "Cancelled",
 };
 export const STATUS_LABEL = { pending: "Waiting for your decision", executed: "Approved and applied", rejected: "Rejected", cancelled: "Cancelled", stale: "Out of date", failed: "Failed, nothing changed" };
+export const MODE_LABEL = { disabled: "Disabled", manual: "Manual", assisted: "Assisted", proactive: "Proactive" };
+/** "model check:hosting" → "Model check · hosting"; "proposal:set_property" → "Proposal · set property". */
+export function kindLabel(kind) {
+    const [source, rest] = kind.split(":", 2);
+    const head = source ? source.charAt(0).toUpperCase() + source.slice(1) : kind;
+    return rest ? `${head} · ${rest.replace(/_/g, " ")}` : head;
+}
+/** What the counts of one kind say, and when they do not yet say anything. */
+export function evidenceLine(row) {
+    const counts = `${row["useful"] ?? 0} useful · ${row["not_useful"] ?? 0} not useful`;
+    return row["useful_rate"] === null || row["useful_rate"] === undefined ? `${counts} · ${row["evidence"]}` : `${counts} · ${Math.round(Number(row["useful_rate"]) * 100)}% useful`;
+}
 /** A cell of a before / after table: numbers are shown with sensible precision. */
 export function cell(v, unit = "") {
     if (v === null || v === undefined)
@@ -21,6 +33,14 @@ export class AssistantPanel {
     list = h("div", { class: "ap-list", attrs: { "aria-live": "polite" } });
     input = h("input", { type: "text", id: "assistant-input", class: "ap-input", placeholder: "Ask about the model or describe a change", attrs: { maxlength: 600, autocomplete: "off", "aria-label": "Request for the SLAI Assistant" } });
     chips = h("div", { class: "ap-chips" });
+    modeBar = h("div", { class: "ap-mode" });
+    suggestBox = h("div", { class: "ap-suggest", attrs: { "aria-live": "polite" } });
+    learnBox = h("div", { class: "ap-learn", hidden: true });
+    assistance = { mode: "manual", modes: [], learning: { enabled: false, kinds: [] } };
+    suggestions = [];
+    suggestNote = "";
+    lastLook = "";
+    looking = false;
     messages = [];
     capabilities = [];
     busy = false;
@@ -28,13 +48,14 @@ export class AssistantPanel {
     constructor(store) {
         this.store = store;
         store.changed.on(() => { const r = store.project?.revision ?? -1; if (this.isOpen && r !== this.drawnRevision)
-            this.draw(); }); // an Undo button disappears once the project has moved on
+            this.draw(); if (this.isOpen)
+            void this.look(); }); // an Undo button disappears once the project has moved on; suggestions follow the selection and the revision
         const send = h("button", { type: "button", class: "ap-send", attrs: { "aria-label": "Send" }, on: { click: () => { void this.ask(); } } }, glyph("arrow-right"));
         this.input.addEventListener("keydown", (e) => { if (e.key === "Enter") {
             e.preventDefault();
             void this.ask();
         } });
-        this.el.append(h("div", { class: "ap-head" }, h("div", { class: "title" }, glyph("check-circle"), "SLAI Assistant"), h("button", { class: "iconbtn", type: "button", attrs: { "aria-label": "Close the assistant" }, on: { click: () => this.close() } }, glyph("close"))), h("p", { class: "ap-note", text: "A pattern interpreter, not a language model: it acts on a fixed set of request forms and says so when it cannot. Changes wait for your approval." }), this.list, this.chips, h("div", { class: "ap-form" }, this.input, send));
+        this.el.append(h("div", { class: "ap-head" }, h("div", { class: "title" }, glyph("check-circle"), "SLAI Assistant"), h("button", { class: "iconbtn", type: "button", attrs: { "aria-label": "Close the assistant" }, on: { click: () => this.close() } }, glyph("close"))), h("p", { class: "ap-note", text: "A pattern interpreter, not a language model: it acts on a fixed set of request forms and says so when it cannot. Changes wait for your approval." }), this.modeBar, this.learnBox, this.suggestBox, this.list, this.chips, h("div", { class: "ap-form" }, this.input, send));
     }
     get isOpen() { return !this.el.hidden; }
     async toggle() { if (this.isOpen)
@@ -59,11 +80,112 @@ export class AssistantPanel {
             const h0 = await this.store.api.get("/assistant");
             this.messages = h0["messages"];
             this.capabilities = h0["capabilities"];
+            this.assistance = await this.store.api.get("/assistant/mode");
         }
         catch (error) {
             toast(error instanceof ApiError ? error.friendly : "The assistant could not be reached.", { kind: "error" });
         }
         this.draw();
+        await this.look(true);
+    }
+    /** Suggestions for the current selection (Assisted) and new findings (Proactive). Text only: choosing to act on one still goes through a proposal and your approval. */
+    async look(force = false) {
+        const mode = String(this.assistance["mode"]);
+        const ids = this.context()["selection"];
+        const key = `${this.store.project?.revision ?? -1}|${mode}|${ids.join(",")}`;
+        if (!this.store.project || this.looking || (!force && key === this.lastLook))
+            return;
+        if (mode !== "assisted" && mode !== "proactive") {
+            this.suggestions = [];
+            this.suggestNote = "";
+            this.lastLook = key;
+            this.drawSuggestions();
+            return;
+        }
+        this.looking = true;
+        try {
+            const out = await this.store.api.get(`/assistant/suggestions?selection=${encodeURIComponent(ids.join(","))}`);
+            this.suggestions = out["suggestions"];
+            this.suggestNote = String(out["note"] ?? "");
+            this.lastLook = key;
+            if ((out["unavailable"] ?? []).length)
+                this.suggestNote = `Could not run: ${out["unavailable"].join("; ")}. ${this.suggestNote}`;
+        }
+        catch (error) {
+            this.suggestions = [];
+            this.suggestNote = error instanceof ApiError ? error.friendly : "Suggestions could not be loaded.";
+        }
+        finally {
+            this.looking = false;
+        }
+        this.drawSuggestions();
+    }
+    async setMode(mode) {
+        try {
+            const out = await this.store.api.post("/assistant/mode", { mode });
+            this.assistance = out;
+            if (Number(out["withdrawn_proposals"]) > 0)
+                toast(`${out["withdrawn_proposals"]} waiting proposal(s) were withdrawn because assistance is off.`);
+        }
+        catch (error) {
+            toast(error instanceof ApiError ? error.friendly : "The mode could not be changed.", { kind: "error" });
+        }
+        await this.load();
+    }
+    async learning(body) {
+        try {
+            this.assistance["learning"] = await this.store.api.post("/assistant/learning", body);
+        }
+        catch (error) {
+            toast(error instanceof ApiError ? error.friendly : "That could not be changed.", { kind: "error" });
+        }
+        this.drawMode();
+        await this.look(true);
+    }
+    async feedback(s, outcome) {
+        try {
+            await this.store.api.post("/assistant/suggestions/feedback", { key: s["key"], outcome });
+        }
+        catch (error) {
+            toast(error instanceof ApiError ? error.friendly : "That could not be recorded.", { kind: "error" });
+        }
+        await this.look(true);
+        if (this.learnBox.hidden === false) {
+            try {
+                this.assistance["learning"] = await this.store.api.get("/assistant/learning");
+            }
+            catch { /* the report refreshes next time */ }
+            this.drawMode();
+        }
+    }
+    drawSuggestions() {
+        const mode = String(this.assistance["mode"]);
+        if (mode !== "assisted" && mode !== "proactive") {
+            replace(this.suggestBox, []);
+            this.suggestBox.hidden = true;
+            return;
+        }
+        this.suggestBox.hidden = false;
+        const rows = this.suggestions.map((s) => h("li", { class: `ap-sug sev-${s["severity"]}`, data: { key: s["key"] } }, h("span", { class: "badge", text: s["severity"] }), h("span", { class: "ap-sug-text", text: s["message"] }), h("span", { class: "muted", text: [kindLabel(String(s["kind"])), s["new"] ? "new" : "", s["usually_dismissed"] ? "you usually dismiss this kind" : ""].filter(Boolean).join(" · ") }), h("span", { class: "ap-sug-actions" }, h("button", { type: "button", class: "plain", text: "Show", on: { click: () => { void this.store.select({ kind: "model", ids: [String(s["ref"])] }); } } }), s["fixable"] ? h("button", { type: "button", class: "plain", text: "Propose fix", on: { click: () => { void this.store.select({ kind: "model", ids: [String(s["ref"])] }).then(() => this.feedback(s, "acted")).then(() => this.ask("Fix the connections")); } } }) : null, h("button", { type: "button", class: "plain", text: "Dismiss", on: { click: () => { void this.feedback(s, "dismissed"); } } }))));
+        replace(this.suggestBox, h("div", { class: "ap-sug-head" }, h("strong", { text: "Suggestions" }), h("span", { class: "muted", text: mode === "proactive" ? " for your selection and new findings" : " for your selection" })), rows.length ? h("ul", { class: "ap-sug-list" }, rows) : h("p", { class: "muted", text: this.suggestNote || (mode === "proactive" ? "Nothing new to raise." : "Nothing to suggest for the current selection.") }));
+    }
+    drawMode() {
+        const mode = String(this.assistance["mode"]);
+        const modes = this.assistance["modes"] ?? [];
+        const select = h("select", { class: "ap-mode-select", id: "assistance-mode", attrs: { "aria-label": "Assistance mode" }, on: { change: (e) => { void this.setMode(e.target.value); } } }, modes.map((m) => h("option", { value: m["id"], text: MODE_LABEL[m["id"]] ?? m["id"] })));
+        select.value = mode;
+        const learning = this.assistance["learning"] ?? { enabled: false, kinds: [] };
+        const toggle = h("button", { type: "button", class: "plain ap-learn-toggle", text: learning["enabled"] ? "Learning: on" : "Learning: off", attrs: { "aria-expanded": String(!this.learnBox.hidden) },
+            on: { click: () => { this.learnBox.hidden = !this.learnBox.hidden; this.drawMode(); } } });
+        replace(this.modeBar, h("label", { class: "ap-mode-row", attrs: { for: "assistance-mode" } }, h("span", { text: "Assistance" }), select, toggle), h("p", { class: "ap-note", text: modes.find((m) => m["id"] === mode)?.["description"] ?? "" }));
+        const kinds = learning["kinds"] ?? [];
+        const check = h("input", { type: "checkbox", id: "assistance-learning", attrs: { "aria-label": "Learn from my decisions in this project" }, on: { change: (e) => { void this.learning({ enabled: e.target.checked }); } } });
+        check.checked = Boolean(learning["enabled"]);
+        replace(this.learnBox, h("label", { class: "ap-confirm", attrs: { for: "assistance-learning" } }, check, " Learn from my decisions in this project"), h("p", { class: "ap-note", text: String(learning["statement"] ?? "") }), kinds.length ? h("ul", { class: "ap-learn-list" }, kinds.map((k) => h("li", {}, h("span", { text: kindLabel(String(k["kind"])) }), h("span", { class: "muted", text: evidenceLine(k) + (k["effect"] ? ` · ${k["effect"]}` : "") }), h("button", { type: "button", class: "plain", text: "Forget", attrs: { "aria-label": `Forget ${k["kind"]}` }, on: { click: () => { void this.learning({ forget: k["kind"] }); } } }))))
+            : h("p", { class: "muted", text: "Nothing counted yet." }), h("p", { class: "ap-note", text: String(learning["note"] ?? "") }), h("div", { class: "ap-actions" }, h("button", { type: "button", class: "plain", text: "Reset everything counted", on: { click: () => { void this.learning({ reset: true }); } } })));
+        const off = mode === "disabled";
+        this.input.disabled = off;
+        this.input.placeholder = off ? "Assistance is off for this project" : "Ask about the model or describe a change";
     }
     async ask(text) {
         const request = (text ?? this.input.value).trim();
@@ -129,7 +251,8 @@ export class AssistantPanel {
         });
         // a proposal that has been decided is shown once, in the message that asked for it; its result message only summarises
         replace(this.list, items.length ? items : h("p", { class: "muted", text: this.store.project ? "Ask a question or describe a change." : "Open a project first." }));
-        replace(this.chips, this.capabilities.slice(0, 5).map((c) => h("button", { type: "button", class: "ap-chip", text: c["example"], attrs: { title: `${c["kind"]} · needs ${c["needs"]}` }, on: { click: () => { this.input.value = c["example"]; this.input.focus(); } } })));
+        this.drawMode();
+        replace(this.chips, this.assistance["mode"] === "disabled" ? [] : this.capabilities.slice(0, 5).map((c) => h("button", { type: "button", class: "ap-chip", text: c["example"], attrs: { title: `${c["kind"]} · needs ${c["needs"]}` }, on: { click: () => { this.input.value = c["example"]; this.input.focus(); } } })));
         this.list.scrollTop = this.list.scrollHeight;
     }
     proposalSummary(p) {

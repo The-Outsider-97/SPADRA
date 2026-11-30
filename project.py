@@ -23,6 +23,7 @@ import json
 import math
 import re
 import shutil
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -50,6 +51,7 @@ from . import attachments as AT
 from . import bimdata as BD
 from . import requirements as RQ
 from . import layers as LY
+from . import measurements as MS
 from . import reports as RP
 from . import sheetviews as SV
 from . import quantities as Q
@@ -66,6 +68,8 @@ from . import foundations as FD
 from . import forms as FX
 from . import design_spec as DSP
 from . import reconstruct as RC
+from . import georef as GR
+from . import assistance as AS
 from . import arrays as AY
 from . import datums as DT
 from . import families as FM
@@ -76,6 +80,9 @@ from . import gutters as GU
 from . import curtainwall as CW
 from . import sheets as SH
 from . import checks as CK
+from . import relationships as RS
+from . import viewrange as VR
+from . import visualization as VZ
 
 PROJECT_FORMAT = "spadra.project"
 PROJECT_VERSION = 1
@@ -109,6 +116,22 @@ def _point(value: Any, label: str) -> tuple[float, float]:
     return (_finite(value[0], f"{label}.x"), _finite(value[1], f"{label}.y"))
 
 
+def _plane(value: Any, factor: float) -> list[tuple[float, float]] | None:
+    """A reference plane given as two plan points in drawing units, in metres; ``None`` when there is none."""
+    if value is None:
+        return None
+    if not isinstance(value, (list, tuple)) or len(value) != 2:
+        raise BadRequest("plane must be two points [[x, y], [x, y]]")
+    a, b = (_point(value[0], "plane point 1"), _point(value[1], "plane point 2"))
+    return [(a[0] * factor, a[1] * factor), (b[0] * factor, b[1] * factor)]
+
+
+def _list(value: Any, label: str) -> list[Any]:
+    if not isinstance(value, list):
+        raise BadRequest(f"{label} must be a list")
+    return value
+
+
 def _ids(value: Any, label: str = "ids") -> list[str]:
     if not isinstance(value, (list, tuple)) or not value or len(value) > 5000 or not all(isinstance(v, str) and 0 < len(v) <= 80 for v in value):
         raise BadRequest(f"{label} must be a non-empty list of ids")
@@ -122,6 +145,7 @@ class Undo:
     before: Any
     manifest: Any = None                       # the project structure (sheets, levels, views) as it was, so a sheet can be undone too
     extra: dict = field(default_factory=dict)  # other documents the same command changed (key -> the document as it was): a tag follows its element, a level takes its plan
+    assets: tuple[dict, dict] | None = None  # byte strings are immutable and shared with the project
 
 
 @dataclass
@@ -142,6 +166,9 @@ class Project:
     snapshots: dict[str, bytes] = field(default_factory=dict, repr=False)  # the pictures of 3D snapshots placed on sheets (PNG, by viewport id), written to snapshots/ on save
     _cache: dict = field(default_factory=dict, repr=False)                  # derived data keyed by revision (cleared whenever the revision moves)
     _saved_manifest_hash: str | None = field(default=None, repr=False)        # disk version this session may safely replace
+    observers: list = field(default_factory=list, repr=False)               # called with a plain event dict after a command, undo or redo (history recording); never copied to a scratch project
+    provenance: Any = field(default=None, repr=False)                       # the application's history recorder, when one is attached (see provenance_bridge.py)
+    _prov_id: str | None = field(default=None, repr=False)                  # the project id the history ledger was last written under (differs from the id after Save As)
 
     # ------------------------------------------------------------------------------------------------------------ lifecycle
     @classmethod
@@ -282,6 +309,10 @@ class Project:
             files[rel] = {"sha256": sha256_hex(data), "revision": self.revision}
         self.manifest["files"] = files
         self.manifest["modified"] = _now()
+        if self.provenance is not None:                              # the history is copied beside the project and its chain head recorded in the manifest
+            entry = self.provenance.snapshot_for_save(self, target)
+            if entry is not None:
+                self.manifest["provenance"] = entry
         atomic_write_json(target / "project.json", self.manifest)
         self._saved_manifest_hash = sha256_hex((target / "project.json").read_bytes())
         for old in (target / "reports").glob("*.sldc") if (target / "reports").is_dir() else ():          # a deleted report's file goes once the manifest no longer lists it
@@ -378,15 +409,27 @@ class Project:
         if target.exists() and any(target.iterdir()):
             raise Conflict(f"{target} already exists", hint="Save As never overwrites another folder; choose another name")
         before = (self.manifest["id"], self.manifest["name"], self.root, self.dirty, self.manifest.get("files"), self.manifest.get("modified"), self.manifest.get("commits"))
+        prov_before = (self._prov_id, self.manifest.get("provenance"))
         self.manifest["id"] = new_id()
         self.manifest["commits"] = {}                                # the copy is a different project; commits of this one were decided for this one
+        assistance_before = _clone(self.manifest.get("assistance"))
+        AS.on_copy(self.manifest)                                    # and so were its learning counts and dismissed suggestions
         if name:
             self.manifest["name"] = text(name, "name", 80)
         try:
             return self.save(target)
         except BaseException:
             self.manifest["id"], self.manifest["name"], self.root, self.dirty = before[:4]
+            self._prov_id = prov_before[0]
+            if prov_before[1] is None:
+                self.manifest.pop("provenance", None)
+            else:
+                self.manifest["provenance"] = prov_before[1]
             self.manifest["commits"] = before[6] or {}
+            if assistance_before is None:
+                self.manifest.pop("assistance", None)
+            else:
+                self.manifest["assistance"] = assistance_before
             if before[4] is None:
                 self.manifest.pop("files", None)
             else:
@@ -446,6 +489,14 @@ class Project:
             raise NotFound(f"View {view_id} has no drawing") from None
 
     # ---------------------------------------------------------------------------------------------------------------- commands
+    def _notify(self, event: dict[str, Any]) -> None:
+        """Tell the observers (history) what just happened. An observer that fails is ignored: recording must never undo or block a modelling step."""
+        for fn in list(self.observers):
+            try:
+                fn(self, event)
+            except Exception:                                           # noqa: BLE001
+                pass
+
     def execute(self, op: str, params: Mapping[str, Any] | None = None, *, expected_revision: int | None = None) -> dict[str, Any]:
         """Apply one command atomically. Raises ``Conflict`` for a stale revision, ``BadRequest``/``NotFound`` for a bad one;
         on any failure the project is exactly as it was."""
@@ -454,6 +505,8 @@ class Project:
         if handler is None:
             raise BadRequest(f"Unknown command '{op}'", details={"commands": sorted(self._commands)})
         if expected_revision is not None and int(expected_revision) != self.revision:
+            if self.observers:
+                self._notify({"kind": "command.rejected", "op": op, "at": self.revision, "error": "Conflict", "message": f"stale revision: expected {expected_revision}, now {self.revision}", "raw_params": params})
             raise Conflict(f"The project changed (now revision {self.revision}; this change was made for {expected_revision})",
                            hint="Review the current project and try again")
         key, label = handler.target(self, params)                       # type: ignore[attr-defined]
@@ -462,7 +515,7 @@ class Project:
         manifest_before = _clone(self.manifest)
         self._touched = {}
         self._running_key = key
-        model_edit = key == "model" and op.split(".")[0] not in ("anim", "project", "report", "bim", "script")
+        model_edit = key == "model" and op.split(".")[0] not in ("anim", "project", "report", "bim", "script", "measure", "regulation")
         try:
             if model_edit:
                 DL.bind(self)                                           # dimensions drawn on wall faces are linked to them before the model changes
@@ -474,6 +527,9 @@ class Project:
                 E.refresh_opening_profiles_for_drawing(self, key.split(":", 1)[1],
                                                        MM_PER[self.manifest["unit"]] / 1000.0)
             if model_edit:
+                if self.manifest.get("reference_hosts"):
+                    from .reference_lines import reconcile
+                    reconcile(self)
                 GU.reconcile_drains(self)                               # ground inlets follow their downpipes, drains their floors (before the floors are re-cut)
                 FD.reconcile(self)                                      # foundations follow the walls and columns they stand on, and strips re-cut their joints
                 AY.reconcile(self)                                      # linked arrays follow their sources; items a person edited or deleted are let go
@@ -482,21 +538,74 @@ class Project:
                 AT.reconcile(self)                                      # walls attached to a roof or extended to a level follow it, and stand on their floor
                 CW.reconcile(self)                                      # curtain walls follow the walls their ends are on, and their corners follow their neighbours
                 AR.reconcile(self)                                      # rooms follow the walls that enclose them, inside the same command
+                RS.reconcile(self)                                      # links and groups drop what the command deleted (nothing is left dangling)
                 AN.sync_tags(self)                                      # tags follow their elements inside the same command
                 DL.sync(self)                                           # dimensions on wall faces follow the faces (a layer added, a wall moved)
+                GR.reconcile(self)                                      # geometry references (faces, edges, vertices) follow the edited geometry, or say they cannot
         except Exception as exc:
             self._rollback(key, before, manifest_before)
+            if self.observers:
+                self._notify({"kind": "command.rejected", "op": op, "at": self.revision, "error": type(exc).__name__, "message": str(exc)[:300], "raw_params": params})
             if isinstance(exc, (G.GeometryError, SpatialFormatError)):   # the document or the geometry refused: a bad request, not a crash
                 raise BadRequest(str(exc)) from exc
             raise
         extra, self._touched = self._touched, {}
+        revision_before = self.revision
         self.manifest["revision"] = self.revision + 1
-        self.undo_stack.append(Undo(label, key, before, manifest_before, extra))
-        del self.undo_stack[:-self.undo_depth]
-        self.redo_stack.clear()
+        entry = Undo(label, key, before, manifest_before, extra)
+        group = getattr(self, "_group_before", None)
+        if group is None:
+            self.undo_stack.append(entry)
+            del self.undo_stack[:-self.undo_depth]
+            self.redo_stack.clear()
+        else:
+            if self._individual_entries is not None:
+                self._individual_entries.append(entry)
+            group.setdefault(key, before)
+            for other, snapshot in extra.items():
+                group.setdefault(other, snapshot)
         self.dirty = True
         self._cache.clear()
+        if self.observers:
+            self._notify({"kind": "command", "op": op, "label": label, "before": revision_before, "after": self.revision, "raw_params": params, "result": result})
         return {"revision": self.revision, "result": result}
+
+    @contextmanager
+    def command_group(self, label: str, *, individual_undo: bool = False):
+        """Keep the first snapshot of each touched document until execution and verification finish."""
+        if getattr(self, "_group_before", None) is not None:
+            raise Conflict("A project command group is already active")
+        before = {}
+        manifest = _clone(self.manifest)
+        drawings = dict(self.drawings)
+        assets = dict(self.reports), dict(self.snapshots)
+        self._individual_entries = [] if individual_undo else None
+        self._group_before = before
+        completed = False
+        try:
+            yield
+            completed = True
+        finally:
+            individual_entries = self._individual_entries
+            self._individual_entries = self._group_before = None
+            for vid in self.drawings.keys() - drawings.keys():
+                before["drawing:" + vid] = None
+            for vid in drawings.keys() - self.drawings.keys():
+                before.setdefault("drawing:" + vid, drawings[vid])
+            if before:
+                key = next(iter(before))
+                entry = Undo(label, key, before.pop(key), manifest, before, assets)
+                if completed:
+                    self.undo_stack.extend(individual_entries or [entry])
+                    del self.undo_stack[:-self.undo_depth]
+                    self.redo_stack.clear()
+                else:
+                    revision = self.revision
+                    self._swap(entry)
+                    self.manifest["revision"] = revision + 1
+                    self._notify({"kind": "undo", "label": label, "before": revision, "after": self.revision})
+            elif not completed:
+                self.reports, self.snapshots = assets
 
     def touch(self, key: str) -> None:
         """Say that the running command is about to change a document other than its own (``"model"`` or ``"drawing:<view id>"``), so Undo and a
@@ -515,11 +624,13 @@ class Project:
     def _restore(self, key: str, doc: Any) -> None:
         if key == "model":
             self.model = doc
+        elif doc is None:
+            self.drawings.pop(key.split(":", 1)[1], None)
         else:
             self.drawings[key.split(":", 1)[1]] = doc
 
     def _current(self, key: str) -> Any:
-        return self.model if key == "model" else self.drawings[key.split(":", 1)[1]]
+        return self.model if key == "model" else self.drawings.get(key.split(":", 1)[1])
 
     def _swap(self, entry: Undo) -> Undo:
         current = self._current(entry.key)
@@ -529,28 +640,46 @@ class Project:
         for k, doc in entry.extra.items():
             self._restore(k, doc)
         revision, commits = self.manifest["revision"], self.manifest.get("commits", {})
+        provenance = self.manifest.get("provenance")
+        assistance = self.manifest.get("assistance")
         self.manifest = _clone(entry.manifest)                       # structure goes back with the document; the revision only ever moves forward
         self.manifest["revision"] = revision
         self.manifest["commits"] = commits                           # and so do the receipts of commits that happened: undoing a change must not forget it was committed
+        if provenance is not None:                                   # history is never undone: the chain head stays what was last saved
+            self.manifest["provenance"] = provenance
+        if assistance is not None:                                   # the assistance mode and learning counts are settings, not edits: Undo leaves them alone
+            self.manifest["assistance"] = assistance
+        else:
+            self.manifest.pop("assistance", None)
         self._cache.clear()
-        return Undo(entry.label, entry.key, current, current_manifest, current_extra)
+        current_assets = None
+        if entry.assets is not None:
+            current_assets = self.reports, self.snapshots
+            self.reports, self.snapshots = entry.assets
+        return Undo(entry.label, entry.key, current, current_manifest, current_extra, current_assets)
 
     def undo(self) -> dict[str, Any]:
         if not self.undo_stack:
             raise BadRequest("Nothing to undo")
         entry = self.undo_stack.pop()
+        revision_before = self.revision
         self.redo_stack.append(self._swap(entry))
         self.manifest["revision"] = self.revision + 1
         self.dirty = True
+        if self.observers:
+            self._notify({"kind": "undo", "label": entry.label, "before": revision_before, "after": self.revision})
         return {"revision": self.revision, "label": entry.label}
 
     def redo(self) -> dict[str, Any]:
         if not self.redo_stack:
             raise BadRequest("Nothing to redo")
         entry = self.redo_stack.pop()
+        revision_before = self.revision
         self.undo_stack.append(self._swap(entry))
         self.manifest["revision"] = self.revision + 1
         self.dirty = True
+        if self.observers:
+            self._notify({"kind": "redo", "label": entry.label, "before": revision_before, "after": self.revision})
         return {"revision": self.revision, "label": entry.label}
 
     def _register(self) -> None:
@@ -566,7 +695,12 @@ class Project:
         views = self.manifest["views"]
 
         def node(kind: str, view: Mapping[str, Any]) -> dict[str, Any]:
-            return {"id": view["id"], "label": view["name"], "view_kind": kind, "open": {"kind": kind if kind in ("3d", "schedule") else "drawing", "id": view["id"]}}
+            row = {"id": view["id"], "label": view["name"], "view_kind": kind, "open": {"kind": kind if kind in ("3d", "schedule") else "drawing", "id": view["id"]}}
+            if kind in ("3d", "plan", "section", "elevation"):
+                row["show_references"] = view.get("show_references", True)
+            if kind == "3d":
+                row["visual"] = VZ.normalise(view.get("visual"))               # always complete and valid, whatever the file held
+            return row
         groups = {"3d": [], "plan": [], "section": [], "elevation": [], "schedule": []}
         for v in views:
             groups.setdefault(v["kind"], []).append(node(v["kind"], v))
@@ -627,7 +761,7 @@ class Project:
             elif e["kind"] == "hatch":
                 item["strokes"] = hatch_strokes(e["geometry"])
             entities.append(item)
-        overlay = self.plan_overlay(view_id)
+        overlay, context = self.plan_layers(view_id)
         view = self.view(view_id)
         f = 1000.0 / MM_PER[self.manifest["unit"]]
         projection = D.project_view(self, view, f) if view["kind"] in ("section", "elevation") else None
@@ -641,7 +775,7 @@ class Project:
             ys = [p[1] for w in overlay for p in w["polygon"]] + [q[1] for m in marks for q in (m["a"], m["b"])] + ([bounds[0][1], bounds[1][1]] if bounds else [])
             bounds = [[min(xs), min(ys)], [max(xs), max(ys)]]
         return {"view": self.view(view_id), "unit": doc.unit, "revision": self.revision, "doc_revision": doc.revision, "layers": doc.layers(),
-                "entities": entities, "model": overlay, "bounds": bounds, "projection": projection,
+                "entities": entities, "model": overlay, "context": context, "view_range": self.view_range(view_id), "bounds": bounds, "projection": projection,
                 "section_marks": marks}
 
     def schedule(self, view_id: str) -> dict[str, Any]:
@@ -650,21 +784,44 @@ class Project:
             raise NotFound(f"'{view['name']}' is not a schedule")
         return {"view": view, "revision": self.revision, **D.view_schedule(self, view)}
 
-    def plan_overlay(self, view_id: str) -> list[dict[str, Any]]:
-        """What the model contributes to a floor plan: walls (cut around their openings), doors and windows with their symbols, floors and
-        beams on the view's level, in the drawing's unit. Read from the elements' own parameters each time, so the plan can never disagree
-        with the 3D model."""
+    def view_range(self, view_id: str) -> dict[str, Any] | None:
+        """A floor plan's resolved view range (see ``viewrange.py``): each boundary as the offset it is edited as and as an absolute elevation, in metres.
+        None for a view that has none."""
         view = self.view(view_id)
         if view["kind"] != "plan" or not view.get("level_id"):
-            return []
+            return None
+        reference = view.get("cut_reference_level") or view["level_id"]
+        rng = VR.from_view(view, level_z=self.level(view["level_id"])["elevation"], reference_z=self.level(reference)["elevation"])
+        out = rng.describe(reference_level=reference, level=view["level_id"])
+        out["reference_name"] = self.level(reference)["name"]
+        out["level_name"] = self.level(view["level_id"])["name"]
+        out["snap_context"] = bool(view.get("snap_to_context", False))
+        return out
+
+    def plan_layers(self, view_id: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+        """What the model contributes to a floor plan, in two layers kept apart on purpose: the **items** (walls, doors, windows, floors, beams and the
+        rest that this plan shows and the person can select and edit, cut or seen beyond the cut) and the **context** (other levels' geometry that lies
+        within the view depth, as halftone footprints: reference only, never an item). Both are read from the elements' own parameters each time, so
+        the plan can never disagree with the 3D model, and neither is stored: a level that moves or an element that is resized changes them."""
+        view = self.view(view_id)
+        if view["kind"] != "plan" or not view.get("level_id"):
+            return [], []
         reference = view.get("cut_reference_level") or view["level_id"]
         cut_elevation = self.level(reference)["elevation"] + float(view.get("cut_offset", 1.5))
         base_elevation = self.level(view["level_id"])["elevation"]
-        return E.plan_items(self, view["level_id"], 1000.0 / MM_PER[self.manifest["unit"]], cut_elevation=cut_elevation, show_opening=bool(view.get("show_opening_direction", True)),
-                            show_hatching=bool(view.get("show_material_hatching", True)),
-                            top_elevation=cut_elevation + float(view.get("range_top", 1.5)),
-                            bottom_elevation=base_elevation + float(view.get("range_bottom", -0.2)),
-                            depth_elevation=base_elevation + float(view.get("range_depth", -1.0)))
+        context: list[dict[str, Any]] = []
+        items = E.plan_items(self, view["level_id"], 1000.0 / MM_PER[self.manifest["unit"]], cut_elevation=cut_elevation, show_opening=bool(view.get("show_opening_direction", True)),
+                             show_hatching=bool(view.get("show_material_hatching", True)),
+                             top_elevation=cut_elevation + float(view.get("range_top", 1.5)),
+                             bottom_elevation=base_elevation + float(view.get("range_bottom", -0.2)),
+                             depth_elevation=base_elevation + float(view.get("range_depth", -1.0)), context=context)
+        if not view.get("show_references", True):
+            items = [item for item in items if item["category"] not in ("reference_line", "reference_arc", "reference_polyline")]
+        return items, context
+
+    def plan_overlay(self, view_id: str) -> list[dict[str, Any]]:
+        """The items of a floor plan (walls, doors, windows, floors, beams ...): what can be selected and edited. The halftone context is ``plan_layers``'."""
+        return self.plan_layers(view_id)[0]
 
     def scene_data(self, max_vertices: int = 400_000, time: float | None = None) -> dict[str, Any]:
         """Every drawable object with world-space vertices. With ``time`` (seconds) the scene is the animation evaluated at that time
@@ -674,6 +831,7 @@ class Project:
         objects, total = [], 0
         evaluated = D.evaluated_meshes(self)
         raw = self.model._model                                                # the native SGEO scene: one pass answers for every object
+        related = RS.scene_flags(self)                                         # who follows whom, who is grouped with whom (empty when unused)
         matrices = raw.world_transforms()                                      # (asking per object re-validates the whole scene each time)
         for oid in all_ids(self.model, has_geometry=True):
             obj = self.model.get(oid)
@@ -704,6 +862,11 @@ class Project:
                 appearance = layer_gradients[0] if len(layer_gradients) == 1 else None
             elif appearance and appearance["mode"] == "solid":
                 layer_colors = [{"count": len(mesh["faces"]), "color": appearance["top"]}]
+            if not (appearance and appearance["mode"] == "gradient"):
+                from . import edge_colors as EC
+                painted = EC.face_runs(category, meta, verts, mesh["faces"], (appearance["top"] if appearance else None) or E.appearance_color(self, meta, oid) or E.MATERIAL_COLORS["Concrete"])
+                if painted:                                                       # a coloured profile line colours only the faces made from it
+                    layer_colors = painted
             ridge = E.roof_ridge(meta) if category == "roof" else None
             ridge_handle = None
             if ridge:
@@ -729,16 +892,20 @@ class Project:
                             "layer_gradients": layer_gradients,
                             "layer_colors": layer_colors,
                             "ridge_handle": ridge_handle,
-                            "layer_points": self._layer_points(category, meta, verts, mesh["faces"])})
+                            "layer_points": self._layer_points(category, meta, verts, mesh["faces"]),
+                            **related.get(oid, {})})
         # Derived geometry, not the source's unmodified bounding box,
         # defines camera fit and zoom extent.
+        from .reference_lines import display_items
+        references = list(display_items(self))
         points = [vertex for item in objects for vertex in item["vertices"]]
+        points.extend(q for datum in references for q in datum["points"])
         bounds = None
         if points:
             lo = [min(v[i] for v in points) for i in range(3)]
             hi = [max(v[i] for v in points) for i in range(3)]
             bounds = [lo, hi]
-        return {"unit": "m", "revision": self.revision, "objects": objects, "bounds": bounds}
+        return {"unit": "m", "revision": self.revision, "objects": objects, "bounds": bounds, "references": references}
 
     @staticmethod
     def _layer_points(category: str, meta: Mapping[str, Any], verts: list[list[float]], faces: list[list[int]]) -> list[dict[str, Any]]:
@@ -781,9 +948,25 @@ class Project:
                 best[side] = (area, point)
         return [{"side": side, "point": best[side][1]} for side in names if side in best]
 
+    def _still_look(self, max_vertices: int) -> dict[str, dict[str, Any]]:
+        """How the still scene paints each object (layer colours and gradients, profile-coloured faces, component parts, handles), by element id, kept per revision.
+        An animated scene moves the same faces, so it takes its paint from here instead of repeating the rules."""
+        cached = getattr(self, "_still_look_cache", None)
+        if cached and cached[0] == self.revision:
+            return cached[1]
+        look: dict[str, dict[str, Any]] = {}
+        try:
+            for o in self.scene_data(max_vertices)["objects"]:
+                look[o["id"]] = {"faces": len(o["faces"]), "look": {k: o[k] for k in ("gradient", "layer_gradients", "layer_colors", "components", "door_handles", "ridge_handle") if k in o}}
+        except LimitExceeded:
+            look = {}
+        self._still_look_cache = (self.revision, look)
+        return look
+
     def _animated_scene(self, max_vertices: int, time: float) -> dict[str, Any]:
         from src.utils.spatial_formats.sgeo.tessellation import tessellate
         evaluated = AB.BRIDGE.evaluate(self.model, time)
+        still = self._still_look(max_vertices)
         objects, total = [], 0
         for oid in evaluated.geometric_ids():                                    # visible objects that have geometry, at this time
             state = evaluated.get_object_state(oid)
@@ -801,11 +984,17 @@ class Project:
             layer_colors, layer_gradients = scoped_layers if scoped_layers is not None else ([], None)
             if scoped_layers is not None:
                 appearance = layer_gradients[0] if len(layer_gradients) == 1 else None
-            objects.append({"id": oid, "name": obj["name"], "category": meta.get(f"{NS}:category", "generic"),
-                            "material": meta.get(f"{NS}:material"), "color": E.appearance_color(self, meta, oid),
-                            "gradient": appearance if appearance and appearance["mode"] == "gradient" else None,
-                            "layer_gradients": layer_gradients, "layer_colors": layer_colors,
-                            "vertices": verts, "faces": mesh["faces"]})
+            category = meta.get(f"{NS}:category", "generic")
+            item = {"id": oid, "name": obj["name"], "category": category,
+                    "material": meta.get(f"{NS}:material"), "color": E.appearance_color(self, meta, oid),
+                    "gradient": appearance if appearance and appearance["mode"] == "gradient" else None,
+                    "layer_gradients": layer_gradients, "layer_colors": layer_colors,
+                    "vertices": verts, "faces": mesh["faces"]}
+            look = still.get(oid)
+            if look and look["faces"] == len(mesh["faces"]):                       # the same faces as the still scene: keep how it is painted (layers, profile colours, parts, handles)
+                item.update({k: v for k, v in look["look"].items()})
+                item["layer_points"] = self._layer_points(category, meta, verts, mesh["faces"])
+            objects.append(item)
         bounds = None
         if objects:
             lo = [min(v[i] for o in objects for v in o["vertices"]) for i in range(3)]
@@ -1161,14 +1350,17 @@ class Project:
 
     def check(self) -> dict[str, Any]:
         """Deterministic consistency checks over real project data: references, hosting, parameters, associations, geometry candidates and
-        documentation. Nothing here is a regulatory or structural verification."""
+        documentation. Nothing here is a structural verification; regulation screening appears only when the project turned it on, as warnings that cite their source."""
         issues: list[dict[str, str]] = []
         level_ids = {l["id"] for l in self.manifest["levels"]}
         view_ids = {v["id"] for v in self.manifest["views"]}
         issues.extend(E.check(self))
+        issues.extend(E.issue("error", i["element"], i["message"], "associations") for i in RS.validate(self))      # links and groups
         issues.extend(CK.coordination(self))
         issues.extend(BD.issues(self))
         issues.extend(RQ.issues(self))
+        from .regulations import engine as REG
+        issues.extend(REG.issues(self))                                  # regulation screening, only when the project turned it on (see regulations/)
         for view in self.manifest["views"]:
             if view["kind"] not in NO_DRAWING and view["id"] not in self.drawings:
                 issues.append(E.issue("error", view["id"], f"View '{view['name']}' has lost its drawing", "references"))
@@ -1257,11 +1449,13 @@ def _entity_properties(project: Project, view_id: str, eid: str) -> dict[str, An
             "groups": groups}
 
 
-VIEW_OPTIONS = {"opening_direction": "show_opening_direction", "material_hatching": "show_material_hatching"}
+VIEW_OPTIONS = {"opening_direction": "show_opening_direction", "material_hatching": "show_material_hatching", "snap_context": "snap_to_context"}
 
 
 def _editable_view(project: Project, vid: Any) -> dict[str, Any]:
     view = project.view(text(vid, "id", 80))
+    if view["kind"] == "3d" and sum(1 for v in project.manifest["views"] if v["kind"] == "3d") > 1:
+        return view                                                   # an extra 3D view can be renamed and deleted; the project always keeps one
     if view["kind"] not in ("section", "elevation", "schedule"):
         raise BadRequest(f"'{view['name']}' is a {view['kind']} view; it is made from the levels and cannot be edited or deleted here")
     return view
@@ -1299,10 +1493,19 @@ def _view_properties(project: Project, vid: str) -> dict[str, Any]:
              "choices": [{"value": level["id"], "label": level["name"]} for level in project.manifest["levels"]]},
             {"key": "cut_offset", "label": "Offset", "type": "number", "unit": "mm", "value": offset * 1000},
             {"label": "Absolute cut height", "type": "readonly", "value": f"{(project.level(reference)['elevation'] + offset) * 1000:g} mm"}]})
+        level_z = project.level(view["level_id"])["elevation"]
+        rng = VR.from_view(view, level_z=level_z, reference_z=project.level(reference)["elevation"])
+        absolute = lambda label, z: {"label": label, "type": "readonly", "value": f"{z * 1000:,.0f} mm"}          # noqa: E731
         groups.append({"title": "View range", "rows": [
-            {"key": "range_top", "label": "Above cut plane", "type": "number", "unit": "mm", "value": float(view.get("range_top", 1.5)) * 1000},
-            {"key": "range_bottom", "label": "Bottom from plan level", "type": "number", "unit": "mm", "value": float(view.get("range_bottom", -0.2)) * 1000},
-            {"key": "range_depth", "label": "Depth from plan level", "type": "number", "unit": "mm", "value": float(view.get("range_depth", -1.0)) * 1000}]})
+            {"key": "range_top", "label": "Top (above cut plane)", "type": "number", "unit": "mm", "value": float(view.get("range_top", 1.5)) * 1000},
+            {"key": "range_bottom", "label": "Bottom (from plan level)", "type": "number", "unit": "mm", "value": float(view.get("range_bottom", -0.2)) * 1000},
+            {"key": "range_depth", "label": "View depth (from plan level)", "type": "number", "unit": "mm", "value": float(view.get("range_depth", -1.0)) * 1000},
+            absolute("Top, absolute", rng.top_z), absolute("Bottom, absolute", rng.bottom_z), absolute("View depth, absolute", rng.depth_z),
+            {"label": "Rule", "type": "readonly", "value": "view depth ≤ bottom ≤ cut plane ≤ top"}]})
+        groups.append({"title": "Lower levels", "rows": [
+            {"key": "snap_context", "label": "Snap to lower-level geometry", "type": "choice", "value": "shown" if view.get("snap_to_context", False) else "hidden",
+             "choices": [{"value": "shown", "label": "On (read-only reference)"}, {"value": "hidden", "label": "Off"}]},
+            {"label": "Note", "type": "readonly", "value": "Geometry of other levels inside the view depth is drawn in halftone and cannot be selected or edited from this plan."}]})
     if kind == "section":
         fr = D.frame_of(view)
         here, there = D.compass(fr.fx, fr.fy), D.compass(-fr.fx, -fr.fy)
@@ -1954,111 +2157,39 @@ class _Commands:
     @staticmethod
     @command(_model_target("Copy compatible element attributes"))
     def model__copy_attributes(project: Project, p: dict[str, Any]) -> dict[str, Any]:
-        """One undoable, all-or-nothing instance transfer; IDs and hosts never move."""
-        from . import parametric_properties as PP
-        from . import relations as RL
-        source = text(p.get("source"), "source", 80)
-        if not E.alive(project, source):
-            raise NotFound(f"Source element {source} does not exist")
-        source_category = E.category(project, source)
-        destinations = list(dict.fromkeys(text(i, "destination", 80) for i in (p.get("destinations") or [])))
-        if not destinations or len(destinations) > 500:
-            raise BadRequest("Select between 1 and 500 destination elements")
-        if source in destinations:
-            raise BadRequest("A source cannot also be a destination")
-        groups = set(p.get("groups") or ())
-        allowed = {"appearance", "construction", "formulas", "classification", "custom", "dimensions"}
-        if not groups or groups - allowed:
-            raise BadRequest("Choose one or more supported attribute groups")
-        for dest in destinations:
-            if not E.alive(project, dest) or E.category(project, dest) != source_category:
-                raise BadRequest(f"{dest} is not a compatible {source_category} destination")
-        src_meta = E.meta_of(project, source)
-        source_rows = {row["key"]: row for section in ([{"rows": E.properties(project, source)["top"]}] + E.properties(project, source)["groups"])
-                       for row in section["rows"] if row.get("key")}
-        dimensions = {"height", "width", "thickness", "length", "pitch", "slope", "lean_angle", "lean_enabled", "lean_direction",
-                      "frame_width", "frame_depth", "mullion_depth", "transom_depth", "overhang"}
-        transferred: dict[str, list[str]] = {}
-        for dest in destinations:
-            changed: list[str] = []
-            source_layers = LY.stack(project, source) if source_category in LY.LAYERED else []
-            layer_ids: dict[str, str] = {}
-            if "construction" in groups:
-                if source_category not in LY.LAYERED:
-                    raise BadRequest(f"{source_category} elements do not have construction layers")
-                layers = []
-                for row in source_layers:
-                    if row["openings"] == "selected" and row["opening_ids"]:
-                        raise BadRequest("This construction references specific source openings; choose the destination's cuts first")
-                    copied = _clone(row)
-                    copied["id"] = new_id()[:8]
-                    layer_ids[row["id"]] = copied["id"]
-                    copied.pop("offset", None)
-                    layers.append(copied)
-                LY._store(project, dest, layers)
-                E.regenerate(project, dest)
-                changed.append("construction")
-            if "appearance" in groups:
-                # The source's instance overrides are copied. Material palette
-                # definitions in the project or shared family types are not.
-                for key in ("material", "color"):
-                    if E.m(src_meta, key) is not None:
-                        if key == "material" and "construction" in groups:
-                            continue                                # LY._store already assigned the first layer's material
-                        E.set_property(project, dest, key, E.m(src_meta, key))
-                        changed.append(key)
-                for key in ("material_rule", "layer_material_rules"):
-                    if E.m(src_meta, key) is not None:
-                        rule = _clone(E.m(src_meta, key))
-                        if key == "layer_material_rules" and rule:
-                            if not layer_ids:
-                                target_layers = LY.stack(project, dest) if source_category in LY.LAYERED else []
-                                if len(source_layers) != len(target_layers):
-                                    raise BadRequest("Copy the construction layers too before transferring layer-specific material rules")
-                                layer_ids = {s["id"]: d["id"] for s, d in zip(source_layers, target_layers)}
-                            rule = {layer_ids[k]: v for k, v in rule.items() if k in layer_ids}
-                        E._attach(project, dest, {key: rule})
-                        changed.append(key)
-            if "dimensions" in groups:
-                for key in dimensions:
-                    if key == "thickness" and "construction" in groups:
-                        continue
-                    row = source_rows.get(key)
-                    if row and row.get("type") in ("number", "choice"):
-                        E.set_property(project, dest, key, row["value"])
-                        changed.append(key)
-            if "classification" in groups:
-                for key, row in source_rows.items():
-                    if (E.SF.is_field(key) or E.CL.is_field(key)) and row.get("value") is not None:
-                        E.set_property(project, dest, key, row["value"])
-                        changed.append(key)
-            if "custom" in groups:
-                for name, value in RL.custom_of(src_meta).items():
-                    kind = (E.m(src_meta, "custom_types") or {}).get(name)
-                    RL.set_custom(project, dest, name, value, kind)
-                    changed.append(f"custom:{name}")
-            if "formulas" in groups:
-                formulas = dict(E.m(src_meta, "formulas") or {})
-                current = dict(E.m(E.meta_of(project, dest), "formulas") or {})
-                current.update(formulas)
-                PP._ordered(current, set(PP._context(project, dest)[1]))
-                E._attach(project, dest, {"formulas": current})
-                if current:
-                    project.manifest["has_property_formulas"] = True
-                    PP.recompute(project, dest)
-                changed.extend(f"formula:{key}" for key in formulas)
-            transferred[dest] = changed
-        return {"source": source, "category": source_category, "destinations": transferred}
+        """One undoable, all-or-nothing instance transfer; IDs and hosts never move. The original Paste Attributes: an incompatible destination
+        refuses the whole request (``model.paste_properties`` skips it instead and reports)."""
+        from . import property_transfer as PT
+        return PT.transfer(project, text(p.get("source"), "source", 80), [text(i, "destination", 80) for i in (p.get("destinations") or [])],
+                           list(p.get("groups") or ()), incompatible="refuse")
+
+    @staticmethod
+    @command(_model_target("Paste properties"))
+    def model__paste_properties(project: Project, p: dict[str, Any]) -> dict[str, Any]:
+        """Copy (``mode: copy``) or mirror (``mode: mirror``, across ``axis``: side, length or both, or across a reference ``plane``: two plan points in drawing
+        units, vertical plane through them) the properties of ``source`` onto existing compatible ``destinations``. Nothing is created. Incompatible targets are skipped and a target that fails is put back; each is reported with its reason."""
+        from . import property_transfer as PT
+        return PT.transfer(project, text(p.get("source"), "source", 80), [text(i, "destination", 80) for i in (p.get("destinations") or [])],
+                           list(p.get("groups") or PT.GROUPS), mode=text(p.get("mode", "copy"), "mode", 10), axis=text(p.get("axis", "side"), "axis", 10),
+                           plane=_plane(p.get("plane"), MM_PER[project.manifest["unit"]] / 1000.0))
 
     @staticmethod
     @command(_model_target("Move element"))
     def model__move(project: Project, p: dict[str, Any]) -> dict[str, Any]:
-        oid = text(p.get("id"), "id", 80)
-        if not E.alive(project, oid):
-            raise NotFound(f"Element {oid} does not exist")
+        """Move one element (``id``) or several (``ids``) by (dx, dy, dz) metres. The elements linked below them follow, and so does the whole group
+        of any element in one (``scope: "member"`` moves it alone, for editing inside a group). Each element moves once, whatever the relations."""
+        ids = _ids(p["ids"], "ids") if p.get("ids") is not None else [text(p.get("id"), "id", 80)]
+        for oid in ids:
+            if not E.alive(project, oid):
+                raise NotFound(f"Element {oid} does not exist")
         dx, dy, dz = (_finite(p.get(k, 0.0), k, 1e6) for k in ("dx", "dy", "dz"))
-        E.move(project, oid, dx, dy, dz)                         # an element's position is its parameters, so they move, not just the geometry
-        return {"id": oid}
+        scope = text(p.get("scope", "group"), "scope", 10)
+        if scope not in ("group", "member"):
+            raise BadRequest("scope must be group or member")
+        moved = RS.apply_move(project, ids, dx, dy, dz, groups=scope == "group")     # an element's position is its parameters, so they move, not just the geometry
+        from .reference_lines import move_hosted_references
+        move_hosted_references(project, moved, (dx, dy, dz))
+        return {"id": ids[0], "ids": ids, "moved": moved}
 
     @staticmethod
     @command(_model_target("Stretch wall"))
@@ -2111,8 +2242,14 @@ class _Commands:
         f = MM_PER[project.manifest["unit"]] / 1000.0
         centre = tuple(c * f for c in _point(p.get("centre"), "centre"))
         angle = math.radians(number(p.get("angle"), "angle", -360, 360))
+        scope = text(p.get("scope", "group"), "scope", 10)
+        if scope not in ("group", "member"):
+            raise BadRequest("scope must be group or member")
+        if RS.in_use(project):
+            turned = RS.apply_turn(project, ids, angle, centre, groups=scope == "group")      # linked children and group-mates turn with them, each exactly once
+            return {"ids": ids, "turned": turned}
         E.rotate_many(project, ids, angle, centre)
-        return {"ids": ids}
+        return {"ids": ids, "turned": ids}
 
     @staticmethod
     @command(_model_target("Delete element"))
@@ -2120,10 +2257,125 @@ class _Commands:
         oid = text(p.get("id"), "id", 80)
         if not E.alive(project, oid):
             raise NotFound(f"Element {oid} does not exist")
+        if E.m(E.meta_of(project, oid), "pinned"):
+            raise Conflict("Unpin the element before deleting it")
+        if p.get("include_reference_dependents") is True:
+            from . import reference_lines as refs
+            category = E.category(project, oid)
+            if category == "reference_arc":
+                refs.detach_arc(project, oid)
+            elif category in ("reference_line", "reference_polyline"):
+                refs.detach(project, oid)
+            elif oid in project.manifest.get("reference_hosts", {}):
+                refs.detach_hosted(project, oid)
+            else:
+                raise BadRequest("Select a reference or an element hosted on its plane")
+            return {"deleted": oid}
+        dependents = [child for child, link in project.manifest.get("reference_hosts", {}).items() if link["host"] == oid]
+        if dependents:
+            names = ", ".join(project.model.get(child)["name"] for child in dependents[:4])
+            raise Conflict(f"This reference hosts {names}", hint="Detach the dependent elements before deleting their host", details={"elements": dependents})
         going = {oid, *(E.hosted(project, oid) if E.m(E.meta_of(project, oid), "category") == "wall" else []), *GU.dependents(project, oid)}
         project.forget_animation(going)
+        notes = RS.on_delete(project, oid)                       # what followed it follows its parent now; nothing is deleted with it or left dangling
         E.remove(project, oid)
-        return {"deleted": oid}
+        return {"deleted": oid, "notes": notes}
+
+    # -- relationships: links, chains and groups -------------------------------------------------------------------------
+    @staticmethod
+    @command(_model_target("Link elements"))
+    def rel__link(project: Project, p: dict[str, Any]) -> dict[str, Any]:
+        """Make ``parent`` the transform-parent of ``ids`` (re-parenting those that had one). ``inherit``: translate and/or rotate. Nothing moves."""
+        return RS.link(project, _ids(p.get("ids"), "ids"), text(p.get("parent"), "parent", 80), p.get("inherit"))
+
+    @staticmethod
+    @command(_model_target("Chain elements"))
+    def rel__chain(project: Project, p: dict[str, Any]) -> dict[str, Any]:
+        """``ids`` in order: each element follows the one before it."""
+        return RS.chain(project, _ids(p.get("ids"), "ids"), p.get("inherit"))
+
+    @staticmethod
+    @command(_model_target("Insert into chain"))
+    def rel__insert(project: Project, p: dict[str, Any]) -> dict[str, Any]:
+        return RS.insert(project, text(p.get("id"), "id", 80), text(p.get("after"), "after", 80), [text(i, "adopt", 80) for i in (p.get("adopt") or [])], p.get("inherit"))
+
+    @staticmethod
+    @command(_model_target("Change what a link inherits"))
+    def rel__set_inherit(project: Project, p: dict[str, Any]) -> dict[str, Any]:
+        return RS.set_inherit(project, _ids(p.get("ids"), "ids"), p.get("inherit"))
+
+    @staticmethod
+    @command(_model_target("Unlink elements"))
+    def rel__unlink(project: Project, p: dict[str, Any]) -> dict[str, Any]:
+        """Remove each element's link to its parent; ``descendants``: branch (its children stay with it), reparent (they take its parent) or release."""
+        parent = p.get("parent")
+        return RS.unlink(project, _ids(p.get("ids"), "ids"), text(p.get("descendants", "branch"), "descendants", 10), text(parent, "parent", 80) if parent else None)
+
+    @staticmethod
+    @command(_model_target("Regulation settings"))
+    def regulation__configure(project: Project, p: dict[str, Any]) -> dict[str, Any]:
+        """Turn regulation assistance on or off and change its settings (jurisdiction, project status, building function, reference date, warning margin, dataset pin).
+        The project is not edited; the settings are part of its manifest, so this is undoable and recorded in the history like any command."""
+        from .regulations import config as RCFG
+        cfg = RCFG.normalise(project, p)
+        RCFG.store(project, cfg)
+        return {"regulation": cfg}
+
+    @staticmethod
+    @command(_model_target("Add measurement"))
+    def measure__add(project: Project, p: dict[str, Any]) -> dict[str, Any]:
+        """Keep a measurement with the project (it is checked first, never drives anything, and follows the geometry it references)."""
+        return MS.add(project, text(p.get("kind"), "kind", 20), _list(p.get("refs"), "refs"), label=p.get("label"), unit=p.get("unit"),
+                      precision=p.get("precision"), origin=p.get("origin"))
+
+    @staticmethod
+    @command(_model_target("Edit measurement"))
+    def measure__edit(project: Project, p: dict[str, Any]) -> dict[str, Any]:
+        return MS.edit(project, text(p.get("id"), "id", 80), label=p.get("label"), unit=p.get("unit"), precision=p.get("precision"))
+
+    @staticmethod
+    @command(_model_target("Remove measurement"))
+    def measure__remove(project: Project, p: dict[str, Any]) -> dict[str, Any]:
+        return MS.remove(project, text(p.get("id"), "id", 80))
+
+    @staticmethod
+    @command(_model_target("Group elements"))
+    def rel__group(project: Project, p: dict[str, Any]) -> dict[str, Any]:
+        name, within = p.get("name"), p.get("within")
+        return RS.group(project, _ids(p.get("ids"), "ids"), text(name, "name", 80) if name else None, text(within, "within", 80) if within else None)
+
+    @staticmethod
+    @command(_model_target("Ungroup"))
+    def rel__ungroup(project: Project, p: dict[str, Any]) -> dict[str, Any]:
+        return RS.ungroup(project, _ids(p.get("groups"), "groups"))
+
+    @staticmethod
+    @command(_model_target("Edit group"))
+    def rel__set_group(project: Project, p: dict[str, Any]) -> dict[str, Any]:
+        return RS.set_group(project, text(p.get("group"), "group", 80), p.get("name"), p["pivot"] if "pivot" in p else "keep")
+
+    @staticmethod
+    @command(_model_target("Attach"))
+    def rel__attach(project: Project, p: dict[str, Any]) -> dict[str, Any]:
+        """Attach ``ids`` to a ``group``, as children of a ``parent``, or into a chain (``after`` [, ``adopt``]). Placement is not changed."""
+        ids = _ids(p.get("ids"), "ids")
+        if p.get("group"):
+            return RS.attach_to_group(project, text(p.get("group"), "group", 80), ids)
+        if p.get("after"):
+            if len(ids) != 1:
+                raise BadRequest("Insert one element at a time into a chain")
+            return RS.insert(project, ids[0], text(p.get("after"), "after", 80), [text(i, "adopt", 80) for i in (p.get("adopt") or [])], p.get("inherit"))
+        if p.get("parent"):
+            return RS.link(project, ids, text(p.get("parent"), "parent", 80), p.get("inherit"))
+        raise BadRequest("Say what to attach to: a group, a parent, or a place in a chain")
+
+    @staticmethod
+    @command(_model_target("Detach"))
+    def rel__detach(project: Project, p: dict[str, Any]) -> dict[str, Any]:
+        """Detach ``ids`` from their group, their parent or both (``scope``); ``descendants`` settles what followed them. Placement is not changed."""
+        if p.get("groups"):
+            return {"detached": [RS.detach_group(project, text(g, "group", 80))["detached"] for g in _ids(p["groups"], "groups")]}
+        return RS.detach(project, _ids(p.get("ids"), "ids"), text(p.get("scope", "both"), "scope", 10), text(p.get("descendants", "branch"), "descendants", 10))
 
     @staticmethod
     @command(_model_target("Add door"))
@@ -2217,6 +2469,52 @@ class _Commands:
         return {"id": FX.add_sweep(project, p, MM_PER[project.manifest["unit"]] / 1000.0)}
 
     @staticmethod
+    @command(_model_target("Send profile to SPADRA"))
+    def profiler__send(project: Project, p: dict[str, Any]) -> dict[str, Any]:
+        """Build an extrusion, void, sweep, revolve or opening profile from a prepared Profiler ``payload`` (see ``profiler.transfer.prepare``). All or nothing."""
+        from .profiler import transfer as PT
+        payload = p.get("payload")
+        if not isinstance(payload, dict) or payload.get("kind") not in PT.KINDS or not isinstance(payload.get("command"), dict):
+            raise BadRequest("payload must be a prepared Profiler hand-off")
+        return PT.create(project, payload, MM_PER[project.manifest["unit"]] / 1000.0)
+
+    @staticmethod
+    @command(_model_target("Update from profile"))
+    def profiler__resync(project: Project, p: dict[str, Any]) -> dict[str, Any]:
+        """Re-apply a prepared Profiler ``payload`` to the object ``id`` that was made from a profile earlier."""
+        from .profiler import transfer as PT
+        payload = p.get("payload")
+        if not isinstance(payload, dict) or payload.get("kind") not in PT.KINDS or not isinstance(payload.get("command"), dict):
+            raise BadRequest("payload must be a prepared Profiler hand-off")
+        oid = text(p.get("id"), "id", 80)
+        if not E.alive(project, oid):
+            raise NotFound(f"Element {oid} does not exist")
+        return PT.update(project, oid, payload, MM_PER[project.manifest["unit"]] / 1000.0)
+
+    @staticmethod
+    @command(_model_target("Send model to SPADRA"))
+    def modeller__send(project: Project, p: dict[str, Any]) -> dict[str, Any]:
+        """Create project objects from a prepared Modeller ``payload`` (see ``modeller.transfer.prepare``). All or nothing."""
+        from .modeller import transfer as MT
+        payload = p.get("payload")
+        if not isinstance(payload, dict) or not isinstance(payload.get("pieces"), list) or not isinstance(payload.get("link"), dict):
+            raise BadRequest("payload must be a prepared Modeller hand-off")
+        return MT.create(project, payload)
+
+    @staticmethod
+    @command(_model_target("Update from model"))
+    def modeller__resync(project: Project, p: dict[str, Any]) -> dict[str, Any]:
+        """Re-apply a prepared Modeller ``payload`` to the objects ``id`` belongs to (the ones sent together)."""
+        from .modeller import transfer as MT
+        payload = p.get("payload")
+        if not isinstance(payload, dict) or not isinstance(payload.get("pieces"), list) or not isinstance(payload.get("link"), dict):
+            raise BadRequest("payload must be a prepared Modeller hand-off")
+        oid = text(p.get("id"), "id", 80)
+        if not E.alive(project, oid):
+            raise NotFound(f"Element {oid} does not exist")
+        return MT.update(project, oid, payload)
+
+    @staticmethod
     @command(_model_target("Define design specification"))
     def spec__define(project: Project, p: dict[str, Any]) -> dict[str, Any]:
         """Store a design specification (typed parameters, constrained sketches, typed operations, expectations). Nothing is built until ``spec.run``."""
@@ -2241,6 +2539,23 @@ class _Commands:
         as ``spadra:recon``. ``level``, ``origin_mm``, ``height`` (m) and ``min_confidence`` (elements below it are skipped and reported) are optional."""
         model = RC.validate_model(p.get("model"))
         return RC.build_plan(project, model, p, _Commands.model__add_wall, MM_PER[project.manifest["unit"]] / 1000.0)
+
+    @staticmethod
+    @command(_model_target("Bind geometry reference"))
+    def ref__bind(project: Project, p: dict[str, Any]) -> dict[str, Any]:
+        """Give a face, edge or vertex of an element a persistent id (see ``georef.py``): it follows the element through edits, undo and save, or reports why it cannot."""
+        return GR.bind(project, p)
+
+    @staticmethod
+    @command(_model_target("Re-bind geometry reference"))
+    def ref__rebind(project: Project, p: dict[str, Any]) -> dict[str, Any]:
+        """Point a split, merged, deleted or ambiguous face reference at the face a person chose; the reference keeps its id."""
+        return GR.rebind(project, p)
+
+    @staticmethod
+    @command(_model_target("Release geometry reference"))
+    def ref__release(project: Project, p: dict[str, Any]) -> dict[str, Any]:
+        return GR.release(project, p)
 
     @staticmethod
     @command(_model_target("Edit design specification"))
@@ -2324,7 +2639,16 @@ class _Commands:
             raise BadRequest("Modifier parameters must be an object")
         target_subelement = None
         if face_operation:
-            face_id = text(p.get("face_id"), "face ID", 80)
+            if p.get("face_ref") is not None:                                   # a persistent reference (georef.py) stands in for the SGEO face id: it is followed through edits, or refused with the reason
+                if p.get("face_id") not in (None, ""):
+                    raise BadRequest("Give either face_id or face_ref, not both")
+                ref_id = text(p.get("face_ref"), "face reference", 80)
+                owner, _ = GR.find(project, ref_id)
+                if owner != oid:
+                    raise BadRequest(f"The face reference {ref_id} belongs to element {owner}, not to {oid}", hint="Choose a face of the element you are modifying")
+                face_id = GR.sgeo_face_for(project, ref_id)
+            else:
+                face_id = text(p.get("face_id"), "face ID", 80)
             faces = project.model.face_references(oid)
             face = faces.get(face_id)
             if face is None:
@@ -2441,11 +2765,36 @@ class _Commands:
         if not isinstance(ids, list) or not ids or len(ids) > 500:
             raise BadRequest("ids must be a list of 1 to 500 elements")
         spec = AY.parse(p, MM_PER[project.manifest["unit"]] / 1000.0)
-        result = AY.make(project, [text(i, "id", 80) for i in ids], spec)
+        sources = [text(i, "id", 80) for i in ids]
+        result = AY.make(project, sources, spec)
         if p.get("persistent") is False:
             AY.release(project, result["array"])
             result["array"] = None
+            # Plain copies keep the structure the originals have among themselves: a copied linked set follows its own copied parent, a copied group is a group.
+            sources = [oid for oid in dict.fromkeys(sources) if not (E.category(project, oid) in E.OPENINGS and E.m(E.meta_of(project, oid), "host") in sources)]
+            made, structure = result["ids"], {"links": 0, "groups": []}
+            for at in range(0, len(made), max(len(sources), 1)):
+                done = RS.clone_structure(project, dict(zip(sources, made[at:at + len(sources)])))
+                structure = {"links": structure["links"] + done["links"], "groups": structure["groups"] + done["groups"]}
+            if structure["links"] or structure["groups"]:
+                result["structure"] = structure
         return result
+
+    @staticmethod
+    @command(_model_target("Mirror elements"))
+    def model__mirror(project: Project, p: dict[str, Any]) -> dict[str, Any]:
+        """Mirror elements across the vertical plane through the plan line ``p1`` → ``p2`` (drawing units). ``copy`` (default true) makes mirrored copies and
+        keeps the originals; false reflects the elements themselves (and the elements that follow them). Each element is mirrored by its own meaning (a wall's
+        doors and windows go with it and keep their hinge sides, a roof keeps its slope) and is refused, and left as it was, when its mirror image would be a
+        different shape. ``scope`` "member" mirrors the selected elements only, not the rest of their group."""
+        from . import mirroring as MR
+        ids = p.get("ids")
+        if not isinstance(ids, list) or not ids:
+            raise BadRequest("ids must be a list of elements")
+        f = MM_PER[project.manifest["unit"]] / 1000.0
+        a, b = (_point(p.get("p1"), "p1"), _point(p.get("p2"), "p2"))
+        return MR.mirror(project, [text(i, "id", 80) for i in ids], (a[0] * f, a[1] * f), (b[0] * f, b[1] * f), keep=p.get("copy", True) is not False,
+                         groups=p.get("scope") != "member")
 
     @staticmethod
     @command(_model_target("Edit array"))
@@ -2643,6 +2992,54 @@ class _Commands:
     def model__add_stair(project: Project, p: dict[str, Any]) -> dict[str, Any]:
         """A straight stair from ``level`` to ``top_level`` (default: the next level up) along the line start → end (drawing units)."""
         return {"id": SR.add_stair(project, p, MM_PER[project.manifest["unit"]] / 1000.0)}
+
+    @staticmethod
+    @command(_model_target("Add reference line"))
+    def model__add_reference_line(project: Project, p: dict[str, Any]) -> dict[str, Any]:
+        from .reference_lines import update
+        scale = MM_PER[project.manifest["unit"]] / 1000
+        if p.get("view"):
+            fr = D.frame_of(project.view(p["view"]))
+            p = dict(p)
+            for k in ("start", "end"):
+                if k not in p:
+                    continue
+                u, v = _point(p.get(k), k)
+                p[k] = [fr.ox / scale + fr.ux*u, fr.oy / scale + fr.uy*u, v]
+            p["orientation"] = [fr.fx, fr.fy, 0]
+        return update(project, p, scale)
+
+    @staticmethod
+    @command(_model_target("Add reference polyline"))
+    def model__add_reference_polyline(project: Project, p: dict[str, Any]) -> dict[str, Any]:
+        from .reference_lines import polyline
+        return polyline(project, p, MM_PER[project.manifest["unit"]] / 1000)
+
+    @staticmethod
+    @command(_model_target("Add reference arc"))
+    def model__add_reference_arc(project: Project, p: dict[str, Any]) -> dict[str, Any]:
+        from .reference_lines import arc
+        return arc(project, p, MM_PER[project.manifest["unit"]] / 1000)
+
+    @staticmethod
+    @command(_model_target("Place on reference plane"))
+    def model__place_on_reference(project: Project, p: dict[str, Any]) -> dict[str, Any]:
+        from .reference_lines import place_on_plane
+        return place_on_plane(project, p, MM_PER[project.manifest["unit"]] / 1000)
+
+    @staticmethod
+    @command(_model_target("Detach from reference plane"))
+    def model__detach_reference(project: Project, p: dict[str, Any]) -> dict[str, Any]:
+        oid = text(p.get("id"), "id", 80)
+        if not project.manifest.get("reference_hosts", {}).pop(oid, None):
+            raise BadRequest("Select an element hosted on a reference plane")
+        return {"id": oid}
+
+    @staticmethod
+    @command(_model_target("Edit reference line"))
+    def model__set_reference_line(project: Project, p: dict[str, Any]) -> dict[str, Any]:
+        from .reference_lines import update
+        return update(project, p, MM_PER[project.manifest["unit"]] / 1000, text(p.get("id"), "id", 80))
 
     @staticmethod
     @command(_model_target("Add grid"))
@@ -3131,14 +3528,36 @@ class _Commands:
         return {"id": vid, "name": name}
 
     @staticmethod
+    @command(_model_target("New 3D view"))
+    def view__add_3d(project: Project, p: dict[str, Any]) -> dict[str, Any]:
+        """Another 3D view of the same model. It starts with the visualization of the view it is made from (the first 3D view unless ``source`` names one) and
+        keeps its own from then on: each 3D view has its own mode, shadows and sun."""
+        views = project.manifest["views"]
+        source = project.view(text(p["source"], "source", 80)) if p.get("source") else next((v for v in views if v["kind"] == "3d"), None)
+        if source is not None and source["kind"] != "3d":
+            raise BadRequest(f"'{source['name']}' is not a 3D view")
+        taken = {v["name"].lower() for v in views}
+        name = text(p["name"], "name", 80) if p.get("name") else next(f"3D View {n}" for n in range(2, 10_000) if f"3d view {n}" not in taken)
+        _unique_view_name(project, name)
+        vid = new_id()
+        views.append({"id": vid, "kind": "3d", "name": name, "visual": VZ.normalise(source.get("visual") if source else None)})
+        return {"id": vid, "name": name}
+
+    @staticmethod
     @command(_model_target("Schedule custom columns and filters"))
     def view__set_schedule(project: Project, p: dict[str, Any]) -> dict[str, Any]:
         view = _editable_view(project, p.get("id"))
         if view["kind"] != "schedule" or view["category"] == "family" or D.SCHEDULES[view["category"]].get("summary"):
             raise BadRequest("Custom filters apply to category schedules")
-        key = choice_of(p.get("key"), ("custom_columns", "custom_filters"), "schedule setting")
+        key = choice_of(p.get("key"), ("custom_columns", "custom_filters", "hidden_columns"), "schedule setting")
         raw = p.get("value")
-        if key == "custom_columns":
+        if key == "hidden_columns":
+            known = {c["key"] for c in D.COLUMNS[view["category"]]} | {"*empty*"}
+            names = [s.strip() for s in (raw if isinstance(raw, list) else str(raw or "").split(",")) if str(s).strip()]
+            if any(n not in known for n in names):
+                raise BadRequest("Name columns of this schedule by key, or '*empty*' for every empty column", details={"columns": sorted(known)})
+            view[key] = list(dict.fromkeys(names))
+        elif key == "custom_columns":
             names = [s.strip() for s in str(raw or "").split(",") if s.strip()]
             if len(names) > 20 or len(set(names)) != len(names) or any(not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,39}", n) for n in names):
                 raise BadRequest("List up to 20 distinct custom property names, separated by commas")
@@ -3219,34 +3638,44 @@ class _Commands:
         if view["kind"] != "plan":
             raise BadRequest("Only a floor plan has a plan cut plane")
         key = choice_of(p.get("key"), ("cut_reference", "cut_offset", "range_top", "range_bottom", "range_depth"), "key")
+        level_z = project.level(view["level_id"])["elevation"]
         if key == "cut_reference":
             reference = text(p.get("value"), "reference level", 80)
             project.level(reference)
             view["cut_reference_level"] = reference
             view["cut_offset"] = 0.0 if reference != view["level_id"] else 1.5
-        elif key == "cut_offset":
-            view["cut_offset"] = number(p.get("value"), "cut offset (mm)", -1000000, 1000000) / 1000.0
+            ref_z = project.level(reference)["elevation"]
+            current = VR.from_view(view, level_z=level_z, reference_z=ref_z)
         else:
+            ref_z = project.level(view.get("cut_reference_level") or view["level_id"])["elevation"]
             value = number(p.get("value"), f"{key} (mm)", -1000000, 1000000) / 1000.0
-            if key == "range_top" and value < 0:
-                raise BadRequest("Top of view range must be at or above the cut plane")
-            if key == "range_bottom" and value > 0:
-                raise BadRequest("Bottom of view range cannot exceed the associated plan level")
-            if key == "range_depth" and value > float(view.get("range_bottom", -0.2)):
-                raise BadRequest("View depth cannot be above the bottom of the view range")
-            if key == "range_bottom" and value < float(view.get("range_depth", -1.0)):
-                raise BadRequest("View range bottom cannot be below the view depth")
+            try:
+                current = VR.with_change(VR.from_view(view, level_z=level_z, reference_z=ref_z), key, value)
+            except VR.ViewRangeError as error:
+                raise BadRequest(str(error), hint="The view range must satisfy depth ≤ bottom ≤ cut plane ≤ top") from None
             view[key] = value
-        # Reject an impossible range immediately, while command rollback still
-        # protects the project, rather than failing on the next viewport load.
-        ref = view.get("cut_reference_level") or view["level_id"]
-        cut_z = project.level(ref)["elevation"] + float(view.get("cut_offset", 1.5))
-        base_z = project.level(view["level_id"])["elevation"]
-        bottom_z = base_z + float(view.get("range_bottom", -0.2))
-        depth_z = base_z + float(view.get("range_depth", -1.0))
-        if not (depth_z <= bottom_z <= cut_z):
-            raise BadRequest("Plan view range must satisfy view depth ≤ bottom ≤ cut plane")
-        return {"id": view["id"], "reference": ref, "offset": view.get("cut_offset", 1.5)}
+        # The whole range is checked after every change, while command rollback still protects the project, so an impossible range never reaches a viewport.
+        try:
+            current.validate()
+        except VR.ViewRangeError as error:
+            raise BadRequest(str(error), hint="The view range must satisfy depth ≤ bottom ≤ cut plane ≤ top") from None
+        return {"id": view["id"], "reference": view.get("cut_reference_level") or view["level_id"], "offset": view.get("cut_offset", 1.5), "view_range": current.describe()}
+
+    @staticmethod
+    @command(_model_target("3D visualization"))
+    def view__set_visual(project: Project, p: dict[str, Any]) -> dict[str, Any]:
+        """How a 3D view is drawn (mode, Lined edge thickness, shadows, sun): a setting of the view, never of the model. ``patch`` holds only what changes."""
+        view = project.view(text(p.get("id"), "id", 80))
+        if view["kind"] != "3d":
+            raise BadRequest(f"'{view['name']}' is a {view['kind']} view; only a 3D view has a visualization mode")
+        patch = p.get("patch")
+        if not isinstance(patch, dict) or not patch:
+            raise BadRequest("Say what to change in the visualization")
+        try:
+            view["visual"] = VZ.updated(view.get("visual"), patch)
+        except VZ.VisualError as error:
+            raise BadRequest(str(error)) from None
+        return {"id": view["id"], "visual": view["visual"]}
 
     @staticmethod
     @command(_model_target("View option"))
@@ -3255,6 +3684,9 @@ class _Commands:
         opening-direction symbols are drawn (plan arcs, or the solid/dashed lines of a section or elevation). ``material_hatching``: whether
         cut elements are hatched by their material (off: plain filled cut)."""
         view = project.view(text(p.get("id"), "id", 80))
+        if p.get("key") == "references" and view["kind"] in ("3d", "plan", "section", "elevation"):
+            view["show_references"] = boolean(p.get("value"), "value")
+            return {"id": view["id"], "show_references": view["show_references"]}
         if view["kind"] not in ("plan", "section", "elevation"):
             raise BadRequest(f"'{view['name']}' is a {view['kind']} view; it draws no door or window symbols")
         key = text(p.get("key"), "key", 40)

@@ -4,10 +4,14 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import shutil
+from datetime import datetime, timezone
 import secrets
 import sys
 import threading
 from dataclasses import dataclass, field
+from functools import cached_property
 from pathlib import Path
 from typing import Any
 
@@ -26,6 +30,7 @@ from .optimization_bridge import status as OPTIMIZATION_STATUS
 from .simulation_bridge import status as SIMULATION_STATUS
 from .spatial_bridge import BRIDGE as SPATIAL
 from .project import SUFFIX, Project, slug
+from .provenance_bridge import SpadraProvenance
 from .utils.spadra_errors import StartupError
 from .utils.config_loader import DEFAULT_PORT, Plan, builtin_plan, config_file, load_settings_values
 
@@ -69,6 +74,18 @@ class SpadraApp:
         self.diagnostics = Diagnostics(settings.data_dir / "diagnostics.log")
         self.jobs = JobManager(self, self.diagnostics)
         self.commits = SpadraCommits(self)
+        self.provenance = SpadraProvenance(settings.data_dir)
+        self.history_check: dict[str, Any] | None = None      # what opening the project found about its saved history (verified, damaged, none)
+
+    @cached_property
+    def profile_sessions(self):
+        from .profiler.session import SessionStore
+        return SessionStore()
+
+    @cached_property
+    def modeller_sessions(self):
+        from .modeller.session import SessionStore
+        return SessionStore()
 
     # ------------------------------------------------------------------------------------------------------------- lifecycle
     def _adopt(self, project: Project) -> Project:
@@ -76,22 +93,51 @@ class SpadraApp:
         project.backups_kept = self.settings.backups_kept
         return project
 
+    def _switch_project(self, project: Project | None) -> None:
+        from .assistant import ASSISTANT
+        if self.project is not None:
+            ASSISTANT.release(self.project)
+        self.project = project
+
     def require(self) -> Project:
         if self.project is None:
             raise BadRequest("No project is open", hint="Create or open a project first")
         return self.project
 
-    def new_project(self, name: str, unit: str, *, discard: bool = False) -> Project:
+    def new_project(self, name: str, unit: str, *, discard: bool = False, directory: str | None = None, persist: bool = False) -> Project:
         if not discard:
             self._refuse_if_unsaved()
-        self.project = self._adopt(Project.create(name, unit=unit, undo_depth=self.settings.undo_depth))
+        candidate = self._adopt(Project.create(name, unit=unit, undo_depth=self.settings.undo_depth))
+        if persist:
+            parent = Path(directory) if directory else self.projects_dir
+            if directory and not parent.is_dir():
+                raise BadRequest("Choose an existing project location")
+            target = parent / f"{slug(name)}{SUFFIX}"
+            try:
+                target.mkdir(parents=not directory, exist_ok=False)
+            except FileExistsError as exc:
+                raise Conflict("A folder with this project name already exists") from exc
+            try:
+                self.provenance.on_new(candidate)
+                candidate.save(target)
+            except Exception:
+                shutil.rmtree(target)
+                raise
+            self.remember(target)
+        else:
+            self.provenance.on_new(candidate)
+        self._switch_project(candidate)
+        self.history_check = {"state": "new"}
         return self.project
 
     def open_project(self, path: str, *, discard: bool = False) -> Project:
         if not discard:
             self._refuse_if_unsaved()
         folder = self._resolve(path)
-        self.project = self._adopt(Project.open(folder, undo_depth=self.settings.undo_depth))
+        self._switch_project(self._adopt(Project.open(folder, undo_depth=self.settings.undo_depth)))
+        self.history_check = self.provenance.on_open(self.project)
+        if self.history_check.get("state") == "damaged":
+            self.project.warnings.append("The saved history of this project does not match its record: open the History view for details")
         self.remember(folder)
         return self.project
 
@@ -102,7 +148,10 @@ class SpadraApp:
         source = self.require().root
         if source is None:
             raise BadRequest("This project has not been saved, so it has no backups")
-        self.project = self._adopt(Project.recover(source, backup_id, undo_depth=self.settings.undo_depth))
+        self._switch_project(self._adopt(Project.recover(source, backup_id, undo_depth=self.settings.undo_depth)))
+        self.provenance.attach(self.project)
+        self.provenance.record(self.project, "spadra.project.recover", payload={"backup": backup_id, "from": str(source.name)}, event_id=f"{self.project.manifest['id']}:recover")
+        self.history_check = {"state": "recovered", "detail": "A recovered copy starts a new history; the original project's history is unchanged."}
         return self.project
 
     def save_project(self, path: str | None, name: str | None, *, save_as: bool = False) -> dict[str, Any]:
@@ -123,7 +172,7 @@ class SpadraApp:
     def close_project(self, *, discard: bool) -> None:
         if self.project is not None and self.project.dirty and not discard:
             raise Conflict("The project has unsaved changes", hint="Save it, or close and discard the changes")
-        self.project = None
+        self._switch_project(None)
 
     def _refuse_if_unsaved(self) -> None:
         if self.project is not None and self.project.dirty:
@@ -153,13 +202,13 @@ class SpadraApp:
         except (OSError, ValueError):
             return []
         items = data if isinstance(data, list) else []
-        return [i for i in items if isinstance(i, dict) and isinstance(i.get("path"), str) and Path(i["path"]).is_dir()][: self.settings.recent_projects]
+        return [i for i in items if isinstance(i, dict) and isinstance(i.get("path"), str) and isinstance(i.get("name"), str) and i["path"]][: self.settings.recent_projects]
 
     def remember(self, folder: Path) -> None:
         if self.settings.recent_projects <= 0:
             return
-        entry = {"path": str(folder), "name": folder.stem}
-        items = [entry] + [i for i in self.recents() if i["path"] != entry["path"]]
+        entry = {"path": str(folder.resolve()), "name": folder.stem, "accessed": datetime.now(timezone.utc).isoformat()}
+        items = [entry] + [i for i in self.recents() if os.path.normcase(os.path.abspath(i["path"])) != os.path.normcase(entry["path"])]
         try:
             atomic_write_json(self.recent_path, items[: self.settings.recent_projects])
         except OSError:
@@ -175,7 +224,7 @@ class SpadraApp:
             "capabilities": {"drawing2d": True, "model3d": True, "walls": True, "sheets": "manifest", "exportSvg": True, "exportGlb": True,
                              "exportStl": True, "sections": True, "elevations": True, "schedules": True, "animation": BRIDGE.available, "engineering": ENGINEERING.available, "assistant": True,
                              "simulation": SIMULATION_STATUS()["available"], "optimization": OPTIMIZATION_STATUS()["available"], "spatial": SPATIAL.status()["available"],
-                             "calculator": ENGINEERING.available},
+                             "calculator": ENGINEERING.available, "history": self.provenance.available},
             "storage": {"dataDir": str(self.settings.data_dir), "projectsDir": str(self.projects_dir)},
             "plan": self.settings.plan.to_dict(),
             "errors": {code: dict(info) for code, info in CATEGORIES.items()},

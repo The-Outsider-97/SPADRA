@@ -17,24 +17,35 @@ import { optimizeDialog, scriptsDialog, stairDesignDialog } from "./parametric_u
 import { reconstructDialog } from "./reconstruct_ui.js";
 import { propertiesDialog, recoverDialog } from "./project_dialogs.js";
 import { appearanceDialog, arrayDialog, releaseArray, modifierDialog, ensureClean, newProjectDialog, numberPrompt, openProjectDialog, reviewDialog } from "./dialogs.js";
+import { moveReferenceDialog, deleteReferenceTree, referencePlaneDialog } from "./reference_ui.js";
+import { mirrorElements } from "./transfer_ui.js";
 import { downpipeDialog, drainageDialog, drainDialog, gutterDialog, roofEndDialog } from "./gutters.js";
 import { curtainWallDialog } from "./curtainwall.js";
 import { foundationDialog, foundationReportDialog, reinforceDialog } from "./foundations.js";
 import { renderProperties } from "./properties.js";
+import { ViewRangeFields } from "./view_range_ui.js";
 import { ScheduleView } from "./schedule.js";
 import { SheetView } from "./sheet.js";
 import { flatten, openable, store } from "./store.js";
 import { formatGridSize, UNIT_MM } from "./geom2d.js";
 import { DrawingView } from "./view2d.js";
 import { ModelView } from "./view3d.js";
+import { snapshotDialog } from "./snapshot_ui.js";
+import { historyDialog, regulationDialog } from "./regulation_ui.js";
+import { attachDialog, chainDialog, detachDialog, groupDialog, linkDialog, relationshipsPanel, ungroup, unlinkDialog } from "./relationships_ui.js";
+import { defaultSettings, renderSnapshot, sizeFor, SnapshotUnavailable } from "./snapshot_render.js";
 import { Timeline } from "./timeline.js";
-const MENUS = ["File", "Edit", "View", "Insert", "Model", "Modifier", "Annotate", "Analyze", "Collaborate"];
+import { openProfiler } from "./profiler_ui.js";
+import { ModellerWorkspace, openModeller } from "./modeller_ui.js";
+const MENUS = ["File", "Edit", "View", "Insert", "Model", "Modifier", "Annotate", "Analyze", "Plug-ins", "Editor", "Collaborate"];
 const T = (id, label, icon, implemented, extra = {}) => ({ id, label, icon, implemented, ...extra });
 const NOT_YET = "Not implemented yet.";
 /** A control that is shown for the layout but does nothing yet, with the reason (or where the same thing is done today). */
 const nope = (id, label, icon, note) => T(id, label, icon, false, note ? { note } : {});
 export class Shell {
     menu = "Model";
+    plugins = null;
+    pluginsFailed = "";
     chords = new ChordReader(keymap);
     chordTimer = 0;
     browser = new Browser(store);
@@ -50,6 +61,15 @@ export class Shell {
     tabs = h("div", { class: "doc-tabs", attrs: { role: "tablist", "aria-label": "Open views" } });
     props = h("div", { class: "panel-body" });
     status = h("footer", { class: "statusbar" });
+    /** View Height and View Depth beside the grid controls of a floor plan: the plan's own view range, edited in place (see view_range_ui.ts). */
+    rangeFields = new ViewRangeFields({
+        unit: () => store.unit,
+        apply: async (edit) => {
+            const id = store.drawing?.view.id;
+            return !!id && !!(await store.run("view.set_cut_plane", { id, key: edit.key, value: edit.value }));
+        },
+        showAll: () => { void store.select(null).then(() => { this.props.scrollTop = 0; this.props.querySelector("input, select, button")?.focus(); }); },
+    });
     toastEl = h("aside", { class: "assistant", hidden: true, attrs: { role: "status" } });
     area = h("div", { class: "canvas-area" });
     empty = h("div", { class: "empty-stage", text: "Open a view from the Project Browser." });
@@ -122,6 +142,7 @@ export class Shell {
         } });
         store.startAutosave();
         this.render();
+        void this.loadPlugins();
     }
     // ---------------------------------------------------------------------------------------------------------- commands
     async save() { if (store.project && (await store.save()))
@@ -160,11 +181,28 @@ export class Shell {
         if (made?.id)
             await store.openTab({ kind, id: made.id }, made.name ?? "View");
     }
+    /** The picture placed on a sheet, as base64 PNG: drawn offscreen at 1920 px with shadows and occlusion; the view's own picture where that cannot be done. */
+    async sheetPicture() {
+        const input = this.model.snapshotInput();
+        if (input && input.items.length) {
+            const { width, height } = sizeFor(1920, this.model.viewAspect());
+            try {
+                const blob = await renderSnapshot(input, { ...defaultSettings(width, height), overlays: { edges: true, grid: false, axes: false } });
+                const url = await new Promise((resolve, reject) => { const r = new FileReader(); r.onload = () => resolve(String(r.result)); r.onerror = () => reject(r.error); r.readAsDataURL(blob); });
+                return url;
+            }
+            catch (error) {
+                if (!(error instanceof SnapshotUnavailable))
+                    throw error;
+            }
+        }
+        return this.model.snapshot();
+    }
     /** Take a picture of the 3D view as it is now and put it on a sheet (an existing one, or a new one). */
     snapshotMenu(anchor) {
         const sheets = (flatten(store.tree).find((n) => n.id === "sheets")?.children ?? []).filter((n) => n.open?.kind === "sheet");
         const place = async (sheet, title) => {
-            const picture = this.model.snapshot();
+            const picture = await this.sheetPicture();
             if (!picture) {
                 toast("The 3D view could not draw a picture. It needs WebGL 2, which this browser does not provide.", { kind: "error" });
                 return;
@@ -176,7 +214,9 @@ export class Shell {
             if (node?.open)
                 await store.openTab(node.open, node.label);
         };
-        const entries = [...sheets.map((n) => ({ label: `On sheet ${n.label}`, icon: "page", run: () => { void place(n.open?.id ?? "", ""); } })),
+        const entries = [{ label: "Save as a picture…", icon: "cube", run: () => { void snapshotDialog(() => this.model.snapshotInput(), this.model.viewAspect(), store.project?.name ?? "spadra"); } },
+            "separator",
+            ...sheets.map((n) => ({ label: `On sheet ${n.label}`, icon: "page", run: () => { void place(n.open?.id ?? "", ""); } })),
             { label: "On a new sheet…", icon: "page", run: () => {
                     void (async () => {
                         const name = await promptDialog({ title: "New sheet", label: "Sheet name", placeholder: "3D views", confirmLabel: "Create and place" });
@@ -278,6 +318,8 @@ export class Shell {
         const field = (x) => x instanceof HTMLInputElement || x instanceof HTMLSelectElement || x instanceof HTMLTextAreaElement;
         if (field(e.target) || recordingKey || e.defaultPrevented)
             return;
+        if (e.target instanceof Element && e.target.closest(".pf-root"))
+            return; // keys typed in the Profiler window belong to Profiler, not to the model behind it
         const token = tokenOf(e);
         if (!token)
             return;
@@ -385,7 +427,7 @@ export class Shell {
     }
     /** Select a tool by its key. The tool may live on another tab (Grid is under Insert, Tag under Annotate): show that tab so the pressed tool is visible. */
     pickTool(tool) {
-        const home = [this.menu, "Model", "Modifier", "Insert", "Annotate"].find((m) => this.tools(m).flat().some((d) => d.tool === tool && d.implemented));
+        const home = [this.menu, "Model", "Modifier", "Insert", "Annotate", "Analyze"].find((m) => this.tools(m).flat().some((d) => d.tool === tool && d.implemented));
         if (home) {
             this.menu = home;
             store.setTool(tool);
@@ -483,6 +525,62 @@ export class Shell {
         if (done)
             store.setStatus(`${done.length} extrusion${done.length === 1 ? "" : "s"} made into void${done.length === 1 ? "" : "s"}. Properties shows what each one cuts.`);
     }
+    /** Ask the server what the Plug-ins and Editor entries really are here. Until it answers (or if it cannot) nothing is offered as usable. */
+    async loadPlugins() {
+        try {
+            this.plugins = (await store.api.get("/plugins")).plugins;
+            this.pluginsFailed = "";
+        }
+        catch (error) {
+            this.plugins = [];
+            this.pluginsFailed = error instanceof Error ? error.message : "The list of plug-ins could not be read.";
+        }
+        this.render();
+    }
+    pluginTools(menu) {
+        const ids = menu === "Plug-ins" ? ["profiler", "modeller", "cadcon", "modelpainter"] : ["animation", "presentator"];
+        const icons = { profiler: "pf-profiler", modeller: "cube", cadcon: "layout", modelpainter: "settings", animation: "clock", presentator: "page" };
+        const sel = store.selection;
+        const one = sel?.kind === "model" && sel.ids.length === 1 ? sel.ids[0] : "";
+        const editable = menu === "Plug-ins" && this.plugins?.some((p) => p.id === "modeller" && p.state === "ready") === true && !!store.project && one !== "";
+        const editInModeller = menu === "Plug-ins" ? [T("modeller-edit", "Edit in Modeller", "edit", editable, { run: () => { void this.editInModeller(one); },
+                note: editable ? "Open the Modeller model the selected object was made from" : "Select one object that was sent from Modeller" })] : [];
+        return [ids.map((id) => {
+                const info = this.plugins?.find((p) => p.id === id);
+                const label = info?.label ?? { profiler: "Profiler", modeller: "Modeller", cadcon: "CADCon", modelpainter: "ModelPainter", animation: "Animation", presentator: "Presentator" }[id];
+                const icon = icons[id] ?? "settings";
+                if (!info)
+                    return T(id, label, icon, false, { note: this.pluginsFailed || "Checking what is installed…" });
+                if (info.state === "ready") {
+                    if (id === "profiler")
+                        return T(id, label, icon, true, { run: () => { void openProfiler(); }, note: `${info.detail ?? "2D profile editor"}${info.notes?.length ? " " + info.notes.join(" ") : ""}` });
+                    if (id === "modeller")
+                        return T(id, label, icon, true, { run: () => { void openModeller(); }, note: `${info.detail ?? "3D object and family editor"}${info.notes?.length ? " " + info.notes.join(" ") : ""}` });
+                    if (id === "animation")
+                        return T(id, label, icon, !!store.project, { run: () => { this.goto3D(); store.setStatus("The animation timeline is at the bottom of the 3D view."); }, note: store.project ? info.detail ?? "" : "Open a project first." });
+                    return T(id, label, icon, false, { note: info.detail ?? "" });
+                }
+                if (info.state === "separate")
+                    return T(id, label, icon, false, { note: `${info.detail ?? ""}${info.run ? ` Start it with: ${info.run}` : ""}` });
+                return T(id, label, icon, false, { note: info.reason ?? "Not available in this installation." });
+            }), ...(editInModeller.length ? [editInModeller] : [])];
+    }
+    /** Open the Modeller model a project object was made from, or say why it cannot be. */
+    async editInModeller(id) {
+        if (!id)
+            return;
+        try {
+            const link = await store.api.get(`/modeller-link?id=${encodeURIComponent(id)}`);
+            if (!link.linked) {
+                toast("This object was not made in Modeller, so there is no model to open.", { kind: "info" });
+                return;
+            }
+            await ModellerWorkspace.editObject(id);
+        }
+        catch (error) {
+            toast(error instanceof Error ? error.message : "The link to the Modeller model could not be read.", { kind: "error" });
+        }
+    }
     tools(menu = this.menu) {
         const kind = store.tab?.ref.kind;
         const sel = T("select", "Select", "select", true, { tool: "select" });
@@ -495,19 +593,24 @@ export class Shell {
                     T("redo", "Redo", "redo", true, { run: () => store.redo() }),
                     T("delview", "Delete view", "close", isDoc, { run: () => this.deleteView(), note: isDoc ? "Delete this section, elevation or schedule" : "Open a section, elevation or schedule to delete it" }),
                 ]];
-            case "View": return [[
-                    T("home", "Home view", "home", kind === "3d", { run: () => this.model.home() }),
-                    T("fit", "Zoom to fit", "fit", kind === "3d" || kind === "drawing", { run: () => { if (kind === "3d")
-                            this.model.fit();
-                        else
-                            this.drawing.fit(); } }),
-                    T("zin", "Zoom in", "zoomin", kind === "drawing", { run: () => this.drawing.zoom(1.5) }),
-                    T("zout", "Zoom out", "zoomout", kind === "drawing", { run: () => this.drawing.zoom(1 / 1.5) }),
-                    T("proj", this.model.cam.ortho ? "Perspective" : "Orthographic", "cube", kind === "3d", { run: () => this.model.setOrtho(!this.model.cam.ortho) }),
-                    T("snap", store.snapGrid ? "Grid snap: on" : "Grid snap: off", "grid", kind === "3d" || kind === "drawing", { run: () => store.setSnapGrid(!store.snapGrid), note: "Snap the pointer to the grid" }),
-                    T("showgrid", store.showGrid ? "Grid: shown" : "Grid: hidden", "grid", kind === "3d" || kind === "drawing", { run: () => { store.setShowGrid(!store.showGrid); this.drawing.draw(); this.model.draw(); }, note: "Show or hide the grid lines (the axes stay)" }),
-                    T("theme", "Appearance", "palette", true, { run: () => appearanceDialog() }),
-                ]];
+            case "View": {
+                const id = store.tab?.ref.id;
+                const shown = flatten(store.tree).find(n => n.open?.id === id)?.show_references ?? true;
+                return [[
+                        T("showreferences", shown ? "Hide references" : "Show references", "line", kind === "drawing" || kind === "3d", { run: () => { void store.run("view.set_option", { id, key: "references", value: !shown }); } }),
+                        T("home", "Home view", "home", kind === "3d", { run: () => this.model.home() }),
+                        T("fit", "Zoom to fit", "fit", kind === "3d" || kind === "drawing", { run: () => { if (kind === "3d")
+                                this.model.fit();
+                            else
+                                this.drawing.fit(); } }),
+                        T("zin", "Zoom in", "zoomin", kind === "drawing", { run: () => this.drawing.zoom(1.5) }),
+                        T("zout", "Zoom out", "zoomout", kind === "drawing", { run: () => this.drawing.zoom(1 / 1.5) }),
+                        T("proj", this.model.cam.ortho ? "Perspective" : "Orthographic", "cube", kind === "3d", { run: () => this.model.setOrtho(!this.model.cam.ortho) }),
+                        T("snap", store.snapGrid ? "Grid snap: on" : "Grid snap: off", "grid", kind === "3d" || kind === "drawing", { run: () => store.setSnapGrid(!store.snapGrid), note: "Snap the pointer to the grid" }),
+                        T("showgrid", store.showGrid ? "Grid: shown" : "Grid: hidden", "grid", kind === "3d" || kind === "drawing", { run: () => { store.setShowGrid(!store.showGrid); this.drawing.draw(); this.model.draw(); }, note: "Show or hide the grid lines (the axes stay)" }),
+                        T("theme", "Appearance", "palette", true, { run: () => appearanceDialog() }),
+                    ]];
+            }
             case "Insert": return [[T("wall", "Wall", "wall", on3dOrPlan, { tool: "wall" }), T("sheet", "New sheet", "page", !!store.project, { run: () => this.newSheet() }),
                     T("door", "Door", "door", on3dOrPlan, { tool: "door" }), T("window", "Window", "window", on3dOrPlan, { tool: "window" }),
                     T("curtainwall", "Curtain wall", "curtainwall", on3dOrPlan, onPlan ? { tool: "curtainwall" } : { run: () => void curtainWallDialog(store), note: "Parametric mullion/transom framing with panels and doors" }),
@@ -552,11 +655,19 @@ export class Shell {
                 const models = store.selection?.kind === "model" ? store.selection.ids : [];
                 const drawings = store.selection?.kind === "drawing" ? store.selection.ids : [];
                 const onDrawing = kind === "drawing" && !store.drawing?.projection;
+                const referencePick = models.length === 1 && store.properties?.category.startsWith("reference_") === true;
                 const modelPick = kind === "3d" && models.length === 1;
                 const twoPicked = kind === "3d" ? models.length >= 2 : onDrawing && drawings.length >= 2;
                 const choose = (op) => () => modifierDialog(store, op);
                 return [
-                    [T("boolean", "Boolean", "boolean", !!store.project && twoPicked, { run: choose("boolean"),
+                    [T("reference_line", "Reference Line", "line", kind === "drawing" || kind === "3d", { tool: "reference_line" }),
+                        T("reference_polyline", "Reference Polyline", "polyline", onPlan || kind === "3d", { tool: "reference_polyline" }),
+                        T("move_reference", "Move Reference", "move", referencePick, { run: () => { void moveReferenceDialog(store, models[0]); } }),
+                        T("delete_reference_tree", "Delete with Dependents", "delete", referencePick, { run: () => { void deleteReferenceTree(store, models[0]); } }),
+                        T("reference_plane", "Work Plane", "grid", !!store.project, { run: () => { void referencePlaneDialog(store); } }),
+                        T("detach_reference", "Detach from Plane", "link", models.length === 1, { run: () => { void store.run("model.detach_reference", { id: models[0] }); } }),
+                        T("reference_arc", "Reference Arc", "circle", onPlan, { tool: "reference_arc" }),
+                        T("boolean", "Boolean", "boolean", !!store.project && twoPicked, { run: choose("boolean"),
                             note: "Select source then operand; Union, Subtract or Intersection through the native SGEO/SDRW evaluator" }),
                         T("trim", "Trim", "trim", onDrawing, { tool: "trim", note: "Trim eligible 2D linework against intersecting boundaries" }),
                         T("split", "Split", "split", modelPick, { run: choose("split"),
@@ -575,7 +686,9 @@ export class Shell {
                             note: "Inline straight chamfer along one edge of a selected face or subface" })],
                     [T("bend", "Bend", "bend", modelPick || (onDrawing && drawings.length === 1), { run: choose("bend"),
                             note: "Controlled nonlinear deformation around an axis and span" })],
-                    [T("array", "Array", "array", !!store.project, { run: () => arrayDialog(store),
+                    [T("mirror", "Mirror", "mirror", onDrawing || (kind === "3d" && models.length > 0), onDrawing ? { tool: "mirror", note: "Pick two points of the mirror line for drawing or model elements" }
+                            : { run: () => { void mirrorElements(store, models); }, note: "Mirror the selected model elements across a vertical plane" }),
+                        T("array", "Array", "array", !!store.project, { run: () => arrayDialog(store),
                             note: "Repeat the selection along X, Y, Z or around a centre" }),
                         T("releasearray", "Release array", "array", !!store.project, { run: () => releaseArray(store),
                             note: "Detach the selected linked pattern and retain its copies" })],
@@ -583,6 +696,20 @@ export class Shell {
                         T("void", "Void", "void", onPlan, { tool: "void" }),
                         T("sweep", "Sweep", "sweep", onPlan, { tool: "sweep" }),
                         T("makevoid", "Make void", "void", !!store.project, { run: () => this.makeVoid() })],
+                    [T("link", "Link", "link-chain", !!store.project && models.length >= 2, { run: () => { void linkDialog(store, models.slice(0, -1), models[models.length - 1]); },
+                            note: "Select the elements to follow, then the parent last: the children then move and rotate with it" }),
+                        T("chain", "Chain", "link-chain", !!store.project && models.length >= 2, { run: () => { void chainDialog(store, models); },
+                            note: "Link the selection in the order picked: each element follows the one before it" }),
+                        T("unlink", "Unlink", "unlink", !!store.project && models.length >= 1, { run: () => { void unlinkDialog(store, models); },
+                            note: "Release the selected elements from their parent or children, keeping their place" })],
+                    [T("group", "Group", "group", !!store.project && models.length >= 2, { run: () => { void groupDialog(store, models); },
+                            note: "Select, move, rotate and copy the selection as one; every member keeps its own identity" }),
+                        T("ungroup", "Ungroup", "ungroup", !!store.project && models.length >= 1, { run: () => { void ungroup(store, models); },
+                            note: "Dissolve the selected group; the members stay where they are" })],
+                    [T("attach", "Attach", "attach", !!store.project && models.length >= 2, { run: () => { void attachDialog(store, models); },
+                            note: "Attach the selection to a host element so it follows it" }),
+                        T("detach", "Detach", "detach", !!store.project && models.length >= 1, { run: () => { void detachDialog(store, models); },
+                            note: "Detach the selection from its host, keeping its place or going back to where it was" })],
                 ];
             }
             case "Analyze": {
@@ -590,7 +717,12 @@ export class Shell {
                 const engineering = !!store.boot?.capabilities.engineering;
                 const simulation = !!store.boot?.capabilities.simulation, optimization = !!store.boot?.capabilities.optimization, calculator = !!store.boot?.capabilities.calculator;
                 const picked = store.selection?.kind === "model" ? store.selection.ids : [];
-                return [[T("check", "Check model", "check-circle", !!store.project, { run: async () => { await store.loadCheck(); reviewDialog(store); } }),
+                return [[T("measure", "Measure", "ruler", kind === "3d" || (kind === "drawing" && !store.drawing?.projection), { tool: "measure", note: kind === "3d" ? "Distance, length, angle, radius, area, perimeter, volume, thickness, clearance, coordinates and slope, with snapping, units and precision" : "Pick points on the plan for a distance, length, angle, area, perimeter, radius or coordinates; Keep stores the figure with the project" }),
+                        T("relations", "Relationships", "link-chain", !!store.project, { run: () => { void relationshipsPanel(store, picked[0]); },
+                            note: "Every link, group and attachment in the project, with the chain each element belongs to" }),
+                        T("regulations", "Regulations", "check-circle", !!store.project, { run: () => { void regulationDialog(store); }, note: "Check the model against the building rules, see where each limit comes from, and preview a correction before applying it" }),
+                        T("history", "History", "clock", !!store.project && !!store.boot?.capabilities.history, { run: () => { void historyDialog(store, picked.length === 1 ? picked[0] : undefined); }, note: "What changed, who or what changed it, and whether the record still verifies" }),
+                        T("check", "Check model", "check-circle", !!store.project, { run: async () => { await store.loadCheck(); reviewDialog(store); } }),
                         T("connections", "Connections", "check-circle", !!store.project, { run: () => { void connectionsDialog(store); }, note: "Rainwater, roof edges and curtain-wall corners: findings from the model's geometry, corrections proposed for review" }),
                         T("report", "Report", "report", !!store.project, { run: () => newReportDialog(store), note: "A snapshot of the project as an SLDC document" }),
                         T("rebuild", "Rebuild", "refresh", !!store.project, { run: async () => { const job = await store.runJob("rebuild", {}, { refresh: true }); if (job?.status === "done")
@@ -610,6 +742,8 @@ export class Shell {
                     [T("assistant", "Assistant", "info", !!store.project && !!store.boot?.capabilities.assistant, { run: () => { void this.assistant.toggle(); }, note: "Ask about the model or describe a change" }),
                         T("agents", "Agents", "list", true, { run: () => { void agentsDialog(store); }, note: "Which SLAI agents SPADRA uses, and why the others are not" })]];
             }
+            case "Plug-ins":
+            case "Editor": return this.pluginTools(menu);
             case "Collaborate": return [[nope("share", "Share", "link"), nope("comment", "Comments", "note")]];
             case "File": return [];
             default: break;
@@ -644,8 +778,7 @@ export class Shell {
                 [T("print", "Print / PDF", "print", true, { run: () => this.sheet.print(), note: "Print the sheet, or choose Save as PDF in the print dialog" })]];
         }
         return [[sel],
-            [T("mirror", "Mirror", "mirror", kind === "drawing", { tool: "mirror" }),
-                T("hatch", "Hatch", "hatch", kind === "drawing", { tool: "hatch" }),
+            [T("hatch", "Hatch", "hatch", kind === "drawing", { tool: "hatch" }),
                 T("extend", "Extend", "extend", kind === "drawing", { tool: "extend" }),
                 T("rotate", "Rotate", "rotate", onPlan, { tool: "rotate" })],
             [T("wall", "Wall", "wall", onPlan, { tool: "wall" }),
@@ -691,7 +824,7 @@ export class Shell {
         }));
     }
     renderRibbon() {
-        const names = this.menu === "Modifier" ? ["Boolean & Cutting", "Edge & Topology", "Deformation", "Transform & Pattern", "Form & Volume"] : [];
+        const names = this.menu === "Modifier" ? ["Boolean & Cutting", "Edge & Topology", "Deformation", "Transform & Pattern", "Form & Volume", "", "Links", "Groups", "Hosts"] : [];
         const groups = this.tools().map((g, index) => h("div", { class: "group" }, ...[names[index] ? h("span", { class: "ribbon-group-title", text: names[index] }) : null], ...g.map((d) => {
             const pressed = d.tool !== undefined && store.tool === d.tool;
             return h("button", {
@@ -702,7 +835,7 @@ export class Shell {
                     }
                     else
                         void d.run?.(); } },
-            }, glyph(d.icon), h("span", { text: d.label }));
+            }, d.image ? h("img", { class: "tool-image", attrs: { src: d.image, alt: "", width: 24, height: 24 } }) : glyph(d.icon), h("span", { text: d.label }));
         })));
         const kind = store.tab?.ref.kind;
         const is3d = kind === "3d";
@@ -711,7 +844,15 @@ export class Shell {
             this.model.fit();
         else
             this.drawing.fit(); }), this.sideButton("info", "SLAI Assistant", !!store.project && !!store.boot?.capabilities.assistant, () => { void this.assistant.toggle(); }), this.sideButton("check-circle", "Check the model", !!store.project, () => { void store.loadCheck().then(() => reviewDialog(store)); }), this.sideButton("settings", "Appearance", true, () => appearanceDialog()));
-        replace(this.ribbon, h("div", { class: "tool-groups" }, groups), h("div", { class: "spacer" }), modeSwitch, side);
+        const strip = h("div", { class: "tool-groups" }, groups);
+        // A ribbon wider than the window scrolls sideways; the wheel does that too, so the buttons past the edge can always be reached.
+        strip.addEventListener("wheel", (e) => {
+            if (strip.scrollWidth <= strip.clientWidth || Math.abs(e.deltaY) <= Math.abs(e.deltaX))
+                return;
+            strip.scrollLeft += e.deltaY;
+            e.preventDefault();
+        }, { passive: false });
+        replace(this.ribbon, strip, h("div", { class: "spacer" }), modeSwitch, side);
     }
     sideButton(icon, label, enabled, run) {
         return h("button", { class: "iconbtn", type: "button", disabled: !enabled, attrs: { "aria-label": label, title: enabled ? label : `${label} (not available here)` }, on: { click: run } }, glyph(icon));
@@ -759,6 +900,8 @@ export class Shell {
             this.drawing.reset();
     }
     renderStatus() {
+        if (this.rangeFields.editing())
+            return; // rebuilding the bar would take the keyboard from a field being typed in
         const kind = store.tab?.ref.kind;
         const sel = store.selection;
         const count = sel?.kind === "model" || sel?.kind === "drawing" ? sel.ids.length : 0;
@@ -766,7 +909,8 @@ export class Shell {
         const mode = kind === "3d" ? (this.model.cam.ortho ? "Orthographic" : "Perspective") : kind === "sheet" ? "Sheet / 2D" : kind === "schedule" ? "Schedule" : kind === "drawing" ? `${store.tab?.title ?? ""} / 2D` : "";
         const modeBtn = kind === "3d" ? h("button", { type: "button", on: { click: () => this.model.setOrtho(!this.model.cam.ortho) }, attrs: { title: "Switch projection" } }, mode) : h("span", { text: mode });
         const gl = this.model.stats;
-        replace(this.status, h("span", { text: store.status }), h("div", { class: "spacer" }), jobChip(store), this.syncIndicator(), store.project && (kind === "3d" || kind === "drawing") ? this.gridReadout(kind) : null, store.project && (kind === "3d" || kind === "drawing") ? h("button", { type: "button", class: "snap-toggle", text: "Grid snap", attrs: { "aria-pressed": String(store.snapGrid), title: `Snap the pointer to the grid${keymap.bindings("view.snap")[0] ? ` (${keymap.bindings("view.snap")[0]})` : ""}. Snapping to ends, midpoints and intersections stays on.` },
+        this.rangeFields.update(kind === "drawing" ? store.drawing?.view_range ?? null : null);
+        replace(this.status, h("span", { text: store.status }), h("div", { class: "spacer" }), jobChip(store), this.syncIndicator(), store.project && kind === "drawing" && store.drawing?.view_range ? this.rangeFields.el : null, store.project && (kind === "3d" || kind === "drawing") ? this.gridReadout(kind) : null, store.project && (kind === "3d" || kind === "drawing") ? h("button", { type: "button", class: "snap-toggle", text: "Grid snap", attrs: { "aria-pressed": String(store.snapGrid), title: `Snap the pointer to the grid${keymap.bindings("view.snap")[0] ? ` (${keymap.bindings("view.snap")[0]})` : ""}. Snapping to ends, midpoints and intersections stays on.` },
             on: { click: () => store.setSnapGrid(!store.snapGrid) } }) : null, store.project ? h("span", { attrs: { title: "Drawing unit" } }, store.unit) : null, modeBtn, store.project ? h("span", { text: selection }) : null, kind === "3d" && !gl.webgl ? h("span", { text: "WebGL unavailable" }) : null, h("button", { class: "iconbtn", type: "button", attrs: { "aria-label": "Appearance" }, on: { click: () => appearanceDialog() } }, glyph("settings")));
     }
     /** "Grid = 10.0 mm": the grid's size, beside the snap switch. This is the increment the pointer snaps to (with a fixed spacing, the spacing itself; automatic, the lines

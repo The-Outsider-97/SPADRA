@@ -147,10 +147,10 @@ def _input_files(app_dir: Path) -> list[Path]:
 
 
 def client_inputs(app_dir: Path) -> dict[str, str]:
-    """Path (relative to ``applications/``, with ``/``) -> SHA-256 of its bytes, for every file the build reads. The build script writes the same map
+    """Path (relative to ``applications/``, with ``/``) -> SHA-256 of its bytes (line endings read as LF, so a Windows checkout with CRLF matches a build made from LF), for every file the build reads. The build script writes the same map
     to ``dist/build.json``; the two are compared by content, so file times (clock differences between machines, files unpacked from an archive,
     copies that do not keep their times) cannot make a fresh build look stale."""
-    return {f.relative_to(app_dir.parent).as_posix(): hashlib.sha256(f.read_bytes()).hexdigest() for f in _input_files(app_dir)}
+    return {f.relative_to(app_dir.parent).as_posix(): hashlib.sha256(f.read_bytes().replace(b"\r\n", b"\n")).hexdigest() for f in _input_files(app_dir)}
 
 
 def client_changes(app_dir: Path, client_dir: Path) -> list[str] | None:
@@ -213,10 +213,37 @@ def check_agents() -> list[Finding]:
     for spec in SPECS:
         if not spec.integrated:
             continue
+        if spec.key == "provenance":
+            probe = HUB.probe(spec.key)
+            out.append(Finding("Agent: Provenance Agent", "ok" if probe["importable"] else "warn",
+                               probe.get("error") or "imports; initialized with the application data directory"))
+            continue
         loaded = HUB.load(spec.key) is not None
         out.append(Finding(f"Agent: {spec.label}", "ok" if loaded else "warn", "imports" if loaded else (HUB.reason(spec.key) or "does not import"),
                            "" if loaded else "SPADRA still starts; the features that use it report why they are unavailable."))
     return out
+
+
+def check_other_agents() -> Finding:
+    """For information: which SLAI agents SPADRA does not use import on *this* computer. Each agent's module is imported and nothing is built or started.
+    It answers "could SPADRA use that agent here?" from the computer in front of you, which a reason written on the machine SPADRA was built on cannot."""
+    from .agent_hub import HUB, SPECS
+    importable: list[str] = []
+    blocked: dict[str, list[str]] = {}                  # the same error for several agents is said once
+    for spec in SPECS:
+        if spec.integrated:
+            continue
+        name = spec.label.removesuffix(" Agent")
+        seen = HUB.probe(spec.key)
+        if seen["importable"]:
+            importable.append(name)
+        else:
+            text = " ".join(str(seen["error"]).split())
+            blocked.setdefault(text[:140] + ("..." if len(text) > 140 else ""), []).append(name)
+    detail = f"import here: {', '.join(importable) or 'none'}"
+    if blocked:
+        detail += ". Do not import here: " + "; ".join(f"{', '.join(names)} -> {error}" for error, names in blocked.items())
+    return Finding("Other SLAI agents (SPADRA does not use them)", "ok", detail)
 
 
 def check_commit_adapters() -> Finding:
@@ -239,6 +266,7 @@ def check_environment(root: Path | None, client_dir: Path, *, app_dir: Path = HE
         found.append(check_commit_adapters())
     if agents and root is not None:
         found += check_agents()
+        found.append(check_other_agents())
     return found
 
 

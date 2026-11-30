@@ -441,6 +441,34 @@ def project_view(project: Any, view: Mapping[str, Any], f: float) -> dict[str, A
     out: dict[str, Any] = {"kind": view["kind"], "items": items, "levels": levels,
                            "bounds": [[min(xs), min(ys)], [max(xs), max(ys)]] if xs else None}
     from . import datums as DT
+    from .reference_lines import display_items
+    refs = []
+    for datum in (display_items(project) if view.get("show_references", True) else ()):
+        clipped = []
+        for a, b in zip(datum["points"], datum["points"][1:]):
+            lo, hi = 0.0, 1.0
+            for plane in fr.planes():
+                da, db = plane(a), plane(b)
+                if max(da, db) < 0:
+                    hi = -1
+                    break
+                if da < 0:
+                    lo = max(lo, da / (da-db))
+                if db < 0:
+                    hi = min(hi, da / (da-db))
+            if lo <= hi:
+                segment = [[v + t*(w-v) for v, w in zip(a, b)] for t in (lo, hi)]
+                clipped.append([[fr.across(q)*f, q[2]*f] for q in segment])
+        if clipped:
+            refs.append({"id": datum["id"], "category": datum["category"], "segments": clipped})
+    for datum in refs:
+        for segment in datum["segments"]:
+            for x, y in segment:
+                xs.append(x)
+                ys.append(y)
+    if xs:
+        out["bounds"] = [[min(xs), min(ys)], [max(xs), max(ys)]]
+    out["reference_datums"] = refs
     out["grid_marks"] = DT.grid_marks(project, fr, f)                        # the grids that meet this picture, so a change to a grid reaches every view
     if fr.cut:
         out["span"] = round(float(fr.span or 0) * f, 4)
@@ -616,7 +644,20 @@ def _summary(project: Any, category: str) -> dict[str, Any]:
 
 
 def view_schedule(project: Any, view: Mapping[str, Any]) -> dict[str, Any]:
-    """The data of a schedule *view*: a category schedule, or (``category: "family"``) the parametric schedule of one family (see ``family_schedule``)."""
+    """The data of a schedule *view*: a category schedule, or (``category: "family"``) the parametric schedule of one family (see ``family_schedule``).
+    A view may hide columns (``hidden_columns``: keys, or ``"*empty*"`` for every column whose cells are all empty), so a schedule can be printed on a sheet."""
+    data = _view_schedule(project, view)
+    hidden = list(view.get("hidden_columns") or [])
+    if not hidden or view.get("category") == "family" or SCHEDULES[view["category"]].get("summary"):
+        return data
+    empty = {c["key"] for c in data["columns"] if all(r.get(c["key"]) in (None, "", "-") for r in data["rows"])} if "*empty*" in hidden else set()
+    gone = empty | {k for k in hidden if k != "*empty*"}
+    columns = [c for c in data["columns"] if c["key"] not in gone or c["key"] in ("no", "name")]
+    keep = {c["key"] for c in columns}
+    return {**data, "columns": columns, "totals": {k: v for k, v in data["totals"].items() if k in keep}}
+
+
+def _view_schedule(project: Any, view: Mapping[str, Any]) -> dict[str, Any]:
     if view.get("category") == "family":
         from . import family_schedule as FS
         return FS.data(project, view.get("family"))

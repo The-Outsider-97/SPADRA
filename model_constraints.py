@@ -41,7 +41,7 @@ def _kind_of(project: Any, oid: str) -> str | None:
         return None
     meta = E.meta_of(project, oid)
     cat = E.m(meta, "category")
-    if cat == "wall":
+    if cat in ("wall", "reference_line"):
         return "segment"
     if cat == "structural":
         return "point" if E.is_column(meta) else "segment"
@@ -202,6 +202,9 @@ def _apply(project: Any, oid: str, coords: Sequence[float]) -> None:
     if kind == "point":
         E.set_property(project, oid, "x", coords[0] * 1000.0)
         E.set_property(project, oid, "y", coords[1] * 1000.0)
+    elif E.category(project, oid) == "reference_line":
+        from .reference_lines import update
+        update(project, {"start": coords[:2], "end": coords[2:4]}, 1, oid)
     elif E.m(E.meta_of(project, oid), "category") == "wall":
         E.stretch_wall(project, oid, (coords[0], coords[1]), (coords[2], coords[3]))
     else:

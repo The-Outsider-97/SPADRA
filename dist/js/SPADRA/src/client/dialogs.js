@@ -1,9 +1,11 @@
 /** Dialogs: new/open project, unsaved changes, the model-check review, appearance. Built on the shared dialog kit. */
+import { glyph } from "../../../tools/web/src/icons.js";
 import { h, s, labelled } from "../../../tools/web/src/dom.js";
 import { appearanceControls, applyAppearance, DEFAULT_APPEARANCE, normaliseAppearance } from "../../../tools/web/src/theme.js";
 import { openDialog, promptDialog, toast } from "../../../tools/web/src/ui.js";
 import { flatten } from "./store.js";
 import { analysisOfError, renderImpact } from "./impact_panel.js";
+import { refusalReasons, repairText } from "./repair_ui.js";
 const KEY = "spadra.appearance";
 /** Contextual '+' on a selected BIM face; Properties remains the editor for layers already placed. */
 export async function addLayerDialog(store, id, category, side) {
@@ -127,37 +129,120 @@ export async function ensureClean(store) {
     const choice = await handle.result;
     return choice === "save" ? "clean" : choice === "discard" ? "discard" : null;
 }
+async function pickFolder(store, destination = false) {
+    const request = (data) => store.api.post("/project/folders", data);
+    try {
+        const native = await request({ native: true, destination });
+        if (native.available)
+            return native.path ?? null;
+        let listing = await request({});
+        const history = [listing.path];
+        let cursor = 0;
+        const address = h("input", { value: listing.path, attrs: { "aria-label": "Location" } });
+        const folders = h("select", { attrs: { size: 12, "aria-label": "Folders" } });
+        const paint = () => {
+            address.value = listing.path;
+            folders.replaceChildren(...listing.folders.map(f => h("option", { value: f.path, text: f.name })));
+            folders.selectedIndex = -1;
+            back.disabled = cursor === 0;
+            forward.disabled = cursor + 1 >= history.length;
+        };
+        let serial = 0;
+        const navigate = async (path, index) => {
+            const ticket = ++serial;
+            try {
+                const next = await request({ path });
+                if (ticket !== serial)
+                    return;
+                listing = next;
+                if (index !== undefined)
+                    cursor = index;
+                else {
+                    history.splice(cursor + 1, Infinity, next.path);
+                    cursor++;
+                }
+                paint();
+            }
+            catch (e) {
+                toast(String(e), { kind: "error" });
+            }
+        };
+        const button = (label, run) => h("button", { type: "button", class: "btn", text: label, on: { click: run } });
+        const back = button("Back", () => void navigate(history[cursor - 1], cursor - 1));
+        const forward = button("Forward", () => void navigate(history[cursor + 1], cursor + 1));
+        const choose = () => {
+            const path = folders.value || listing.path;
+            if (destination || path.endsWith(".spadra"))
+                return path;
+            void navigate(path);
+            return undefined;
+        };
+        const handle = openDialog({ title: destination ? "Choose project location" : "Open project",
+            body: h("div", { css: { display: "grid", gap: ".6rem" } }, h("div", {}, back, forward, button("Up", () => void navigate(listing.parent))), address, button("Go to folder", () => void navigate(address.value)), folders),
+            actions: [{ label: destination ? "Select folder" : "Open", kind: "primary", run: choose }] });
+        folders.ondblclick = () => {
+            if (!folders.value)
+                return;
+            if (!destination && folders.value.endsWith(".spadra"))
+                handle.close(folders.value);
+            else
+                void navigate(folders.value);
+        };
+        address.onkeydown = e => { if (e.key === "Enter") {
+            e.preventDefault();
+            void navigate(address.value);
+        } };
+        paint();
+        return await handle.result;
+    }
+    catch (e) {
+        toast(String(e), { kind: "error" });
+        return null;
+    }
+}
+export async function startupDialog(store) {
+    const latest = store.boot?.recent[0];
+    const action = (label, icon, value, disabled = false) => h("button", { type: "button", class: "btn", disabled, on: { click: () => handle.close(value) } }, glyph(icon), label);
+    const handle = openDialog({ title: "SPADRA", size: "narrow", body: h("div", { css: { display: "grid", gap: ".65rem" } }, action("New Project", "plus", "new"), action("Open Project", "folder", "open"), action(latest ? `Latest Project · ${latest.name}` : "Latest Project", "clock", "latest", !latest), latest ? h("details", {}, h("summary", { text: "Recent projects" }), ...(store.boot?.recent ?? []).map(r => action(r.name, "folder", "recent:" + r.path))) : null) });
+    const choice = await handle.result;
+    if (choice === "new")
+        await newProjectDialog(store);
+    if (choice === "open")
+        await openProjectDialog(store);
+    if (choice?.startsWith("recent:") && !await store.openProject(choice.slice(7)))
+        await openProjectDialog(store);
+    if (choice === "latest" && latest && !await store.openProject(latest.path))
+        await openProjectDialog(store);
+}
 export async function newProjectDialog(store) {
     const state = await ensureClean(store);
     if (!state)
         return;
     const name = h("input", { type: "text", value: "Untitled project", attrs: { maxlength: 80, autocomplete: "off" } });
     const unit = h("select", {}, ...(store.boot?.units ?? ["mm", "cm", "m"]).map((u) => h("option", { value: u, text: u, selected: u === "mm" })));
+    let directory;
+    const location = h("button", { type: "button", class: "btn", text: "Default project folder · Browse…" });
+    location.onclick = async () => {
+        const selected = await pickFolder(store, true);
+        if (selected) {
+            directory = selected;
+            location.textContent = selected;
+        }
+    };
     const handle = openDialog({
         title: "New project", size: "narrow", focus: () => name,
-        body: h("div", { css: { display: "grid", gap: "1rem" } }, labelled("Project name", name), labelled("Drawing unit", unit, { hint: "The unit drawings use. 3D models are always stored in metres." })),
-        actions: [{ label: "Create", kind: "primary", run: async () => ((await store.newProject(name.value.trim() || "Untitled project", unit.value, state === "discard")) ? true : undefined) }],
+        body: h("div", { css: { display: "grid", gap: "1rem" } }, labelled("Project name", name), labelled("Project location", location), labelled("Drawing unit", unit, { hint: "The unit drawings use. 3D models are always stored in metres." })),
+        actions: [{ label: "Create", kind: "primary", run: async () => ((await store.newProject(name.value.trim(), unit.value, state === "discard", directory)) ? true : undefined) }],
     });
     await handle.result;
 }
 export async function openProjectDialog(store) {
-    const state = await ensureClean(store);
-    if (!state)
+    const path = await pickFolder(store);
+    if (!path)
         return;
-    const recents = store.boot?.recent ?? [];
-    const path = h("input", { type: "text", placeholder: "Folder ending in .spadra", attrs: { autocomplete: "off" } });
-    let handle = null;
-    const open = (value) => store.openProject(value, state === "discard");
-    const list = recents.length
-        ? h("ul", { class: "recent-list" }, recents.map((r) => h("li", {}, h("button", { type: "button", on: { click: () => { void open(r.path).then((ok) => { if (ok)
-                    handle?.close(true); }); } } }, h("strong", { text: r.name }), h("span", { class: "path", text: r.path })))))
-        : h("p", { class: "muted", text: "No recent projects yet." });
-    handle = openDialog({
-        title: "Open project", size: "wide", focus: () => path,
-        body: h("div", { css: { display: "grid", gap: "1rem" } }, h("div", {}, h("h3", { text: "Recent projects" }), list), labelled("Or open by path", path, { hint: `Projects are kept in ${store.boot?.storage.projectsDir ?? "the SPADRA data folder"}. A bare folder name is looked up there.` })),
-        actions: [{ label: "Open", kind: "primary", run: async () => (path.value.trim() ? ((await open(path.value.trim())) ? true : undefined) : (toast("Choose a recent project or enter a path.", { kind: "info" }), undefined)) }],
-    });
-    await handle.result;
+    const state = await ensureClean(store);
+    if (state)
+        await store.openProject(path, state === "discard");
 }
 /** The row of the Project Browser that a check finding is about: an element, a view or a sheet. */
 export function findingTarget(store, ref) {
@@ -307,7 +392,8 @@ export function modifierDialog(store, operation) {
     }
     const is3d = selection.kind === "model";
     const drawingId = selection.kind === "drawing" ? selection.view : null;
-    if ((operation === "weld" || operation === "subdivision" || operation === "split") && !is3d) {
+    const faceOperation = operation === "face_subdivide" || operation === "face_extrude" || operation === "face_bevel";
+    if ((operation === "weld" || operation === "subdivision" || operation === "split" || faceOperation) && !is3d) {
         toast(`${operation} is available for SGEO geometry only.`, { kind: "info" });
         return;
     }
@@ -327,6 +413,16 @@ export function modifierDialog(store, operation) {
         return field;
     };
     const source = selection.ids[0];
+    const faceSelect = faceOperation ? choice("Face / subface", [["", "Loading selectable faces…"]]) : null;
+    const rows = operation === "face_subdivide" ? number("Rows", "2", "1") : null;
+    const columns = operation === "face_subdivide" ? number("Columns", "3", "1") : null;
+    const faceDepth = operation === "face_extrude" || operation === "face_bevel" ? number("Depth (m)", "0.05") : null;
+    const faceMode = operation === "face_extrude" ? choice("Extrusion method", [["add", "Add material"], ["recess", "Recess / remove material"]]) : null;
+    const faceDirection = operation === "face_extrude" ? choice("Orientation relative to face", [["normal", "Outward normal"], ["reverse", "Reverse normal"]]) : null;
+    const faceWidth = operation === "face_bevel" ? number("Inline chamfer width (m)", "0.05") : null;
+    const faceEdge = operation === "face_bevel" ? choice("Face boundary to bevel", [["u_min", "U start"], ["u_max", "U end"], ["v_min", "V start"], ["v_max", "V end"]]) : null;
+    if (faceMode && faceDirection)
+        faceMode.addEventListener("change", () => { faceDirection.value = faceMode.value === "recess" ? "reverse" : "normal"; });
     let operand = selection.ids[1] ?? "";
     let mode = null;
     if (operation === "boolean") {
@@ -353,22 +449,25 @@ export function modifierDialog(store, operation) {
         ? choice("Evaluation policy", [["tolerance_controlled", "Validated tolerance-controlled"], ["exact", "Exact (only when supported)"], ["display_only", "Display-grade approximation"]]) : null;
     if (policy)
         policy.value = defaultPolicy;
-    const note = h("p", { class: "muted", text: is3d
-            ? operation === "weld" || operation === "subdivision"
-                ? "Mesh baking requires independent geometry. Family instances can instead use non-destructive modifiers, or a separate editable copy."
-                : "Generic parametric family instances keep their family link and formulas under native modifiers. BIM hosts require a separate editable copy to preserve native constraints."
-            : "A native SDRW evaluation is committed as drawing geometry and can be undone." });
+    const note = h("p", { class: "muted", text: faceOperation
+            ? "Non-destructive SGEO face modifier. Works on analytic boxes and recognized inclined box prisms; trimmed/curved topology is refused. The BIM element retains its identity and native parameters."
+            : is3d
+                ? operation === "weld" || operation === "subdivision"
+                    ? "Mesh baking requires independent geometry. Family instances can instead use non-destructive modifiers, or a separate editable copy."
+                    : "Generic parametric family instances keep their family link and formulas under native modifiers. BIM hosts require a separate editable copy to preserve native constraints."
+                : "A native SDRW evaluation is committed as drawing geometry and can be undone." });
     box.append(note);
     const independentCopy = is3d ? h("input", { type: "checkbox", attrs: {
             "aria-label": "Create independent editable copy"
         } }) : null;
-    if (independentCopy)
+    if (independentCopy && !faceOperation)
         box.append(labelled("Create independent editable copy (original BIM element and family remain unchanged)", independentCopy));
     const visual = s("svg", { attrs: { viewBox: "0 0 300 200", role: "img", "aria-label": "Computed modifier geometry preview" },
         css: { width: "100%", height: "200px", border: "1px solid var(--hairline)", background: "var(--surface)", borderRadius: "10px" } });
     const status = h("p", { class: "muted", text: "Computing the modifier geometry from a scratch project…" });
     const impact = h("div", { attrs: { "aria-live": "polite", "aria-label": "Geometric impact" }, css: { display: "grid", gap: ".4rem" } });
-    box.append(visual, status, impact);
+    const repairBox = h("div", { attrs: { "aria-live": "polite", "aria-label": "Why the kernel refused, and a repair" }, css: { display: "grid", gap: ".4rem" } });
+    box.append(visual, status, impact, repairBox);
     let serial = 0, timeout;
     const showPreview = (before, after) => {
         const projected = (mesh) => mesh.vertices.map(v => [(v[0] ?? 0) * 0.8660254 - (v[1] ?? 0) * 0.8660254,
@@ -445,6 +544,15 @@ export function modifierDialog(store, operation) {
             case "subdivision":
                 parameters = { max_edge: finite(maxEdge) };
                 break;
+            case "face_subdivide":
+                parameters = { rows: finite(rows), columns: finite(columns) };
+                break;
+            case "face_extrude":
+                parameters = { depth: finite(faceDepth), mode: faceMode?.value, direction: faceDirection?.value };
+                break;
+            case "face_bevel":
+                parameters = { depth: finite(faceDepth), width: finite(faceWidth), edge: faceEdge?.value, mode: "inline" };
+                break;
             case "bend":
                 parameters = { axis: axis?.value, start: finite(start), end: finite(end),
                     angle: finite(angle) * Math.PI / 180, segments: finite(segmentCount) };
@@ -457,13 +565,48 @@ export function modifierDialog(store, operation) {
         const values = Object.values(parameters).flatMap(v => Array.isArray(v) ? v : [v]);
         if (values.some(v => typeof v === "number" && !Number.isFinite(v)))
             return null;
-        return { operation, id: source, ...(operand ? { operand } : {}), parameters,
+        if (faceOperation && !faceSelect?.value)
+            return null;
+        return { operation, id: source, ...(faceSelect ? { face_id: faceSelect.value } : {}), ...(operand ? { operand } : {}), parameters,
             ...(policy ? { policy: policy.value } : {}),
             ...(independentCopy?.checked ? { independent_copy: true } : {}),
             ...(drawingId ? { drawing: drawingId } : {}) };
     };
+    /** After a refusal: ask the supervised pipeline (read-only dry run) what went wrong in plain terms and whether a repair passes every check on a copy. The repair is applied only
+     *  when the person presses the button; it is one undo step. */
+    const offerRepair = async (params, ticket) => {
+        if (!is3d)
+            return;
+        try {
+            const answer = await store.api.post("/exec/run", { command: "model.modifier", params, dry_run: true, expected_revision: store.project?.revision });
+            if (ticket !== serial)
+                return;
+            const reasons = refusalReasons(answer), proposal = answer.proposal;
+            const apply = h("button", { class: "btn primary", type: "button", text: "Apply with this repair" });
+            apply.addEventListener("click", () => {
+                if (!proposal)
+                    return;
+                apply.disabled = true;
+                void store.runConfirmed("model.modifier", params, proposal.id).then(async (done) => {
+                    if (!done?.committed) {
+                        apply.disabled = false;
+                        return;
+                    }
+                    toast(`${operation[0]?.toUpperCase()}${operation.slice(1)} applied with the repair.`, { kind: "ok", action: { label: "Undo", run: () => { void store.undo(); } } });
+                    const id = done.result?.id;
+                    if (id)
+                        await store.select({ kind: "model", ids: [id] });
+                    handle.close(true);
+                });
+            });
+            repairBox.replaceChildren(...(reasons.length ? [h("p", { text: `What went wrong: ${reasons.join(" ")}` })] : []), ...(proposal ? [h("p", { text: `A repair was tried on a copy and passed every check: ${repairText(proposal)}` }), apply]
+                : [h("p", { class: "muted", text: "No safe repair was found. The project is unchanged." })]));
+        }
+        catch { /* the message above already says what the kernel refused */ }
+    };
     const updatePreview = async () => {
         const ticket = ++serial;
+        repairBox.replaceChildren();
         const params = payload();
         if (!params) {
             status.textContent = "Enter valid finite numbers before applying the modifier.";
@@ -501,6 +644,7 @@ export function modifierDialog(store, operation) {
                 visual.replaceChildren();
                 status.textContent = `Geometry refused: ${error instanceof Error ? error.message : String(error)}`;
                 renderImpact(impact, analysisOfError(error), { refused: "The kernel refused this modifier; no analysis is available." });
+                void offerRepair(params, ticket);
             }
             return false;
         }
@@ -543,7 +687,24 @@ export function modifierDialog(store, operation) {
                     return true;
                 } }],
     });
-    void updatePreview();
+    if (faceSelect) {
+        void store.api.get(`/modifier/faces/${encodeURIComponent(source)}`).then((data) => {
+            if (data.revision !== store.project?.revision)
+                throw new Error("The project changed; reopen the modifier dialog.");
+            const entries = Object.entries(data.faces);
+            faceSelect.replaceChildren(...entries.map(([id, face]) => h("option", { value: id,
+                text: face.parent ? `Subface ${id.slice(0, 8)} (parent ${face.parent.slice(0, 8)})` :
+                    `${["X", "Y", "Z"][face.axis] ?? "?"}${face.sign > 0 ? "+" : "−"} face · thickness ${face.physical_thickness.toFixed(3)} m` })));
+            if (!entries.length) {
+                faceSelect.append(h("option", { value: "", text: "No compatible planar faces available" }));
+                status.textContent = "This element does not have recognized box/affine-box face topology.";
+            }
+            else
+                void updatePreview();
+        }).catch((error) => { status.textContent = `Could not load face references: ${error instanceof Error ? error.message : String(error)}`; });
+    }
+    else
+        void updatePreview();
     void handle.result.then(() => { serial++; if (timeout)
         clearTimeout(timeout); });
 }

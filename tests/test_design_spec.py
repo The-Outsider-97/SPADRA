@@ -615,7 +615,8 @@ class Routes(ServerCase):
     def test_59_agent_roles_say_which_roles_are_real(self):
         roles = {r["role"]: r for r in self.api.get("/api/agents/roles")["roles"]}
         self.assertEqual(set(roles), {"Language", "Software", "STEM", "Spatial", "Optimization", "Planning", "Verification", "Provenance"})
-        for name in ("Language", "Software", "Planning", "Verification", "Provenance"):
+        self.assertTrue(roles["Provenance"]["agent_calls"])
+        for name in ("Language", "Software", "Planning", "Verification"):
             self.assertFalse(roles[name]["agent_calls"], name)
             self.assertIsNone(roles[name]["available"], name)
 

@@ -24,7 +24,7 @@ import threading
 import zipfile
 from collections import OrderedDict
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any, Mapping, Sequence
 
 from ..tools.errors import AppError, BadRequest, DependencyMissing, LimitExceeded
 from src.utils.sdrw import MIMETYPE as SDRW_MIME
@@ -655,6 +655,42 @@ def _project_only_data(project: Any) -> list[str]:
     constraints = project.manifest.get("model_constraints") or []
     if constraints:
         out.append(f"{len(constraints)} constraint(s) between walls, beams and columns (kept in the SPADRA project; the elements keep their positions but are no longer held to the relations)")
+    commits = project.manifest.get("commits")
+    if isinstance(commits, Mapping) and commits:
+        out.append(f"{len(commits)} commit decision(s) of the assistant and supervised execution (who approved what, kept in the SPADRA project; the changes they made stay, their approval record does not)")
+    if project.manifest.get("provenance"):
+        out.append("the project's provenance record (its ledger identity and recorded decisions): export it with the provenance export, the SGEO file does not carry it")
+    assistance = project.manifest.get("assistance")
+    if isinstance(assistance, Mapping) and (assistance.get("mode") not in (None, "manual") or (assistance.get("learning") or {}).get("enabled")):
+        out.append("the assistant's mode and project learning counts (kept in the SPADRA project; a project opened elsewhere starts in Manual with learning off)")
+    return out
+
+
+def _element_data_lost(project: Any, ids: Sequence[str], fmt: str) -> list[str]:
+    """What an element carries in its metadata (it travels in an SGEO file) but a surface format (GLB, STL, OBJ) cannot: persistent geometry references and the confidence,
+    evidence and state of reconstructed elements. Said in the report; never dropped quietly."""
+    refs = elements = 0
+    recon = inferred = adjusted = 0
+    for i in ids:
+        if not E.alive(project, i):
+            continue
+        meta = project.model.get(i).get("metadata", {})
+        if E.m(meta, "georef_tracked"):
+            elements += 1
+            reg = E.m(meta, "georef")
+            refs += len((reg or {}).get("refs", {})) if isinstance(reg, Mapping) else 0
+        info = E.m(meta, "recon")
+        if isinstance(info, Mapping):
+            recon += 1
+            state = (((info.get("evidence") or {}).get("topology") or {}).get("state")) if isinstance(info.get("evidence"), Mapping) else None
+            inferred += state == "inferred"
+            adjusted += state == "reconstructed"
+    out = []
+    if refs:
+        out.append(f"{refs} persistent geometry reference(s) on {elements} element(s) are not in the {fmt.upper()} file (export SGEO to keep them)")
+    if recon:
+        detail = f" ({inferred} inferred, not in the source drawing; {adjusted} adjusted)" if inferred or adjusted else ""
+        out.append(f"{recon} element(s) were reconstructed from a plan{detail}: their confidence, evidence and observed/inferred state are not in the {fmt.upper()} file (export SGEO to keep them)")
     return out
 
 
@@ -744,6 +780,7 @@ def export_model(project: Any, fmt: str, object_ids: list[str] | None = None) ->
         if project.manifest.get("material_rules") or any(E.m(model.get(i)["metadata"], "material_rule") or
                 E.m(model.get(i)["metadata"], "layer_material_rules") for i in ids):
             unsupported.append(f"Conditional material gradients are not baked into {fmt.upper()} vertex colors by the native adapter; export SGEO to preserve the editable rules")
+        unsupported += _element_data_lost(project, ids, fmt)
     lost = list(adapter.get("dropped") or []) + (_animation_lost(model, fmt) if fmt != "sgeo" else [])
     return data, conversion_report(direction="export", fmt=fmt, name=project.name, size=len(data), sha256=hashlib.sha256(data).hexdigest(), target="file", adapter=adapter,
                                    converted=counts, unsupported=unsupported, lost=lost)

@@ -1,0 +1,79 @@
+{
+  "python": "3.10.12",
+  "platform": "Linux-6.8.0-149-generic-x86_64-with-glibc2.35",
+  "processor": "x86_64",
+  "rows": [
+    {
+      "case": "build template: tower",
+      "seconds": 0.2512,
+      "faces": 672,
+      "peak_mb": 1.9114
+    },
+    {
+      "case": "build template: facade",
+      "seconds": 0.8673,
+      "faces": 2880,
+      "peak_mb": 7.7841
+    },
+    {
+      "case": "build template: shell",
+      "seconds": 0.2282,
+      "faces": 848,
+      "peak_mb": 2.4864
+    },
+    {
+      "case": "build template: space_frame",
+      "seconds": 0.1264,
+      "faces": 1298,
+      "peak_mb": 2.6082
+    },
+    {
+      "case": "tower: change the Twist parameter (only the twist step is recomputed)",
+      "seconds": 0.0508,
+      "stats": {
+        "computed": 9,
+        "reused": 12,
+        "cached": 9
+      }
+    },
+    {
+      "case": "facade (480 panels): change Twist (re-evaluates twist, panels and validation)",
+      "seconds": 0.3711
+    },
+    {
+      "case": "space frame (193 members): change Rise",
+      "seconds": 0.0613
+    },
+    {
+      "case": "plane 50x50 (2500 faces) + bend + twist",
+      "seconds": 0.6383,
+      "peak_mb": 7.1498
+    },
+    {
+      "case": "plane 100x100 (10000 faces) + bend + twist",
+      "seconds": 0.7768,
+      "peak_mb": 25.3102
+    },
+    {
+      "case": "plane 200x200 (40000 faces) + bend + twist",
+      "seconds": 3.5025,
+      "peak_mb": 103.1784
+    },
+    {
+      "case": "plane 100x100 + bend: tessellate for the viewport",
+      "seconds": 0.1153
+    },
+    {
+      "case": "plane 100x100 + bend: edit the bend angle",
+      "seconds": 0.2317
+    },
+    {
+      "case": "10,000-face editable mesh: extrude 1 face",
+      "seconds": 0.3949
+    }
+  ],
+  "notes": [
+    "best of 3 runs after a warm-up (1 run for the largest cases); times are for Python on this computer",
+    "peak_mb is tracemalloc's peak Python allocation during the whole case, not process memory"
+  ]
+}

@@ -72,6 +72,7 @@ const click = async (selector, fx, fy) => { const [x, y] = await canvasPoint(sel
 
 describe("SPADRA in a browser", () => {
   it("starts with a new-project dialog and creates a project with the screenshot's browser tree", async () => {
+    await page.getByRole("button", { name: "New Project", exact: true }).click();
     await page.getByRole("button", { name: "Create" }).click();
     await settle();
     for (const label of ["3D Model", "Level 01", "Level 02", "Roof Level", "Walls", "Sheets"]) await page.getByRole("treeitem", { name: new RegExp(`^${label}`) }).first().waitFor();
