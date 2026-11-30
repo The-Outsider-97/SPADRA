@@ -29,7 +29,7 @@ from ..tools.validation import choice, number, text
 
 from . import elements as E
 from . import structural as S
-from .agent_hub import HUB
+from .agent_hub import HUB, invoke_task
 from .engineering_bridge import BRIDGE as STEM
 
 MODEL_ID = "spadra.beam-sdof"
@@ -144,7 +144,7 @@ def simulate_beam(project: Any, oid: str, p: Mapping[str, Any]) -> dict[str, Any
                "seed": 0, "parameters": {"k": stiffness, "m": mass, "c": damping, "h": dt},
                "metadata": {"project": project.manifest["id"], "revision": project.revision, "element": oid, "scenario": prm["scenario"]}}
     with _lock, HUB.timed("Simulation Agent", "rollout") as call:
-        run = sim.perform_task(request)
+        run = invoke_task(sim, request)
         call["request_id"] = run.get("run_id")
     HUB.record("STEM Agent", "numerical_methods.rk4 (one call per step)", None)
     HUB.record("STEM Agent", "parametric.evaluate_serializable", freq.get("request_id"))

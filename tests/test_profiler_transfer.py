@@ -150,9 +150,7 @@ class ColourAndParameters(ServerCase):
         super().setUp()
         self.api.post("/api/project/new", {"name": "P", "unit": "mm"})
         self.project = self.app.require()
-        from ..profiler.session import STORE
-        before = set(STORE._s)
-        self.addCleanup(lambda: [STORE.close(i) for i in set(STORE._s) - before])  # the store is shared by the whole test run
+        self.assertEqual(self.app.profile_sessions.all(), [])
 
     new, op, send, volume = Transfer.new, Transfer.op, Transfer.send, Transfer.volume
 

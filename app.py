@@ -11,6 +11,7 @@ import secrets
 import sys
 import threading
 from dataclasses import dataclass, field
+from functools import cached_property
 from pathlib import Path
 from typing import Any
 
@@ -76,11 +77,22 @@ class SpadraApp:
         self.provenance = SpadraProvenance(settings.data_dir)
         self.history_check: dict[str, Any] | None = None      # what opening the project found about its saved history (verified, damaged, none)
 
+    @cached_property
+    def profile_sessions(self):
+        from .profiler.session import SessionStore
+        return SessionStore()
+
     # ------------------------------------------------------------------------------------------------------------- lifecycle
     def _adopt(self, project: Project) -> Project:
         """Give a project the settings that are not part of its file."""
         project.backups_kept = self.settings.backups_kept
         return project
+
+    def _switch_project(self, project: Project | None) -> None:
+        from .assistant import ASSISTANT
+        if self.project is not None:
+            ASSISTANT.release(self.project)
+        self.project = project
 
     def require(self) -> Project:
         if self.project is None:
@@ -109,7 +121,7 @@ class SpadraApp:
             self.remember(target)
         else:
             self.provenance.on_new(candidate)
-        self.project = candidate
+        self._switch_project(candidate)
         self.history_check = {"state": "new"}
         return self.project
 
@@ -117,7 +129,7 @@ class SpadraApp:
         if not discard:
             self._refuse_if_unsaved()
         folder = self._resolve(path)
-        self.project = self._adopt(Project.open(folder, undo_depth=self.settings.undo_depth))
+        self._switch_project(self._adopt(Project.open(folder, undo_depth=self.settings.undo_depth)))
         self.history_check = self.provenance.on_open(self.project)
         if self.history_check.get("state") == "damaged":
             self.project.warnings.append("The saved history of this project does not match its record: open the History view for details")
@@ -131,7 +143,7 @@ class SpadraApp:
         source = self.require().root
         if source is None:
             raise BadRequest("This project has not been saved, so it has no backups")
-        self.project = self._adopt(Project.recover(source, backup_id, undo_depth=self.settings.undo_depth))
+        self._switch_project(self._adopt(Project.recover(source, backup_id, undo_depth=self.settings.undo_depth)))
         self.provenance.attach(self.project)
         self.provenance.record(self.project, "spadra.project.recover", payload={"backup": backup_id, "from": str(source.name)}, event_id=f"{self.project.manifest['id']}:recover")
         self.history_check = {"state": "recovered", "detail": "A recovered copy starts a new history; the original project's history is unchanged."}
@@ -155,7 +167,7 @@ class SpadraApp:
     def close_project(self, *, discard: bool) -> None:
         if self.project is not None and self.project.dirty and not discard:
             raise Conflict("The project has unsaved changes", hint="Save it, or close and discard the changes")
-        self.project = None
+        self._switch_project(None)
 
     def _refuse_if_unsaved(self) -> None:
         if self.project is not None and self.project.dirty:

@@ -32,9 +32,17 @@ class Hub(unittest.TestCase):
             self.assertTrue(spec.purpose or spec.why_not)
             if not spec.integrated:
                 self.assertTrue(spec.why_not, f"{spec.key} is not integrated and says nothing about why")
-        self.assertEqual({k for k, v in BY_KEY.items() if v.integrated}, {"stem", "simulation", "spatial", "optimization", "animation", "observability"})
+        self.assertEqual({k for k, v in BY_KEY.items() if v.integrated}, {"stem", "simulation", "spatial", "optimization", "animation", "observability", "provenance"})
         rows = HUB.status()
-        self.assertEqual(len(rows), len(SPECS))
+        from src.agents.governance.agent_manifest import factory_specs
+        import src.agents
+        registered = factory_specs(Path(src.agents.__file__).parent)
+        self.assertEqual({row["key"] for row in rows}, set(BY_KEY) | set(registered))
+        self.assertEqual(len(rows), len({row["key"] for row in rows}))
+        for row in rows:
+            if row["key"] not in BY_KEY:
+                self.assertTrue(row["declared_actions"])
+                self.assertFalse(row["integrated"])
         for row in rows:
             if not row["integrated"]:
                 self.assertFalse(row["available"])                    # an agent SPADRA does not call is never reported as in use
@@ -138,12 +146,52 @@ class HubStructure(unittest.TestCase):
         self.assertIn("src.agents.planning.commit_reconciliation", host)    # ... and the Outbox it is built on
         self.assertIn("src.agents.planning.workflow_runtime", host)
 
-    def test_governance_is_not_used_because_spadra_never_goes_through_the_factory_or_execute(self):
-        """The reason given for the Governance Agent holds only while SPADRA builds agents itself and calls ``perform_task``."""
+    def test_native_tasks_do_not_construct_an_extra_factory_or_enter_the_retry_envelope(self):
+        """Structured native tasks consult the installed policy without repeating execution."""
         pattern = re.compile(r"(import[^\n]*agent_factory|AgentFactory\s*\(|\bagent\.execute\(|\bsim\.execute\()")
         for path in sorted(APPLICATIONS.glob("*.py")):
             self.assertIsNone(pattern.search(path.read_text(encoding="utf-8")), f"{path.name} uses AgentFactory or an agent's execute(): update the Governance Agent's reason")
         self.assertFalse(BY_KEY["governance"].integrated)
+
+    def test_real_host_gate_can_deny_a_spatial_task_before_delivery(self):
+        import tempfile
+        import secrets
+        from src.agents.governance.agent_gate import AgentGate, installed_gate, install_gate
+        from src.agents.governance.core import GovernanceCore
+        from applications.tools.errors import Forbidden
+        with tempfile.TemporaryDirectory() as folder:
+            core = GovernanceCore(folder, master_key=secrets.token_bytes(32))
+            gate = AgentGate(core, mode="enforce", internal_service_identity=False)
+            previous = installed_gate()
+            try:
+                install_gate(gate)
+                with self.assertRaises(Forbidden), HUB.capture_calls() as calls:
+                    SPATIAL._task({"operation": "capabilities"})
+                self.assertEqual(len(calls), 1)
+                self.assertFalse(calls[0]["ok"])
+                self.assertEqual(gate.status()["stats"]["blocked"], 1)
+            finally:
+                install_gate(previous)
+                core.close()
+
+    def test_history_retry_is_project_scoped_and_recorders_have_separate_stores(self):
+        import tempfile
+        from applications.SPADRA.provenance_bridge import SpadraProvenance
+        with tempfile.TemporaryDirectory() as root:
+            a = SpadraProvenance(Path(root) / "a")
+            b = SpadraProvenance(Path(root) / "b")
+            first, second = Project.create("First"), Project.create("Second")
+            with mock.patch.object(a, "_open", side_effect=OSError("unavailable")):
+                self.assertIsNone(a.record(first, "spadra.test.first", event_id="first"))
+            a.record(second, "spadra.test.second", event_id="second")
+            self.assertEqual(a.status(first)["pending"], 1)
+            self.assertEqual(a.status(second)["pending"], 0)
+            self.assertTrue(a.ready(first))
+            self.assertEqual([r["event_id"] for r in a._open(first).query()], ["first"])
+            for recorder in (a, b):
+                agent = recorder._agent_or_none()
+                self.assertEqual(agent.provenance_store.storage_path, recorder.dir / "lineage.json")
+                self.assertFalse(agent.publish_shared_memory)
 
     def test_the_hub_builds_stem_and_animation_the_way_their_bridges_always_did(self):
         from applications.SPADRA import agent_hub as AH
@@ -340,6 +388,23 @@ class Spatial(Base):
         m = Assistant().ask(self.p, "Find all elements connected to this wall", {"selection": [w1]})
         self.assertEqual(m["kind"], "analysis")
         self.assertIn("Spatial Agent", {c["agent"] for c in m["agents"]})
+
+    def test_changed_bounds_only_and_undo_are_sent_to_real_agent(self):
+        ids = [self.p.execute("model.add_wall", {"start": [0, i], "end": [4000, i], "level": self.level})["result"]["id"]
+               for i in (0, 1000, 2000)]
+        SPATIAL.sync(self.p)
+        self.p.execute("model.set_property", {"id": ids[0], "key": "height", "value": 4})
+        for undo in (False, True):
+            if undo:
+                self.p.undo()
+            with HUB.capture_calls() as calls:
+                SPATIAL.sync(self.p)
+                SPATIAL.sync(self.p)
+            self.assertEqual([row["operation"] for row in calls], ["upsert_entity"])
+        self.p.execute("model.delete", {"id": ids[-1]})
+        with HUB.capture_calls() as calls:
+            SPATIAL.sync(self.p)
+        self.assertEqual([row["operation"] for row in calls], ["remove_entity"])
 
     def test_a_door_is_connected_to_its_wall_by_the_model_itself(self):
         wall = self.p.execute("model.add_wall", {"start": [0, 3000], "end": [4000, 3000], "level": self.level})["result"]["id"]

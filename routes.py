@@ -568,7 +568,7 @@ def family_file(app: SpadraApp, req: Request) -> Any:
 def agents(app: SpadraApp, req: Request) -> Any:
     from .agent_hub import HUB
     with app.lock:
-        return {"agents": HUB.status(), "calls": HUB.calls[-50:]}
+        return {"agents": HUB.status(app.provenance.agent_hub), "calls": HUB.calls[-50:]}
 
 
 @router.route("POST", "/api/connections")
@@ -602,7 +602,7 @@ def agents_roles(app: SpadraApp, req: Request) -> Any:
     """How each agent role named for parametric design / reconstruction / impact work maps to SPADRA, and whether that agent is really available now."""
     from .agent_hub import roles
     with app.lock:
-        return {"roles": roles()}
+        return {"roles": roles(app.provenance.agent_hub)}
 
 
 @router.route("GET", "/api/agents/health")

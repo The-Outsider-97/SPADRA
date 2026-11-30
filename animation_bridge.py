@@ -17,7 +17,7 @@ import threading
 from typing import Any, Mapping
 
 from ..tools.errors import BadRequest, Conflict, DependencyMissing
-from .agent_hub import HUB
+from .agent_hub import HUB, invoke_task
 
 #: The agent's own answers to a request it refuses, mapped to the application's error classes.
 _CONFLICT_NAMES = {"AnimationRevisionConflictError", "ConflictError"}
@@ -56,7 +56,7 @@ class AnimationBridge:
         if self._agent is None:
             return {"available": False, "reason": self._reason or "The SLAI Animation Agent is not available",
                     "hint": "Start SPADRA inside a SLAI checkout that contains src/agents/animation_agent.py and its dependencies"}
-        info = self._agent.perform_task({"operation": "capabilities"})
+        info = invoke_task(self._agent, {"operation": "capabilities"})
         return {"available": True, "agent": "SLAI Animation Agent", "operations": info.get("operations", []), "unsupported": info.get("unsupported", [])}
 
     def _require(self) -> Any:
@@ -73,7 +73,7 @@ class AnimationBridge:
         with self._lock:                                                          # the agent keeps per-scene bindings; one request at a time
             scene_id = agent.bind_scene(scene)
             try:
-                return agent.perform_task({"operation": operation, "scene_id": scene_id, "payload": dict(payload or {}), "dry_run": dry_run})
+                return invoke_task(agent, {"operation": operation, "scene_id": scene_id, "payload": dict(payload or {}), "dry_run": dry_run})
             except Exception as exc:
                 raise _translate(exc) from exc
             finally:

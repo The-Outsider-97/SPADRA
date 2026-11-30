@@ -321,3 +321,9 @@ Details and limits: [docs/RELATIONSHIPS_MEASURE_TRANSFER.md](docs/RELATIONSHIPS_
 ## Specifications, reconstruction and impact previews
 
 See [docs/SPEC_RECONSTRUCTION_IMPACT.md](docs/SPEC_RECONSTRUCTION_IMPACT.md): constraint-aware design specifications, a typed operation graph, dimension-aware 2D-to-BIM reconstruction (Model → Reconstruct), and live impact analysis in the modifier dialog.
+
+## SLAI assistant integration
+
+SPADRA synchronizes changed spatial bounds with SLAI, attributes agent calls to the originating assistant request and verifies approved proposal commands inside a rollback boundary. The assistant checks the installed SLAI factory manifest for additional agents without starting them. Structured task adapters consult the host's installed Governance gate. The standalone launcher does not provision an enforcement authority.
+
+See [assistant usage](docs/USER_GUIDE.md#reviewing-assistant-work) and the [integration evidence and outstanding requirements](docs/SLAI_INTEGRATION.md). From the SLAI root, run `python -m applications.SPADRA.tests.benchmark_assistant` to reproduce the spatial and proposal-retention workloads.

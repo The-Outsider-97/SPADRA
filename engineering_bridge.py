@@ -19,7 +19,7 @@ import threading
 from typing import Any, Mapping
 
 from ..tools.errors import BadRequest, DependencyMissing
-from .agent_hub import HUB
+from .agent_hub import HUB, invoke_task
 
 #: SPADRA beam material → the engine's own material name, where the engine has one. Anything else needs a modulus from the person.
 ENGINE_MATERIAL = {"Steel": "structural_steel_a36"}
@@ -109,7 +109,7 @@ class EngineeringBridge:
         agent = self._require()
         with self._lock:
             try:
-                answer = agent.perform_task({"domain": domain, "operation": operation, "args": list(args or []), "kwargs": dict(kwargs or {}),
+                answer = invoke_task(agent, {"domain": domain, "operation": operation, "args": list(args or []), "kwargs": dict(kwargs or {}),
                                              "cache": False, "publish": False})
             except Exception as exc:
                 raise _translate(exc) from exc
@@ -132,7 +132,7 @@ class EngineeringBridge:
         load_unit = "N/m" if load_type == "udl" else "N"
         with self._lock:
             try:
-                answer = agent.perform_task({
+                answer = invoke_task(agent, {
                     "domain": "engineering_analysis", "operation": "beam_response",
                     "kwargs": {"span": {"value": span_m, "unit": "m"}, "load": {"value": load, "unit": load_unit},
                                "second_moment": {"value": second_moment_m4, "unit": "m**4"},

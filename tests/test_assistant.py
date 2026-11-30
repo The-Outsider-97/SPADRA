@@ -43,6 +43,78 @@ class Honesty(Base):
         self.assertEqual([s["id"] for s in m["context"]["selection"]], [self.wall])     # an id that is not in the model is dropped
 
 
+class SessionIntegrity(Base):
+    def test_reopened_project_with_same_revision_requires_new_consent(self):
+        import tempfile
+        from pathlib import Path
+        prop = self.ask("Set the height of the selected wall to 4 m", self.wall)["proposal"]
+        self.a.consent(self.p, prop["id"], actor="local")
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder) / "saved.spadra"
+            self.p.save(root)
+            reopened = Project.open(root)
+            self.assertEqual(reopened.revision, self.p.revision)
+            with self.assertRaises(NotFound):
+                self.a.run(reopened, prop["id"])
+            self.assertEqual(self.a.history(reopened)["messages"], [])
+
+    def test_pending_proposals_survive_history_turnover(self):
+        from unittest.mock import patch
+        with patch("applications.SPADRA.assistant.MAX_MESSAGES", 2):
+            pending = self.ask("Set the height of the selected wall to 4 m", self.wall)["proposal"]
+            old = self.ask("Set the height of the selected wall to 5 m", self.wall)["proposal"]
+            self.assertEqual(self.ask("Set the height of the selected wall to 6 m", self.wall)["kind"], "failed")
+            self.a.cancel(self.p, old["id"])
+            self.ask("Explain the selected wall", self.wall)
+            self.assertEqual(set(self.a.proposals), {pending["id"]})
+            self.assertEqual(self.a.history(self.p)["messages"][0]["proposal"]["id"], pending["id"])
+
+    def test_group_exceeding_undo_depth_keeps_one_reversible_edit(self):
+        self.p.undo_depth = 1
+        steps = [{"op": "model.set_property", "params": {"id": self.wall, "key": key, "value": value}}
+                 for key, value in (("height", 4), ("thickness", 300))]
+        p = self.a.propose_commands(self.p, source="workflow", title="Resize wall", explanation="Review sizes",
+                                    steps=steps, targets=[self.wall])["proposal"]
+        self.assertEqual(self.a.approve(self.p, p["id"])["proposal"]["undo_steps"], 1)
+        self.p.undo()
+        self.assertEqual((self.rows(self.wall)["height"], self.rows(self.wall)["thickness"]), (3, 200))
+        self.p.redo()
+        self.assertEqual((self.rows(self.wall)["height"], self.rows(self.wall)["thickness"]), (4, 300))
+
+    def test_verification_exception_preserves_existing_redo_and_removes_new_drawing(self):
+        from unittest.mock import patch
+        self.p.execute("model.set_property", {"id": self.wall, "key": "height", "value": 5})
+        self.p.undo()
+        drawings = set(self.p.drawings)
+        previous = list(self.p.undo_stack)
+        p = self.ask("Generate a section through the selected objects", self.wall)["proposal"]
+        with patch.object(self.a, "_verify", side_effect=ValueError("verification interrupted")):
+            result = self.a.approve(self.p, p["id"])
+        self.assertEqual(result["kind"], "failed")
+        self.assertEqual(set(self.p.drawings), drawings)
+        self.assertEqual(self.p.undo_stack, previous)
+        self.p.redo()
+        self.assertEqual(self.rows(self.wall)["height"], 5)
+
+    def test_overlapping_call_captures_are_isolated_after_rollover(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+        from applications.SPADRA.agent_hub import Hub
+        hub = Hub()
+        for _ in range(200):
+            hub.record("old", "prior")
+        barrier = Barrier(2)
+        def request(name):
+            with hub.capture_calls() as calls:
+                barrier.wait(timeout=10)
+                with hub.timed(name, "query"):
+                    pass
+                barrier.wait(timeout=10)
+                return [row["agent"] for row in calls]
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            self.assertEqual(list(pool.map(request, ["a", "b"])), [["a"], ["b"]])
+
+
 class ReadOnly(Base):
     def test_explain_lists_the_real_parameters_and_marks_editable_ones(self):
         m = self.ask("Explain the selected element's parameters.", self.wall)
