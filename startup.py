@@ -147,10 +147,10 @@ def _input_files(app_dir: Path) -> list[Path]:
 
 
 def client_inputs(app_dir: Path) -> dict[str, str]:
-    """Path (relative to ``applications/``, with ``/``) -> SHA-256 of its bytes, for every file the build reads. The build script writes the same map
+    """Path (relative to ``applications/``, with ``/``) -> SHA-256 of its bytes (line endings read as LF, so a Windows checkout with CRLF matches a build made from LF), for every file the build reads. The build script writes the same map
     to ``dist/build.json``; the two are compared by content, so file times (clock differences between machines, files unpacked from an archive,
     copies that do not keep their times) cannot make a fresh build look stale."""
-    return {f.relative_to(app_dir.parent).as_posix(): hashlib.sha256(f.read_bytes()).hexdigest() for f in _input_files(app_dir)}
+    return {f.relative_to(app_dir.parent).as_posix(): hashlib.sha256(f.read_bytes().replace(b"\r\n", b"\n")).hexdigest() for f in _input_files(app_dir)}
 
 
 def client_changes(app_dir: Path, client_dir: Path) -> list[str] | None:

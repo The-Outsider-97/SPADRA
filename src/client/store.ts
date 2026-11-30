@@ -11,6 +11,7 @@ import { COMPONENT_KINDS, downpipeComponentsDialog, drainDialog } from "./gutter
 import { cornerDialog } from "./curtainwall.js";
 import { relationshipEntries, type HighlightResult } from "./relationships_ui.js";
 import { mirrorElements, pasteElements, pasteProperties, type ElementClip, type PropertySource } from "./transfer_ui.js";
+import type { SupervisedAnswer } from "./repair_ui.js";
 import type {
   AnimationData, Interop, PoseData, InspectResult, Job, LinkTarget, SyncStatus,
   Bootstrap, CheckResult, CommandResult, DrawingData, Level, OpenRef, ProjectSummary, Properties, ScheduleData, Scene, TreeNode, TreeResponse,
@@ -696,6 +697,17 @@ export class Store {
 
   // --------------------------------------------------------------------------------------------------------------- edits
   /** Apply one command. The revision the user was looking at is sent so a stale view is refused rather than silently overwritten. */
+  /** A geometry command through the supervised pipeline (``/exec/run``) with a repair that an earlier dry run proposed and a person agreed to. It is one undo step, and
+   *  nothing changes unless the repaired command passes every stage again. */
+  async runConfirmed(command: string, params: Record<string, unknown>, repair: string): Promise<SupervisedAnswer | null> {
+    if (!this.project) return null;
+    const rev = this.project.revision;
+    const out = await this.guard(() => this.api.post<SupervisedAnswer & { project: NonNullable<Store["project"]> }>("/exec/run", { command, params, expected_revision: rev, confirm_repair: repair }), "That change", { op: command, params });
+    if (!out) return null;
+    if (out.committed) { this.project = out.project; await this.refresh(); }
+    return out;
+  }
+
   async run(op: string, params: Record<string, unknown>): Promise<CommandResult | null> {
     if (!this.project) return null;
     const rev = this.project.revision;

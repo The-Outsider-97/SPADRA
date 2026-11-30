@@ -46,6 +46,43 @@ A temporary snap assists a pick. For a persistent endpoint relationship between 
 
 Use **View → Hide references** to hide both datum categories in the active modeling view. **Show references** restores them. Hidden datums no longer participate in viewport selection or snapping in that view. Other views retain their own setting.
 
+## Reconstruct from a plan: connections and closing walls
+
+**Insert → Reconstruct** reads a plan (image, PDF or a drawing of this project). After **Detect** the panel has a **Wall connections** section, switched on by default (the tick-box *Join wall ends and check rooms*). It does three things, all before anything is created:
+
+- **Joins** wall ends that stop a little short of another wall, or run a little past it, by moving the end along the wall's own direction by at most 150 mm. Walls on the same line are merged and near-axis walls are straightened. Every change is listed under *Adjusted walls*; nothing else about a wall moves.
+- **Finds the rooms the walls enclose** and marks every wall end that meets nothing with a red ring.
+- **Proposes closing walls** for gaps up to 1.2 m. A proposed wall is *not* in your drawing, so it is shown dotted purple and is added only when you tick it (or press *Add the suggested closing walls*). Walls you add this way are recorded as **inferred**; the others as observed (as drawn) or adjusted.
+
+Line patterns carry the meaning, not only colour: solid centre line = as drawn, dashed = adjusted, dotted = inferred. Untick *Join wall ends and check rooms* to generate the walls exactly as detected. The suggestion of which closing walls to add is exact up to 12 candidates; beyond that the panel says it is a rule of thumb.
+
+The preview of a plan taken from a drawing of this project is now fitted to the whole plan. It used to start at the origin and could show only a strip of it.
+
+## When a split is refused
+
+If the kernel refuses a **Split** (typically a cutting plane that passes within about 10 nanometres of a corner, which would leave a sliver triangle), the dialog now says why in plain words. If moving the plane by at most 0.1 mm makes the cut pass every check on a copy of your model, it shows the exact size of that move and an **Apply with this repair** button. Nothing changes until you press it, and it is one undo step. If no safe repair exists the dialog says so and the project is untouched.
+
+Face tools (**Subdivide Face**, **Extrude Face**, **Bevel Face**) also accept a persistent face reference (`face_ref`) in place of an SGEO face id, in every client; a reference that was split, merged, deleted or is ambiguous is refused with the reason, and a reference from another element is refused.
+
+## What an export leaves out
+
+An export's report lists what the file cannot carry. GLB, STL and OBJ now also name reconstructed elements (with how many are inferred or adjusted) and persistent geometry references. The native SGEO export names the commit record, the project's provenance record and non-default assistant settings, which stay in the SPADRA project. IFC is import only: SPADRA has no IFC writer.
+
+## Assistance modes and learning
+
+The assistant panel has an **Assistance** selector. It belongs to the project and is saved with it. Changing it is a setting, not an edit: the revision does not move, **Undo** leaves it alone and waiting proposals stay valid.
+
+| Mode | What you get |
+|---|---|
+| Disabled | Optional assistance is off: no assistant requests, no assistant- or agent-made proposals, no suggestions. Waiting proposals are withdrawn. Command validation, the model check, geometry validation and the integrity checks on save and open stay active. A script you run yourself can still be proposed for review. |
+| Manual (default) | The assistant answers when you ask a question or run an analysis. Nothing is offered unasked. |
+| Assisted | Also suggestions for what you have selected: the findings of the model check and the connection check on those elements. |
+| Proactive | Also findings that appeared since your last look, even on elements you have not selected, for example an approaching regulation threshold when regulation screening is on. |
+
+In every mode a suggestion is only text, and a change to geometry or parameters is a proposal that needs your approval. Reading suggestions never changes the project. **Dismiss** hides a suggestion until its wording changes. **Show** selects the element.
+
+**Learning** is off until you turn it on for the project (the *Learning* button). While on, your own decisions in this project are counted per kind of finding or proposal: approved, rejected, dismissed, acted on. Only counts are kept, in the project file; nothing is shared with other projects or agents and no model is trained. A kind you have dismissed at least three times and never acted on is listed last and is no longer raised unasked in Proactive mode; an error is never held back. You can read the counts, forget one kind, reset everything or set how long counts are kept (default 365 days). The report says when there are too few decisions to say anything and makes no claim that suggestions have improved. Save As keeps the mode but starts with no counts.
+
 ## Reviewing assistant work
 
 Ask a supported question in the assistant panel with the relevant elements selected. Spatial answers describe relationships between world-space bounding boxes. A change to a wall refreshes its changed box on the next spatial query. An undo refreshes it again.
@@ -55,3 +92,30 @@ Review the proposal against the current project revision before approving. A fai
 The conversation holds 200 messages. Pending proposals stay available for review. When all 200 slots hold pending proposals, approve, reject, or cancel one before requesting another. Recent agent activity shows at most the latest 200 recorded calls for a request. The assistant API also returns the total number recorded in `agent_call_count`.
 
 Open **SLAI agents** to see which integrations can run in this installation. The list also includes agents discovered in the installed factory without an application adapter. History uses the application's own provenance directory. On a temporary ledger write failure, the event waits in memory for its project's ledger to become writable. Pending events can be lost if the process terminates.
+
+## Modeller
+
+Open **Plug-ins → Modeller**. Choose **New** and a starting point (blank, tower, column, slab, façade, shell or space frame), or **Open** a `.sgeo` file.
+
+1. **Create** a shape from the Create tab, or pick a starting point. Give a size as a number, a unit (`2 m`) or a formula such as `Width / 2`.
+2. **Parameter** defines a named value or formula. Change it later and everything that uses it updates. A formula that loops back on itself, or a value outside its limits, is refused with the reason.
+3. **Modify** a body: choose a category and a modifier (bend, twist, array, subdivision, panelize, …). Modifiers are listed in the **Stack** tab, where you can change, reorder, disable or remove them. Click a value to edit it.
+4. **Make editable** turns a body into a mesh whose faces you can select and extrude, inset, subdivide, flip or delete. This applies its modifiers and clears them.
+5. **Check** lists problems (open edges, self-intersections, panels wider than a limit). An edit that would add a new error is refused; the reason is shown.
+6. **Undo/Redo** step through operations. A refused or failed operation leaves the model exactly as it was.
+
+**Profiler.** *From Profiler* extrudes or revolves a region of an open Profiler drawing. *Refresh profile* updates that body after you change the drawing. *Section to Profiler* cuts the selected body with a plane and opens the outline in Profiler.
+
+**Project.** *Send to SPADRA* creates or updates an object in the open project (static copy, embedded model, or a link to the saved file); *Check upload* shows what it would do. Select an embedded object in the project and use **Edit in Modeller** to change it, then send it back.
+
+**Assistant.** Type a request such as "Create a curved facade with 24 vertical divisions and a maximum panel size of 1,500 mm", "Set Twist to 120 degrees" or "Check the model". It is a fixed set of patterns, not a language model; anything else is answered with what it can do. The result is a proposal you can review (with its check) and approve or reject. If the model changed since the proposal was made, approval is refused and you ask again. An approved proposal is one undo step.
+
+**Library.** *Save to library* keeps the model by category for reuse.
+
+**Constraints.** The **Constraints** tab on the right lists constraints and dimensions; choose a kind, the objects and a value, and the solver reports the degrees of freedom left.
+
+**Rounding edges.** On a mesh: **Mesh → Bevel edges** (chamfer, several-step bevel or fillet; select faces to limit it to their edges) or **Modify → Edges**. On a **B-rep** solid: select the two faces that meet at an edge (click, then shift-click) and choose **Bevel edges**; the result is an exact flat or cylindrical face.
+
+**NURBS and B-rep.** **Create → NURBS shape** or **NURBS through points** makes a smooth surface; **Mesh → Move NURBS point** and **Refine NURBS** edit it. **Create → B-rep shape**, **B-rep extrude** and **B-rep revolve** make exact solids. If an action does nothing, the status line says why (for example, a round that is too wide for the face).
+
+Limits: no NURBS trimming; B-rep fillet only on straight edges between flat faces; Boolean needs optional packages and reports when they are missing. See [docs/MODELLER.md](MODELLER.md).

@@ -69,6 +69,7 @@ from . import forms as FX
 from . import design_spec as DSP
 from . import reconstruct as RC
 from . import georef as GR
+from . import assistance as AS
 from . import arrays as AY
 from . import datums as DT
 from . import families as FM
@@ -411,6 +412,8 @@ class Project:
         prov_before = (self._prov_id, self.manifest.get("provenance"))
         self.manifest["id"] = new_id()
         self.manifest["commits"] = {}                                # the copy is a different project; commits of this one were decided for this one
+        assistance_before = _clone(self.manifest.get("assistance"))
+        AS.on_copy(self.manifest)                                    # and so were its learning counts and dismissed suggestions
         if name:
             self.manifest["name"] = text(name, "name", 80)
         try:
@@ -423,6 +426,10 @@ class Project:
             else:
                 self.manifest["provenance"] = prov_before[1]
             self.manifest["commits"] = before[6] or {}
+            if assistance_before is None:
+                self.manifest.pop("assistance", None)
+            else:
+                self.manifest["assistance"] = assistance_before
             if before[4] is None:
                 self.manifest.pop("files", None)
             else:
@@ -634,11 +641,16 @@ class Project:
             self._restore(k, doc)
         revision, commits = self.manifest["revision"], self.manifest.get("commits", {})
         provenance = self.manifest.get("provenance")
+        assistance = self.manifest.get("assistance")
         self.manifest = _clone(entry.manifest)                       # structure goes back with the document; the revision only ever moves forward
         self.manifest["revision"] = revision
         self.manifest["commits"] = commits                           # and so do the receipts of commits that happened: undoing a change must not forget it was committed
         if provenance is not None:                                   # history is never undone: the chain head stays what was last saved
             self.manifest["provenance"] = provenance
+        if assistance is not None:                                   # the assistance mode and learning counts are settings, not edits: Undo leaves them alone
+            self.manifest["assistance"] = assistance
+        else:
+            self.manifest.pop("assistance", None)
         self._cache.clear()
         current_assets = None
         if entry.assets is not None:
@@ -2480,6 +2492,29 @@ class _Commands:
         return PT.update(project, oid, payload, MM_PER[project.manifest["unit"]] / 1000.0)
 
     @staticmethod
+    @command(_model_target("Send model to SPADRA"))
+    def modeller__send(project: Project, p: dict[str, Any]) -> dict[str, Any]:
+        """Create project objects from a prepared Modeller ``payload`` (see ``modeller.transfer.prepare``). All or nothing."""
+        from .modeller import transfer as MT
+        payload = p.get("payload")
+        if not isinstance(payload, dict) or not isinstance(payload.get("pieces"), list) or not isinstance(payload.get("link"), dict):
+            raise BadRequest("payload must be a prepared Modeller hand-off")
+        return MT.create(project, payload)
+
+    @staticmethod
+    @command(_model_target("Update from model"))
+    def modeller__resync(project: Project, p: dict[str, Any]) -> dict[str, Any]:
+        """Re-apply a prepared Modeller ``payload`` to the objects ``id`` belongs to (the ones sent together)."""
+        from .modeller import transfer as MT
+        payload = p.get("payload")
+        if not isinstance(payload, dict) or not isinstance(payload.get("pieces"), list) or not isinstance(payload.get("link"), dict):
+            raise BadRequest("payload must be a prepared Modeller hand-off")
+        oid = text(p.get("id"), "id", 80)
+        if not E.alive(project, oid):
+            raise NotFound(f"Element {oid} does not exist")
+        return MT.update(project, oid, payload)
+
+    @staticmethod
     @command(_model_target("Define design specification"))
     def spec__define(project: Project, p: dict[str, Any]) -> dict[str, Any]:
         """Store a design specification (typed parameters, constrained sketches, typed operations, expectations). Nothing is built until ``spec.run``."""
@@ -2604,7 +2639,16 @@ class _Commands:
             raise BadRequest("Modifier parameters must be an object")
         target_subelement = None
         if face_operation:
-            face_id = text(p.get("face_id"), "face ID", 80)
+            if p.get("face_ref") is not None:                                   # a persistent reference (georef.py) stands in for the SGEO face id: it is followed through edits, or refused with the reason
+                if p.get("face_id") not in (None, ""):
+                    raise BadRequest("Give either face_id or face_ref, not both")
+                ref_id = text(p.get("face_ref"), "face reference", 80)
+                owner, _ = GR.find(project, ref_id)
+                if owner != oid:
+                    raise BadRequest(f"The face reference {ref_id} belongs to element {owner}, not to {oid}", hint="Choose a face of the element you are modifying")
+                face_id = GR.sgeo_face_for(project, ref_id)
+            else:
+                face_id = text(p.get("face_id"), "face ID", 80)
             faces = project.model.face_references(oid)
             face = faces.get(face_id)
             if face is None:

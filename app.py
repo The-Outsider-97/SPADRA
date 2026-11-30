@@ -82,6 +82,11 @@ class SpadraApp:
         from .profiler.session import SessionStore
         return SessionStore()
 
+    @cached_property
+    def modeller_sessions(self):
+        from .modeller.session import SessionStore
+        return SessionStore()
+
     # ------------------------------------------------------------------------------------------------------------- lifecycle
     def _adopt(self, project: Project) -> Project:
         """Give a project the settings that are not part of its file."""

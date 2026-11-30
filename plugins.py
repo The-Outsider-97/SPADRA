@@ -41,6 +41,28 @@ def _profiler() -> dict[str, Any]:
     return out
 
 
+def _modeller() -> dict[str, Any]:
+    """Modeller is part of SPADRA. It is ready when its modules import and the operations it exposes are all registered; the Boolean backend (trimesh + manifold3d,
+    through SGEO) is reported separately because only Boolean-based modifiers and voids need it."""
+    try:
+        importlib.import_module(__package__ + ".modeller.session")
+        importlib.import_module(__package__ + ".modeller.sgeo_io")
+        ops = importlib.import_module(__package__ + ".modeller.ops")
+        session = importlib.import_module(__package__ + ".modeller.session")
+        importlib.import_module(__package__ + ".modeller.api")
+    except Exception as exc:                                                       # a missing dependency or a broken install
+        return {"state": "unavailable", "reason": "%s: %s" % (type(exc).__name__, exc)}
+    missing = [n for n in getattr(ops, "REQUIRED", ()) if n not in session.OPERATIONS]
+    if missing:
+        return {"state": "unavailable", "reason": "Modeller operations are not registered: %s" % ", ".join(missing)}
+    boolean = _spec("trimesh") and _spec("manifold3d")
+    out: dict[str, Any] = {"state": "ready", "detail": "Parametric 3D object and family modeller: primitives, modifiers, formulas, voids, and .sgeo files.",
+                           "exchange": {"sgeo": True, "boolean": boolean}}
+    if not boolean:
+        out["notes"] = ["Boolean cut, union and voids need the 'trimesh' and 'manifold3d' packages, which are not installed here; every other feature works."]
+    return out
+
+
 def _separate(app_dir: str, label: str, run: str) -> dict[str, Any]:
     folder = APPS / app_dir
     if not folder.is_dir() or not (folder / "__init__.py").is_file():
@@ -62,8 +84,9 @@ def registry() -> dict[str, Any]:
         items.append({"ribbon": ribbon, "id": key, "label": label, **info})
 
     add("Plug-ins", "profiler", "Profiler", _profiler())
-    for key, label in (("modeller", "Modeller"), ("modelpainter", "ModelPainter")):
-        add("Plug-ins", key, label, _separate({"modeller": "Modeller", "modelpainter": "ModelPainter"}[key], label, "python -m applications.%s" % label)
+    add("Plug-ins", "modeller", "Modeller", _modeller())
+    for key, label in (("modelpainter", "ModelPainter"),):
+        add("Plug-ins", key, label, _separate({"modelpainter": "ModelPainter"}[key], label, "python -m applications.%s" % label)
             if (APPS / label).is_dir() else {"state": "missing", "reason": "%s is not part of this installation (no applications/%s folder)." % (label, label)})
     add("Plug-ins", "cadcon", "CADCon", _separate("CADCon", "CADCon", "python -m applications.CADCon"))
     add("Editor", "animation", "Animation", _animation())

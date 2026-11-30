@@ -44,6 +44,7 @@ from .agent_hub import CallTrace, HUB
 from .spatial_bridge import BRIDGE as SPATIAL
 from .project import MM_PER, new_id
 from . import provenance_bridge as PB
+from . import assistance as AS
 
 INTERPRETER = {"name": "SPADRA pattern interpreter", "language_model": False,
                "note": "Recognises a fixed set of request forms. It is not a language model and does not guess at other wording."}
@@ -132,7 +133,7 @@ class Assistant:
         with self._lock:
             self._bind(project)
             self._mark_stale(project)
-            return {"revision": project.revision, "interpreter": INTERPRETER, "capabilities": CAPABILITIES, "messages": list(self.messages)}
+            return {"revision": project.revision, "interpreter": INTERPRETER, "capabilities": CAPABILITIES, "messages": list(self.messages), "assistance": AS.summary(project)}
 
     def _mark_stale(self, project: Any) -> None:
         for p in self.proposals.values():
@@ -177,6 +178,7 @@ class Assistant:
     # ------------------------------------------------------------------------------------------------------------------ ask
     def ask(self, project: Any, request: str, ctx: Mapping[str, Any] | None = None) -> dict[str, Any]:
         request = text(request, "request", 600)
+        AS.require_enabled(project, "answer requests")                    # Disabled mode: no request is interpreted and nothing is proposed
         with self._lock, HUB.capture_calls() as mark:
             self._bind(project)
             self._mark_stale(project)
@@ -379,6 +381,8 @@ class Assistant:
                          evidence: Any = None, evidence_kind: str | None = None, risk: str = "medium", post_check: Mapping[str, Any] | None = None) -> dict[str, Any]:
         """Turn a computation's result (a script run, an optimization, an agent's suggestion) into a *proposal* a person reviews: the steps are dry-run on a
         scratch copy, nothing changes, and only ``consent`` followed by ``run`` (see ``commits.py``) can apply it. ``source`` says who proposed it."""
+        if not str(source).startswith("script:"):                                  # a script is the person's own tool; every agent- or assistant-made proposal waits for the mode
+            AS.require_enabled(project, "make proposals")
         with self._lock, HUB.capture_calls() as mark:
             self._bind(project)
             self._mark_stale(project)
@@ -646,6 +650,7 @@ class Assistant:
                 raise Conflict(f"This proposal is already {p['status']}")
             p["status"] = "rejected"
             self._record(project, "rejected", p, actor=PB.HUMAN, causes=[PB.proposal_event_id(project, p, "made")])
+            AS.learn_proposal(project, p, "rejected")
             return p
 
     def cancel(self, project: Any, pid: str) -> dict[str, Any]:
@@ -656,7 +661,22 @@ class Assistant:
                 raise Conflict(f"This proposal is already {p['status']}")
             p["status"] = "cancelled"
             self._record(project, "cancelled", p, actor=PB.HUMAN, causes=[PB.proposal_event_id(project, p, "made")])
+            AS.learn_proposal(project, p, "cancelled")
             return p
+
+    def withdraw_pending(self, project: Any, reason: str) -> int:
+        """Cancel every proposal that is still waiting (Assistance was turned off). Not the person's verdict on the proposals, so it is not counted for learning."""
+        with self._lock:
+            if self._project is None or self._project() is not project:
+                return 0
+            n = 0
+            for p in self.proposals.values():
+                if p["status"] in ("pending", "stale"):
+                    p["status"] = "cancelled"
+                    p["status_note"] = reason
+                    self._record(project, "cancelled", p, actor=PB.HUMAN, causes=[PB.proposal_event_id(project, p, "made")])
+                    n += 1
+            return n
 
     def consent(self, project: Any, pid: str, *, actor: str, expected_revision: int | None = None, confirm_high_risk: bool = False) -> dict[str, Any]:
         """The person's agreement to one proposal, recorded on it. This is the only way a proposal becomes executable, and nothing here changes the
@@ -678,6 +698,7 @@ class Assistant:
             p["consent"] = {"actor": actor, "at": time.time()}
             self._record(project, "approved", p, actor=PB.HUMAN, payload={"approval_channel": str(actor)[:60], "confirmed_high_risk": bool(confirm_high_risk)},
                          causes=[PB.proposal_event_id(project, p, "made")])
+            AS.learn_proposal(project, p, "approved")
             return p
 
     def approve(self, project: Any, pid: str, *, expected_revision: int | None = None, confirm_high_risk: bool = False, actor: str = "direct") -> dict[str, Any]:

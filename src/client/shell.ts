@@ -36,6 +36,7 @@ import { attachDialog, chainDialog, detachDialog, groupDialog, linkDialog, relat
 import { defaultSettings, renderSnapshot, sizeFor, SnapshotUnavailable } from "./snapshot_render.js";
 import { Timeline } from "./timeline.js";
 import { openProfiler } from "./profiler_ui.js";
+import { ModellerWorkspace, openModeller } from "./modeller_ui.js";
 
 /** One entry of GET /api/plugins: what a plug-in or editor really is in this installation. */
 interface PluginInfo { ribbon: string; id: string; label: string; state: "ready" | "separate" | "unavailable" | "missing"; detail?: string; reason?: string; run?: string; notes?: string[]; opens?: string }
@@ -421,6 +422,11 @@ export class Shell {
   private pluginTools(menu: "Plug-ins" | "Editor"): ToolDef[][] {
     const ids = menu === "Plug-ins" ? ["profiler", "modeller", "cadcon", "modelpainter"] : ["animation", "presentator"];
     const icons: Record<string, string> = { profiler: "pf-profiler", modeller: "cube", cadcon: "layout", modelpainter: "settings", animation: "clock", presentator: "page" };
+    const sel = store.selection;
+    const one = sel?.kind === "model" && sel.ids.length === 1 ? sel.ids[0]! : "";
+    const editable = menu === "Plug-ins" && this.plugins?.some((p) => p.id === "modeller" && p.state === "ready") === true && !!store.project && one !== "";
+    const editInModeller: ToolDef[] = menu === "Plug-ins" ? [T("modeller-edit", "Edit in Modeller", "edit", editable, { run: () => { void this.editInModeller(one); },
+      note: editable ? "Open the Modeller model the selected object was made from" : "Select one object that was sent from Modeller" })] : [];
     return [ids.map((id) => {
       const info = this.plugins?.find((p) => p.id === id);
       const label = info?.label ?? { profiler: "Profiler", modeller: "Modeller", cadcon: "CADCon", modelpainter: "ModelPainter", animation: "Animation", presentator: "Presentator" }[id]!;
@@ -428,12 +434,23 @@ export class Shell {
       if (!info) return T(id, label, icon, false, { note: this.pluginsFailed || "Checking what is installed…" });
       if (info.state === "ready") {
         if (id === "profiler") return T(id, label, icon, true, { run: () => { void openProfiler(); }, note: `${info.detail ?? "2D profile editor"}${info.notes?.length ? " " + info.notes.join(" ") : ""}` });
+        if (id === "modeller") return T(id, label, icon, true, { run: () => { void openModeller(); }, note: `${info.detail ?? "3D object and family editor"}${info.notes?.length ? " " + info.notes.join(" ") : ""}` });
         if (id === "animation") return T(id, label, icon, !!store.project, { run: () => { this.goto3D(); store.setStatus("The animation timeline is at the bottom of the 3D view."); }, note: store.project ? info.detail ?? "" : "Open a project first." });
         return T(id, label, icon, false, { note: info.detail ?? "" });
       }
       if (info.state === "separate") return T(id, label, icon, false, { note: `${info.detail ?? ""}${info.run ? ` Start it with: ${info.run}` : ""}` });
       return T(id, label, icon, false, { note: info.reason ?? "Not available in this installation." });
-    })];
+    }), ...(editInModeller.length ? [editInModeller] : [])];
+  }
+
+  /** Open the Modeller model a project object was made from, or say why it cannot be. */
+  private async editInModeller(id: string): Promise<void> {
+    if (!id) return;
+    try {
+      const link = await store.api.get<{ linked: boolean; mode?: string }>(`/modeller-link?id=${encodeURIComponent(id)}`);
+      if (!link.linked) { toast("This object was not made in Modeller, so there is no model to open.", { kind: "info" }); return; }
+      await ModellerWorkspace.editObject(id);
+    } catch (error) { toast(error instanceof Error ? error.message : "The link to the Modeller model could not be read.", { kind: "error" }); }
   }
 
   private tools(menu: MenuName = this.menu): ToolDef[][] {

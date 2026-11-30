@@ -305,6 +305,13 @@ and a stale proposal is refused rather than applied. Requires the planning adapt
 
 Details and limits: [docs/RELATIONSHIPS_MEASURE_TRANSFER.md](docs/RELATIONSHIPS_MEASURE_TRANSFER.md).
 
+## Modeller
+
+Plug-ins → **Modeller** authors native 3D `.sgeo` objects and parametric families (primitives, profile bodies, editable meshes, a modifier stack of 33 kinds, typed
+formula parameters, 3D constraints and dimensions with an editor panel, mesh bevel/chamfer/fillet, NURBS surfaces, exact B-rep solids with exact fillet and chamfer, panelizing and space frames), with Profiler interop, Send/Resync/Edit in Modeller, a library and a
+pattern-based assistant whose proposals go through the same validated, undoable pipeline. See [docs/MODELLER.md](docs/MODELLER.md) and the
+[user guide](docs/USER_GUIDE.md#modeller). Limits (no NURBS trimming, no B-rep Boolean or STEP, B-rep fillet only on straight edges between flat faces with square ends) are listed in the Modeller document; Boolean needs `trimesh` and `manifold3d`.
+
 ## Not implemented or not verified
 
 * DXF and IFC need `ezdxf` and `ifcopenshell` (`requirements-interop.txt`), STEP needs Open CASCADE (`OCP`) and DWG a separately licensed ODA converter; where one
@@ -325,5 +332,7 @@ See [docs/SPEC_RECONSTRUCTION_IMPACT.md](docs/SPEC_RECONSTRUCTION_IMPACT.md): co
 ## SLAI assistant integration
 
 SPADRA synchronizes changed spatial bounds with SLAI, attributes agent calls to the originating assistant request and verifies approved proposal commands inside a rollback boundary. The assistant checks the installed SLAI factory manifest for additional agents without starting them. Structured task adapters consult the host's installed Governance gate. The standalone launcher does not provision an enforcement authority.
+
+The assistant has four per-project modes (Disabled, Manual, Assisted, Proactive) and opt-in, project-scoped learning controls; see [assistance modes](docs/USER_GUIDE.md#assistance-modes-and-learning). In every mode a change waits for approval.
 
 See [assistant usage](docs/USER_GUIDE.md#reviewing-assistant-work) and the [integration evidence and outstanding requirements](docs/SLAI_INTEGRATION.md). From the SLAI root, run `python -m applications.SPADRA.tests.benchmark_assistant` to reproduce the spatial and proposal-retention workloads.

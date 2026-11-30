@@ -48,7 +48,9 @@ TOL = GT.DEFAULT_TOL
 STATES = ("resolved", "split", "merged", "deleted", "ambiguous", "unresolved")
 _LOCK = threading.RLock()
 _CACHE: "OrderedDict[str, Topology]" = OrderedDict()
-CACHE_SIZE = 32
+CACHE_SIZE = 32                                                           # topologies kept at least ...
+MAX_CACHE = 1024                                                          # ... and at most (memory bound); reconcile sizes the cache to twice the tracked elements within these limits
+_limit = CACHE_SIZE
 
 
 # ----------------------------------------------------------------------------------------------------------------------- the element's geometry
@@ -102,7 +104,7 @@ def topology_of(project: Any, oid: str) -> tuple[Topology, str]:
     top = GT.build_topology(vertices, faces, TOL)
     with _LOCK:
         _CACHE[fp] = top
-        while len(_CACHE) > CACHE_SIZE:
+        while len(_CACHE) > _limit:
             _CACHE.popitem(last=False)
     return top, fp
 
@@ -182,19 +184,51 @@ def describe(snap: FaceSnap) -> dict[str, Any]:
 
 
 # ----------------------------------------------------------------------------------------------------------------------- SGEO persistent face ids
-def _sgeo_faces(project: Any, oid: str) -> list[dict[str, Any]]:
-    """SGEO's persistent faces of the element (analytic boxes and what was derived from them by subdivision, local extrusion and bevel), in the element's local frame."""
-    try:
-        faces = project.model.face_references(oid)
-    except Exception:                                                     # noqa: BLE001 - an element SGEO cannot give faces for (an extrusion mesh, a family) simply has none
-        return []
+def _face_cache(project: Any) -> dict[str, list[dict[str, Any]]] | None:
+    """SGEO faces already read for this model revision (the project cache is emptied by every command, undo and redo, and the key names the revision as well)."""
+    cache = getattr(project, "_cache", None)
+    return cache.setdefault(("georef-sgeo-faces", project.model.revision), {}) if isinstance(cache, dict) else None
+
+
+def _rows_to_faces(rows: Mapping[str, Any]) -> list[dict[str, Any]]:
     out = []
-    for fid, row in faces.items():
+    for fid, row in rows.items():
         try:
             out.append({"id": fid, "parent": row.get("parent"), "center": tuple(float(c) for c in row["center"]), "normal": GT._unit(row["normal"])})
         except (KeyError, TypeError, ValueError, TopologyError):
             continue
     return out
+
+
+def _sgeo_faces(project: Any, oid: str) -> list[dict[str, Any]]:
+    """SGEO's persistent faces of the element (analytic boxes and what was derived from them by subdivision, local extrusion and bevel), in the element's local frame.
+    Read once per element and model revision; callers must not change the returned list."""
+    cache = _face_cache(project)
+    if cache is not None and oid in cache:
+        return cache[oid]
+    try:
+        out = _rows_to_faces(project.model.face_references(oid))
+    except Exception:                                                     # noqa: BLE001 - an element SGEO cannot give faces for (an extrusion mesh, a family) simply has none
+        out = []
+    if cache is not None:
+        cache[oid] = out
+    return out
+
+
+def _prime_sgeo_faces(project: Any, oids: Sequence[str]) -> None:
+    """Read the SGEO faces of many elements with one evaluation of the modifier graph. ``face_references`` evaluates every modifier of the scene on each call, so n elements used to
+    cost n scene evaluations (quadratic in a scene with many modifiers); an SGEO without ``face_references_many`` is simply asked element by element, as before."""
+    cache = _face_cache(project)
+    many = getattr(project.model, "face_references_many", None)
+    need = [o for o in oids if cache is not None and o not in cache]
+    if not need or many is None:
+        return
+    try:
+        rows = many(need)
+    except Exception:                                                     # noqa: BLE001 - fall back to the one-by-one path, which reports per element
+        return
+    for oid in need:
+        cache[oid] = _rows_to_faces(rows.get(oid) or {})
 
 
 def _sgeo_signature(faces: Sequence[Mapping[str, Any]]) -> str:
@@ -621,9 +655,13 @@ def rebind(project: Any, p: Mapping[str, Any]) -> dict[str, Any]:
 def reconcile(project: Any) -> None:
     """Called by ``Project.execute`` after every model command: every element that has references is re-resolved against its edited geometry, inside the same transaction.
     A reference that cannot be followed is *marked*, never dropped; a damaged mesh marks its references ``unresolved`` instead of failing the user's command."""
-    for oid in tracked_ids(project):
-        if E.alive(project, oid):
-            reconcile_element(project, oid)
+    global _limit
+    ids = tracked_ids(project)
+    _limit = min(MAX_CACHE, max(CACHE_SIZE, 2 * len(ids)))                  # a cache smaller than the tracked set would rebuild every topology on every command
+    alive = [oid for oid in ids if E.alive(project, oid)]
+    _prime_sgeo_faces(project, alive)
+    for oid in alive:
+        reconcile_element(project, oid)
 
 
 def reconcile_element(project: Any, oid: str) -> dict[str, Any]:

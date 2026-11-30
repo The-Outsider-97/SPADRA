@@ -86,6 +86,24 @@ class PropertyWorkflow(unittest.TestCase):
         self.assertEqual(data["rows"][0]["custom:Rating"], "EI90")
         self.assertIn("custom:Rating", [c["key"] for c in data["columns"]])
 
+    def test_schedule_hidden_columns_make_a_schedule_narrower(self):
+        self.wall()
+        schedule = self.cmd("view.add_schedule", category="wall")["id"]
+        before = [c["key"] for c in self.project.schedule(schedule)["columns"]]
+        self.assertIn("omniclass_21", before)
+        self.cmd("view.set_schedule", id=schedule, key="hidden_columns", value="*empty*, volume, name")
+        data = self.project.schedule(schedule)
+        keys = [c["key"] for c in data["columns"]]
+        self.assertNotIn("omniclass_21", keys)                      # empty classification column: gone
+        self.assertNotIn("volume", keys)                            # named column: gone, and so is its total
+        self.assertNotIn("volume", data["totals"])
+        self.assertIn("name", keys)                                 # the row identity is never hidden
+        self.assertEqual(data["count"], 1)
+        with self.assertRaises(Exception):
+            self.cmd("view.set_schedule", id=schedule, key="hidden_columns", value="no_such_column")
+        self.project.undo()
+        self.assertEqual([c["key"] for c in self.project.schedule(schedule)["columns"]], before)
+
     def test_curtainwall_new_editable_controls(self):
         cw = self.cmd("model.add_curtainwall", start=[0, 0], end=[6000, 0], level=self.level, height=3000)["id"]
         panel = self.project.properties({"model": cw})

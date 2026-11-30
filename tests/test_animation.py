@@ -56,6 +56,13 @@ class Animated(unittest.TestCase):
         self.assertEqual(self.p.scene_data(time=3.0), static)
         self.assertIsNone(self.p.animation_data()["animation"])
 
+    def test_an_animated_scene_keeps_how_the_still_scene_paints_each_object(self):
+        self.animate()
+        still = next(o for o in self.p.scene_data()["objects"] if o["id"] == self.a)
+        moved = next(o for o in self.p.scene_data(time=1.0)["objects"] if o["id"] == self.a)
+        self.assertTrue(still["layer_colors"])
+        self.assertEqual(moved["layer_colors"], still["layer_colors"])                   # layered walls, roofs and profile-coloured parts do not turn plain when animated
+
     # ------------------------------------------------------------------------------------------------------------------ evaluation
     def test_a_linear_translation_moves_the_wall_by_exactly_the_interpolated_amount(self):
         base = z_range(self.p.scene_data(), self.a)

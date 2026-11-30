@@ -612,6 +612,29 @@ def agents_health(app: SpadraApp, req: Request) -> Any:
         return HUB.health()
 
 
+@router.route("GET", "/api/communication")
+def communication_status(app: SpadraApp, req: Request) -> Any:
+    """Whether SPADRA can send through SLAI Communication and, if not, what the operator or host still has to provide; the send ledger when it can. Read-only, no secrets."""
+    from . import comm_authorization as CA
+    with app.lock:
+        report = CA.status()
+        bridge = CA._SHARED.get("bridge")
+        return {**report, "ledger": bridge.entries() if bridge is not None else []}
+
+
+@router.route("POST", "/api/communication/cancel")
+def communication_cancel(app: SpadraApp, req: Request) -> Any:
+    """Cancel an undelivered ledger entry (final, and effective at the next policy check, including the one just before delivery)."""
+    from . import comm_authorization as CA
+    body = req.json()
+    entry = text(body.get("entry"), "entry", 64)
+    with app.lock:
+        bridge = CA._SHARED.get("bridge")
+        if bridge is None:
+            raise Conflict("SPADRA is not connected to SLAI Communication", hint="The operator configures it and the host registers a delivery route; see GET /api/communication")
+        return bridge.cancel(entry, text(body.get("reason") or "cancelled in SPADRA", "reason", 200))
+
+
 @router.route("GET", "/api/simulation")
 def simulation_status(app: SpadraApp, req: Request) -> Any:
     from . import simulation_bridge as SB
@@ -890,6 +913,60 @@ def assistant_approve(app: SpadraApp, req: Request) -> Any:
         message = app.commits.approve(text(body.get("proposal"), "proposal", 80), expected_revision=expected,
                                       confirm_high_risk=boolean(body.get("confirm_high_risk", False), "confirm_high_risk"))
         return {"message": message, "project": app.require().summary()}
+
+
+@router.route("GET", "/api/assistant/mode")
+def assistant_mode(app: SpadraApp, req: Request) -> Any:
+    """The project's assistance mode (disabled, manual, assisted, proactive), what each means, and the learning report. Saved in the project file."""
+    from . import assistance as AS
+    with app.lock:
+        return AS.get(app.require())
+
+
+@router.route("POST", "/api/assistant/mode")
+def assistant_set_mode(app: SpadraApp, req: Request) -> Any:
+    """Choose the mode. A setting, not an edit: the revision does not move, Undo leaves it alone, and no proposal becomes stale. Turning assistance off withdraws
+    the proposals still waiting."""
+    from . import assistance as AS
+    body = req.json()
+    with app.lock:
+        return AS.set_mode(app.require(), body.get("mode"))
+
+
+@router.route("GET", "/api/assistant/suggestions")
+def assistant_suggestions(app: SpadraApp, req: Request) -> Any:
+    """What the mode offers for the current selection (``selection`` = comma-separated element ids): nothing in Disabled and Manual, findings on the selection in
+    Assisted, those and new findings elsewhere in Proactive. Read-only."""
+    from . import assistance as AS
+    raw = text(req.query.get("selection") or "", "selection", 4000, empty=True)
+    ids = [i for i in raw.split(",") if i][:50]
+    with app.lock:
+        return AS.suggestions(app.require(), ids)
+
+
+@router.route("POST", "/api/assistant/suggestions/feedback")
+def assistant_suggestion_feedback(app: SpadraApp, req: Request) -> Any:
+    """Dismiss a suggestion, say you acted on it, or restore the dismissed ones (``outcome`` dismissed, acted or restore)."""
+    from . import assistance as AS
+    body = req.json()
+    with app.lock:
+        return AS.feedback(app.require(), body.get("key"), body.get("outcome"))
+
+
+@router.route("GET", "/api/assistant/learning")
+def assistant_learning(app: SpadraApp, req: Request) -> Any:
+    from . import assistance as AS
+    with app.lock:
+        return AS.learning_report(app.require())
+
+
+@router.route("POST", "/api/assistant/learning")
+def assistant_learning_set(app: SpadraApp, req: Request) -> Any:
+    """Turn learning on or off for this project, set the retention, forget one kind (``forget``) or erase every count (``reset``: true)."""
+    from . import assistance as AS
+    body = req.json()
+    with app.lock:
+        return AS.learning_set(app.require(), enabled=body.get("enabled"), retention_days=body.get("retention_days"), forget=body.get("forget"), reset=body.get("reset"))
 
 
 @router.route("POST", "/api/assistant/reject")
@@ -1186,6 +1263,69 @@ def reconstruct_run(app: SpadraApp, req: Request) -> Any:
         return RC.run(source, body.get("options"), body.get("corrections"), project=project)
 
 
+@router.route("POST", "/api/reconstruct/topology")
+def reconstruct_topology(app: SpadraApp, req: Request) -> Any:
+    """Topology of a reconstruction (``model`` = the result of ``/api/reconstruct/run``): walls joined within a bound, rooms as faces of the wall graph, free ends, and *proposed*
+    closing walls. ``accept`` lists closure ids to include as inferred walls; the returned ``model`` feeds ``reconstruct.build``. Read-only; nothing is invented unless accepted."""
+    from . import recon_topology as RT
+    body = req.json()
+    model = RC.validate_model(body.get("model"))
+    accept = body.get("accept", [])
+    if not isinstance(accept, list) or not all(isinstance(a, str) for a in accept):
+        raise BadRequest("accept must be a list of closure ids")
+    return RT.analyse(model, body.get("options"), accept=accept)
+
+
+# ----------------------------------------------------------------------------------------------------------------- geometry references and supervised execution
+@router.route("GET", "/api/refs/{id}")
+def refs_of(app: SpadraApp, req: Request) -> Any:
+    """Every persistent geometry reference of an element (world coordinates, metres) with its state and history, and the element's faces with the reference id where bound."""
+    from . import georef as GR
+    with app.lock:
+        project = app.require()
+        oid = req.params["id"]
+        return {"element": oid, "revision": project.revision, "references": GR.list_refs(project, oid), "topology": GR.faces_listing(project, oid), "findings": GR.check(project, oid)}
+
+
+@router.route("POST", "/api/refs/pick")
+def refs_pick(app: SpadraApp, req: Request) -> Any:
+    """What lies under a ray (``origin``, ``direction``) or under a viewer pixel (``camera`` + ``x``, ``y``): the element, the face/edge/vertex and its persistent id when bound.
+    The viewer highlights this identity; it never invents its own. Read-only."""
+    from . import coords as CO, georef as GR
+    body = req.json()
+    with app.lock:
+        project = app.require()
+        if body.get("camera") is not None:
+            try:
+                cam = CO.camera_from_dict(body["camera"])
+                origin, direction = cam.ray(float(body["x"]), float(body["y"]))
+            except (CO.CoordError, KeyError, TypeError, ValueError) as exc:
+                raise BadRequest(f"Bad pick request: {exc}") from exc
+            body = {**body, "origin": list(origin), "direction": list(direction)}
+        return {"revision": project.revision, **GR.pick(project, body)}
+
+
+@router.route("POST", "/api/exec/run")
+def exec_run(app: SpadraApp, req: Request) -> Any:
+    """Run a geometry command through the supervised pipeline (preflight, isolated execution, kernel validation, constraints, controlled repair, commit/rollback). ``dry_run``
+    verifies without committing; a proposed repair is applied only when its id comes back as ``confirm_repair``. The answer lists every stage and what was not checked."""
+    from . import supervised as SV
+    body = req.json()
+    op = text(body.get("command"), "command", 60)
+    expected = integer(body["expected_revision"], "expected_revision", 0, 2**31) if body.get("expected_revision") is not None else None
+    with app.lock:
+        project = app.require()
+        if expected is not None and expected != project.revision:
+            raise Conflict(f"expected revision {expected}, the project is at {project.revision}", hint="Reload and run again")
+        try:
+            out = SV.run(project, op, body.get("params", {}), constraints=body.get("constraints") or [], allow_reference_changes=body.get("allow_reference_changes") or [],
+                         dry_run=bool(body.get("dry_run", False)), confirm_repair=body.get("confirm_repair"), max_shift=body.get("max_shift"))
+        except Exception as exc:
+            app.diagnostics.record(f"exec.run:{op}", exc, project=project.name, revision=project.revision)
+            raise
+        return {**out, "project": project.summary()}
+
+
 @router.route("POST", "/api/modifier/predict")
 def modifier_predict(app: SpadraApp, req: Request) -> Any:
     """The deterministic prediction for a model modifier, without running the kernel: cheap enough to call on every keystroke (``analysis.predicted`` of a full preview
@@ -1444,5 +1584,7 @@ def plugins(app: SpadraApp, req: Request) -> Any:
 
 from .profiler import api as _profiler_api                              # noqa: E402  (registers /api/profiler/* on this router)
 _profiler_api.register(router)
+from .modeller import api as _modeller_api                              # noqa: E402  (registers /api/modeller/* on this router)
+_modeller_api.register(router)
 from .regulations import api as _regulation_api                         # noqa: E402  (registers /api/regulation/* on this router)
 _regulation_api.register(router)

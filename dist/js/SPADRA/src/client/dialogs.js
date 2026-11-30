@@ -5,6 +5,7 @@ import { appearanceControls, applyAppearance, DEFAULT_APPEARANCE, normaliseAppea
 import { openDialog, promptDialog, toast } from "../../../tools/web/src/ui.js";
 import { flatten } from "./store.js";
 import { analysisOfError, renderImpact } from "./impact_panel.js";
+import { refusalReasons, repairText } from "./repair_ui.js";
 const KEY = "spadra.appearance";
 /** Contextual '+' on a selected BIM face; Properties remains the editor for layers already placed. */
 export async function addLayerDialog(store, id, category, side) {
@@ -465,7 +466,8 @@ export function modifierDialog(store, operation) {
         css: { width: "100%", height: "200px", border: "1px solid var(--hairline)", background: "var(--surface)", borderRadius: "10px" } });
     const status = h("p", { class: "muted", text: "Computing the modifier geometry from a scratch project…" });
     const impact = h("div", { attrs: { "aria-live": "polite", "aria-label": "Geometric impact" }, css: { display: "grid", gap: ".4rem" } });
-    box.append(visual, status, impact);
+    const repairBox = h("div", { attrs: { "aria-live": "polite", "aria-label": "Why the kernel refused, and a repair" }, css: { display: "grid", gap: ".4rem" } });
+    box.append(visual, status, impact, repairBox);
     let serial = 0, timeout;
     const showPreview = (before, after) => {
         const projected = (mesh) => mesh.vertices.map(v => [(v[0] ?? 0) * 0.8660254 - (v[1] ?? 0) * 0.8660254,
@@ -570,8 +572,41 @@ export function modifierDialog(store, operation) {
             ...(independentCopy?.checked ? { independent_copy: true } : {}),
             ...(drawingId ? { drawing: drawingId } : {}) };
     };
+    /** After a refusal: ask the supervised pipeline (read-only dry run) what went wrong in plain terms and whether a repair passes every check on a copy. The repair is applied only
+     *  when the person presses the button; it is one undo step. */
+    const offerRepair = async (params, ticket) => {
+        if (!is3d)
+            return;
+        try {
+            const answer = await store.api.post("/exec/run", { command: "model.modifier", params, dry_run: true, expected_revision: store.project?.revision });
+            if (ticket !== serial)
+                return;
+            const reasons = refusalReasons(answer), proposal = answer.proposal;
+            const apply = h("button", { class: "btn primary", type: "button", text: "Apply with this repair" });
+            apply.addEventListener("click", () => {
+                if (!proposal)
+                    return;
+                apply.disabled = true;
+                void store.runConfirmed("model.modifier", params, proposal.id).then(async (done) => {
+                    if (!done?.committed) {
+                        apply.disabled = false;
+                        return;
+                    }
+                    toast(`${operation[0]?.toUpperCase()}${operation.slice(1)} applied with the repair.`, { kind: "ok", action: { label: "Undo", run: () => { void store.undo(); } } });
+                    const id = done.result?.id;
+                    if (id)
+                        await store.select({ kind: "model", ids: [id] });
+                    handle.close(true);
+                });
+            });
+            repairBox.replaceChildren(...(reasons.length ? [h("p", { text: `What went wrong: ${reasons.join(" ")}` })] : []), ...(proposal ? [h("p", { text: `A repair was tried on a copy and passed every check: ${repairText(proposal)}` }), apply]
+                : [h("p", { class: "muted", text: "No safe repair was found. The project is unchanged." })]));
+        }
+        catch { /* the message above already says what the kernel refused */ }
+    };
     const updatePreview = async () => {
         const ticket = ++serial;
+        repairBox.replaceChildren();
         const params = payload();
         if (!params) {
             status.textContent = "Enter valid finite numbers before applying the modifier.";
@@ -609,6 +644,7 @@ export function modifierDialog(store, operation) {
                 visual.replaceChildren();
                 status.textContent = `Geometry refused: ${error instanceof Error ? error.message : String(error)}`;
                 renderImpact(impact, analysisOfError(error), { refused: "The kernel refused this modifier; no analysis is available." });
+                void offerRepair(params, ticket);
             }
             return false;
         }

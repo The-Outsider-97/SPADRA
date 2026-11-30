@@ -5,6 +5,26 @@
 import { h, labelled, s } from "../../../tools/web/src/dom.js";
 import { openDialog, toast } from "../../../tools/web/src/ui.js";
 import { openable } from "./store.js";
+/** One recorded change of a wall, in words (what the server did to bring the walls together; every one is bounded and listed). */
+export function changeText(c) {
+    const n = (v) => (typeof v === "number" ? String(Math.round(v * 100) / 100) : String(v ?? ""));
+    switch (c["change"]) {
+        case "axis_aligned": return `straightened onto the ${n(c["axis"])} axis (turned ${n(c["rotated_deg"])}°)`;
+        case "shared_line": return `moved ${n(c["shifted_mm"])} mm onto the line of a parallel wall`;
+        case "merged": return `merged with ${n(c["with_wall"])} (same line, overlapping)`;
+        case "joined": return `${c["end"] === "a" ? "start" : "end"} joined to ${n(c["to"])} (moved ${n(c["moved_mm"])} mm, ${n(c["junction"])} junction)`;
+        default: return Object.entries(c).map(([k, v]) => `${k} ${n(v)}`).join(", ");
+    }
+}
+/** How a wall of the given state is drawn. Colour is never the only cue: observed is a solid centre line, reconstructed dashed, inferred dotted. */
+export function wallStateStyle(state) {
+    switch (state) {
+        case "inferred": return { colour: "#7b3fb0", dash: "dotted", label: "inferred (not in the drawing)" };
+        case "reconstructed": return { colour: "#c2610f", dash: "dashed", label: "adjusted" };
+        case "unresolved_end": return { colour: "#c2610f", dash: "solid", label: "an end meets nothing" };
+        default: return { colour: "#c2610f", dash: "solid", label: "as drawn" };
+    }
+}
 const pct = (v) => `${Math.round(v * 100)} %`;
 const toBase64 = (buffer) => { let bin = ""; const bytes = new Uint8Array(buffer); for (let i = 0; i < bytes.length; i += 0x8000)
     bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000)); return btoa(bin); };
@@ -17,6 +37,11 @@ export async function reconstructDialog(store) {
     const drawings = openable(store.tree).filter((n) => n.open?.kind === "drawing");
     let data = "", kind = "raster", imageUrl = "", model = null, busy = false;
     const corrections = { dimensions: {}, remove: [], openings: {}, walls: {} };
+    let topo = null, topoSeq = 0;
+    const accepted = new Set();
+    const useTopo = h("input", { type: "checkbox", attrs: { "aria-label": "Join wall ends and check rooms" } });
+    useTopo.checked = true;
+    const topoBox = h("div", {});
     const file = h("input", { type: "file", attrs: { accept: ".png,.jpg,.jpeg,.tif,.tiff,.pdf,image/png,image/jpeg,image/tiff,application/pdf", "aria-label": "Plan image or PDF" } });
     const drawing = h("select", { attrs: { "aria-label": "Drawing of this project" } }, h("option", { value: "", text: "—" }), ...drawings.map((n) => h("option", { value: n.open?.id ?? "", text: n.label })));
     const unit = h("select", { attrs: { "aria-label": "Unit of the printed dimensions" } }, ...[["auto", "Detect"], ["mm", "Millimetres"], ["cm", "Centimetres"], ["m", "Metres"]].map(([v, t]) => h("option", { value: v, text: t })));
@@ -51,6 +76,7 @@ export async function reconstructDialog(store) {
                 body["data"] = data;
             model = await store.api.post("/reconstruct/run", body);
             show();
+            await refreshTopology(true);
         }
         catch (error) {
             status.textContent = `Detection failed: ${error instanceof Error ? error.message : String(error)}`;
@@ -66,9 +92,13 @@ export async function reconstructDialog(store) {
             stage.replaceChildren();
             return;
         }
-        const pts = [...m.overlay.segments.flatMap((q) => [q.a, q.b])];
-        const W = m.source.width ?? (Math.max(...pts.map((p) => p[0] ?? 0), 1) + 50), H = m.source.height ?? (Math.max(...pts.map((p) => p[1] ?? 0), 1) + 50);
-        stage.setAttribute("viewBox", `0 0 ${W} ${H}`);
+        // A picture has a known size and starts at 0. A drawing of this project has none: its plan sits wherever the drawing put it (the y axis is flipped into picture space, so it is usually
+        // negative), and the view must be fitted to everything drawn or most of the plan lies outside it.
+        const pts = [...m.overlay.segments.flatMap((q) => [q.a, q.b]), ...m.dimensions.flatMap((d) => [d.p, d.q]), ...m.walls.flatMap((w) => [px(m, w.start), px(m, w.end)])];
+        const xs = pts.map((p) => p[0] ?? 0), ys = pts.map((p) => p[1] ?? 0);
+        const x0 = m.source.width === null ? Math.min(...xs, 0) - 25 : 0, y0 = m.source.height === null ? Math.min(...ys, 0) - 25 : 0;
+        const W = m.source.width ?? (Math.max(...xs, 1) + 25 - x0), H = m.source.height ?? (Math.max(...ys, 1) + 25 - y0);
+        stage.setAttribute("viewBox", `${x0} ${y0} ${W} ${H}`);
         const stroke = Math.max(W, H) / 500;
         const nodes = [];
         if (layers.source && imageUrl)
@@ -80,14 +110,31 @@ export async function reconstructDialog(store) {
         if (layers.rooms)
             for (const r of m.spaces)
                 nodes.push(s("polygon", { attrs: { points: r.polygon.map((p) => px(m, p).join(",")).join(" "), fill: "#2677c9", "fill-opacity": 0.14, stroke: "#2677c9", "stroke-width": stroke * 0.8 } }));
+        const walls = topo ? topo.model.walls : m.walls;
         if (layers.walls)
-            for (const w of m.walls) {
-                const a = px(m, w.start), b = px(m, w.end);
-                nodes.push(s("line", { attrs: { x1: a[0], y1: a[1], x2: b[0], y2: b[1], stroke: corrections.remove.includes(w.id) ? "#b0b0b0" : "#c2610f", "stroke-width": Math.max(stroke, w.thickness_mm / (m.frame?.scale ?? 1)), "stroke-opacity": 0.45, "stroke-linecap": "butt" } }));
+            for (const w of walls) {
+                const a = px(m, w.start), b = px(m, w.end), st = wallStateStyle(w.evidence?.topology?.state);
+                const dash = st.dash === "dashed" ? `${stroke * 5},${stroke * 3}` : st.dash === "dotted" ? `${stroke * 1.2},${stroke * 2.4}` : "";
+                nodes.push(s("line", { attrs: { x1: a[0], y1: a[1], x2: b[0], y2: b[1], stroke: corrections.remove.includes(w.id) ? "#b0b0b0" : st.colour, "stroke-width": Math.max(stroke, w.thickness_mm / (m.frame?.scale ?? 1)), "stroke-opacity": 0.45, "stroke-linecap": "butt" } }));
+                nodes.push(s("line", { attrs: { x1: a[0], y1: a[1], x2: b[0], y2: b[1], stroke: st.colour, "stroke-width": stroke * 1.1, "stroke-dasharray": dash } }));
                 nodes.push(s("text", { attrs: { x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2, "font-size": stroke * 9, fill: "#7a3a05" }, text: w.id }));
             }
+        if (topo && layers.rooms)
+            for (const r of topo.topology.rooms)
+                nodes.push(s("polygon", { attrs: { points: r.polygon.map((p) => px(m, p).join(",")).join(" "), fill: "none", stroke: r.state === "inferred" ? "#7b3fb0" : "#1e8f4e", "stroke-width": stroke * 1.4, "stroke-dasharray": r.state === "inferred" ? `${stroke * 1.2},${stroke * 2.4}` : "" } }));
+        if (topo && layers.walls) {
+            for (const c of topo.topology.closures)
+                if (!c.accepted) {
+                    const a = px(m, c.start), b = px(m, c.end);
+                    nodes.push(s("line", { attrs: { x1: a[0], y1: a[1], x2: b[0], y2: b[1], stroke: "#7b3fb0", "stroke-width": stroke * 1.4, "stroke-opacity": 0.6, "stroke-dasharray": `${stroke * 1.2},${stroke * 2.4}` } }));
+                }
+            for (const e of topo.topology.free_ends) {
+                const c = px(m, e.at);
+                nodes.push(s("circle", { attrs: { cx: c[0], cy: c[1], r: stroke * 5, fill: "none", stroke: "#c0392b", "stroke-width": stroke * 1.6 } }));
+            }
+        }
         if (layers.openings)
-            for (const w of m.walls) {
+            for (const w of walls) {
                 const a = px(m, w.start), b = px(m, w.end), L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, ux = (b[0] - a[0]) / L, uy = (b[1] - a[1]) / L;
                 for (const o of w.openings) {
                     const c = o.offset_mm / (m.frame?.scale ?? 1), half = o.width_mm / (m.frame?.scale ?? 1) / 2;
@@ -102,6 +149,60 @@ export async function reconstructDialog(store) {
             }
         stage.replaceChildren(...nodes);
     };
+    /** The detected model without what the person marked for removal: the one input of the topology check and of Generate. */
+    const kept = () => {
+        const m = model;
+        if (!m)
+            return null;
+        return { ...m, walls: m.walls.filter((w) => !corrections.remove.includes(w.id)).map((w) => ({ ...w, openings: w.openings.filter((o) => !corrections.remove.includes(o.id)) })) };
+    };
+    const refreshTopology = async (reset) => {
+        if (reset)
+            accepted.clear();
+        const seq = ++topoSeq, base = kept();
+        if (!base || !useTopo.checked || !base.walls.length) {
+            topo = null;
+            renderTopo();
+            draw();
+            return;
+        }
+        try {
+            const out = await store.api.post("/reconstruct/topology", { model: base, accept: [...accepted] });
+            if (seq !== topoSeq)
+                return;
+            topo = out;
+        }
+        catch (error) {
+            if (seq !== topoSeq)
+                return;
+            topo = null;
+            status.textContent = `Wall connections could not be checked: ${error instanceof Error ? error.message : String(error)}`;
+        }
+        renderTopo();
+        draw();
+    };
+    const renderTopo = () => {
+        const t = topo;
+        if (!t) {
+            topoBox.replaceChildren(h("p", { class: "muted", text: useTopo.checked ? "The connections are checked after Detect." : "Walls will be generated exactly as detected: ends are not joined and rooms are not checked." }));
+            return;
+        }
+        const tp = t.topology, adjusted = t.model.walls.filter((w) => w.evidence?.topology?.state === "reconstructed");
+        const closeCell = (c) => `${c.from.join(", ") || "—"}${c.to ? ` → ${c.to}` : ""}`;
+        topoBox.replaceChildren(h("p", { text: `${tp.junctions.length} junctions · ${tp.rooms.length} rooms closed by the walls · ${tp.free_ends.length} wall ends meet nothing · ${adjusted.length} walls adjusted` }), h("p", { class: "muted", text: "Solid line: as drawn. Dashed: adjusted by a bounded, listed change. Dotted purple: a closing wall that is not in the drawing. Red ring: an end that meets nothing. Nothing is added unless you tick it." }), ...(t.diagnostics.filter((d) => d.severity === "error").map((d) => h("p", {}, h("span", { class: "badge risk", text: d.severity }), h("span", { text: ` ${d.message}` })))), ...(tp.closures.length ? [h("table", { class: "schedule", attrs: { "aria-label": "Proposed closing walls" } }, h("thead", {}, h("tr", {}, ["Add", "Id", "Kind", "Length (mm)", "Closes", "Suggested"].map((x) => h("th", { text: x })))), h("tbody", {}, tp.closures.map((c) => {
+                const box = h("input", { type: "checkbox", attrs: { "aria-label": `Add closing wall ${c.id}` } });
+                box.checked = c.accepted;
+                box.addEventListener("change", () => { if (box.checked)
+                    accepted.add(c.id);
+                else
+                    accepted.delete(c.id); void refreshTopology(false); });
+                return h("tr", {}, h("td", {}, box), h("td", { text: c.id }), h("td", { text: c.kind }), h("td", { class: "num", text: String(Math.round(c.length_mm)) }), h("td", { text: closeCell(c) }), h("td", { text: c.proposed ? "yes" : "" }));
+            }))),
+            h("div", { css: { display: "flex", gap: ".5rem", alignItems: "center" } }, h("button", { class: "btn", type: "button", text: "Add the suggested closing walls", on: { click: () => { accepted.clear(); for (const id of tp.proposal.chosen)
+                        accepted.add(id); void refreshTopology(false); } } }), h("span", { class: "muted", text: tp.proposal.optimal ? "The suggestion is exact (every combination was tried)." : "The suggestion is a rule of thumb, not guaranteed best." })),] : []), ...(adjusted.length ? [h("details", {}, h("summary", { text: `Adjusted walls (${adjusted.length})` }), h("ul", {}, adjusted.map((w) => h("li", { text: `${w.id}: ${(w.evidence?.topology?.changes ?? []).map(changeText).join("; ")}` }))))] : []), ...(tp.free_ends.length ? [h("details", {}, h("summary", { text: `Ends that meet nothing (${tp.free_ends.length})` }), h("ul", {}, tp.free_ends.map((e) => h("li", { text: `${e.wall} ${e.end} at ${e.at.map((v) => Math.round(v)).join(", ")} mm` }))))] : []));
+    };
+    useTopo.addEventListener("change", () => { void refreshTopology(true); });
+    renderTopo();
     const show = () => {
         const m = model;
         if (!m)
@@ -122,7 +223,7 @@ export async function reconstructDialog(store) {
             const rm = (id) => {
                 const box = h("input", { type: "checkbox", attrs: { "aria-label": `Remove ${id}` } });
                 box.checked = corrections.remove.includes(id);
-                box.addEventListener("change", () => { corrections.remove = box.checked ? [...corrections.remove, id] : corrections.remove.filter((x) => x !== id); status.textContent = "Removal marked: press Re-run to apply."; draw(); });
+                box.addEventListener("change", () => { corrections.remove = box.checked ? [...corrections.remove, id] : corrections.remove.filter((x) => x !== id); status.textContent = "Removal marked: press Re-run to apply."; draw(); void refreshTopology(true); });
                 return box;
             };
             const rows = [h("tr", {}, h("th", { attrs: { scope: "row" }, text: `${w.id} wall` }), h("td", { class: "num", text: `${Math.round(Math.hypot(w.end[0] - w.start[0], w.end[1] - w.start[1]))} × ${w.thickness_mm}` }), h("td", { class: "num", text: pct(w.confidence) }), h("td", { text: "two parallel faces" }), h("td", {}, rm(w.id)))];
@@ -166,10 +267,18 @@ export async function reconstructDialog(store) {
             toast("Nothing was detected to generate.", { kind: "info" });
             return undefined;
         }
-        const kept = { ...m, walls: m.walls.filter((w) => !corrections.remove.includes(w.id)).map((w) => ({ ...w, openings: w.openings.filter((o) => !corrections.remove.includes(o.id)) })) };
+        let base = kept() ?? m;
+        if (useTopo.checked) {
+            await refreshTopology(false);
+            if (!topo) {
+                toast("The wall connections could not be checked. Untick “Join wall ends and check rooms” to generate the walls exactly as detected.", { kind: "error" });
+                return undefined;
+            }
+            base = topo.model;
+        }
         const minimum = Number(minConf.value) || 0;
         if (target.value !== "drawing") {
-            const out = await store.run("reconstruct.build", { model: kept, height: Number(height.value) || 3, min_confidence: minimum });
+            const out = await store.run("reconstruct.build", { model: base, height: Number(height.value) || 3, min_confidence: minimum });
             if (!out)
                 return undefined;
             const r = out.result;
@@ -181,14 +290,14 @@ export async function reconstructDialog(store) {
                 toast("There is no drawing to write into.", { kind: "error" });
                 return undefined;
             }
-            const out = await store.run("reconstruct.draw", { drawing: view, model: kept, origin_mm: [0, 0] });
+            const out = await store.run("reconstruct.draw", { drawing: view, model: base, origin_mm: [0, 0] });
             if (!out)
                 return undefined;
             toast("The plan was written to the drawing on layers A-WALL, A-OPEN and A-ROOM.", { kind: "ok", action: { label: "Undo", run: () => { void store.undo(); } } });
         }
         return true;
     };
-    const body = h("div", { css: { display: "grid", gap: ".7rem" } }, h("p", { class: "muted", text: "Dimensions printed on the plan set the scale and are imposed on the walls through the constraint solver. Nothing is created until you press Generate." }), h("div", { css: { display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(14rem,1fr))", gap: ".6rem" } }, labelled("Plan image or PDF", file), labelled("…or a drawing of this project", drawing), labelled("Unit of printed dimensions", unit), labelled("Scale override (mm per pixel)", scaleBox)), h("div", { css: { display: "flex", gap: ".5rem" } }, h("button", { class: "btn primary", type: "button", text: "Detect", on: { click: () => { void run(); } } }), h("button", { class: "btn", type: "button", text: "Re-run with corrections", on: { click: () => { void run(); } } })), status, toggles, stage, summary, diagnostics, h("h3", { text: "Dimensions" }), dimTable, h("h3", { text: "Walls and openings" }), wallTable, h("details", {}, h("summary", { text: "What this does not read" }), h("ul", {}, caps.limits.map((l) => h("li", { text: l })))), h("div", { css: { display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(14rem,1fr))", gap: ".6rem" } }, labelled("Generate", target), labelled("Wall height (m)", height), labelled("Minimum confidence (0–1)", minConf)));
+    const body = h("div", { css: { display: "grid", gap: ".7rem" } }, h("p", { class: "muted", text: "Dimensions printed on the plan set the scale and are imposed on the walls through the constraint solver. Nothing is created until you press Generate." }), h("div", { css: { display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(14rem,1fr))", gap: ".6rem" } }, labelled("Plan image or PDF", file), labelled("…or a drawing of this project", drawing), labelled("Unit of printed dimensions", unit), labelled("Scale override (mm per pixel)", scaleBox)), h("div", { css: { display: "flex", gap: ".5rem" } }, h("button", { class: "btn primary", type: "button", text: "Detect", on: { click: () => { void run(); } } }), h("button", { class: "btn", type: "button", text: "Re-run with corrections", on: { click: () => { void run(); } } })), status, toggles, stage, summary, diagnostics, h("h3", { text: "Wall connections" }), h("label", { class: "muted" }, useTopo, " Join wall ends and check rooms"), topoBox, h("h3", { text: "Dimensions" }), dimTable, h("h3", { text: "Walls and openings" }), wallTable, h("details", {}, h("summary", { text: "What this does not read" }), h("ul", {}, caps.limits.map((l) => h("li", { text: l })))), h("div", { css: { display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(14rem,1fr))", gap: ".6rem" } }, labelled("Generate", target), labelled("Wall height (m)", height), labelled("Minimum confidence (0–1)", minConf)));
     const handle = openDialog({ title: "Reconstruct from a 2D plan", size: "wide", body, actions: [{ label: "Generate", kind: "primary", run: generate }] });
     await handle.result;
     if (imageUrl)

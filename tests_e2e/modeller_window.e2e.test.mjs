@@ -1,0 +1,131 @@
+// End-to-end test of the Modeller window: the real server, the real built client, a real browser.
+//   npm run build            (the server serves dist/)
+//   node --test tests_e2e/modeller_window.e2e.test.mjs
+import { after, before, describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { createServer } from "node:net";
+import { chromium } from "playwright";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const SLAI = process.env.SPADRA_SLAI_ROOT ?? resolve(HERE, "..", "..", "..");
+const PYTHON = process.env.PYTHON ?? (process.platform === "win32" ? "python" : "python3");
+const VIEWPORT = { width: 1672, height: 941 };
+
+let server, browser, page, base, dataDir;
+const problems = [];
+
+const freePort = () => new Promise((ok, fail) => { const s = createServer(); s.once("error", fail); s.listen(0, "127.0.0.1", () => { const { port } = s.address(); s.close(() => ok(port)); }); });
+
+async function startServer() {
+  dataDir = mkdtempSync(join(tmpdir(), "spadra-e2e-mdwin-"));
+  server = spawn(PYTHON, ["-m", "applications.SPADRA", "--no-browser", "--port", String(await freePort()), "--data-dir", dataDir], { cwd: SLAI, stdio: ["ignore", "pipe", "pipe"] });
+  let out = "";
+  return new Promise((ok, fail) => {
+    const timer = setTimeout(() => fail(new Error(`SPADRA did not start:\n${out}`)), 30000);
+    server.stdout.on("data", (d) => { out += d; const m = /Open\s*:\s*(http\S+)/.exec(out); if (m) { clearTimeout(timer); ok(m[1]); } });
+    server.stderr.on("data", (d) => { out += d; });
+    server.on("exit", (code) => { clearTimeout(timer); fail(new Error(`SPADRA exited (${code}):\n${out}`)); });
+  });
+}
+
+const api = (path, init) => page.evaluate(async ([p, i]) => {
+  const r = await fetch(`/api${p}`, { ...(i ?? {}), headers: { "X-SLAI-Spadra": "1", "Content-Type": "application/json" }, credentials: "same-origin" });
+  return (await r.json()).data;
+}, [path, init]);
+
+const settle = (ms = 350) => page.waitForTimeout(ms);
+const root = () => page.locator(".pf-root");
+const box = async (locator) => (await locator.boundingBox());
+const near = (a, b, tolerance, what) => assert.ok(Math.abs(a - b) <= tolerance, `${what}: ${a} is not within ${tolerance} of ${b}`);
+const state = () => root().getAttribute("data-state");
+const menuTab = (name) => page.getByRole("tab", { name, exact: true });
+
+/** Open Modeller from Plug-ins and start from a template in the dialog that comes first. */
+async function openModeller(template = "Twisted tower") {
+  await menuTab("Plug-ins").click();
+  const button = page.locator(".ribbon .tool", { hasText: "Modeller" }).first();
+  await page.waitForFunction(() => { const b = [...document.querySelectorAll(".ribbon .tool")].find((x) => x.textContent?.includes("Modeller")); return b && !b.disabled; });
+  await button.click();
+  const dialog = page.locator("dialog[open]"); await dialog.waitFor();
+  await dialog.getByLabel("Starting point").selectOption({ label: new RegExp(template) }).catch(async () => { await dialog.getByLabel("Starting point").selectOption({ index: 1 }); });
+  await dialog.getByRole("button", { name: "Start" }).click();
+  await root().waitFor(); await settle(700);
+}
+
+/** The share of canvas pixels that differ from the corner pixel (the background): nonzero only when something was drawn. */
+const inked = () => page.locator(".md-canvas").evaluate((c) => { const g = c.getContext("2d"); const d = g.getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (Math.abs(d[i] - d[0]) + Math.abs(d[i + 1] - d[1]) + Math.abs(d[i + 2] - d[2]) > 30) n++; return n / (d.length / 4); });
+
+before(async () => {
+  const url = await startServer();
+  base = new URL(url).origin;
+  browser = await chromium.launch({ ...(process.env.SPADRA_CHROMIUM ? { executablePath: process.env.SPADRA_CHROMIUM } : {}) });
+  page = await browser.newPage({ viewport: VIEWPORT });
+  page.on("pageerror", (e) => problems.push(`pageerror: ${e.message}`));
+  page.on("console", (m) => { if (m.type() === "error") problems.push(`console: ${m.text()} ${m.location().url}`); });
+  await page.goto(url);
+  await page.getByRole("button", { name: "New Project", exact: true }).click();
+  await page.getByRole("button", { name: "Create" }).click();
+  await page.getByRole("treeitem", { name: /^3D Model/ }).first().waitFor(); await settle();
+});
+
+after(async () => {
+  await browser?.close();
+  server?.kill();
+  if (dataDir) rmSync(dataDir, { recursive: true, force: true });
+});
+
+describe("the Modeller window", () => {
+  it("opens from Plug-ins as a pop-up and draws the model", async () => {
+    await openModeller();
+    assert.equal(await root().count(), 1);
+    assert.equal(await state(), "normal");
+    const b = await box(root());
+    near(b.width, VIEWPORT.width * 0.75, 4, "width"); near(b.height, VIEWPORT.height * 0.75, 4, "height");
+    assert.ok((await inked()) > 0.02, "the tower is drawn on the canvas");
+  });
+
+  it("minimises, maximises and restores without losing the model", async () => {
+    await root().getByRole("button", { name: "Maximize Modeller" }).click(); await settle();
+    assert.equal(await state(), "max");
+    await root().getByRole("button", { name: "Minimize Modeller" }).click(); await settle();
+    assert.equal(await state(), "min");
+    await root().getByRole("button", { name: "Restore Modeller" }).click(); await settle(500);
+    assert.equal(await state(), "normal");
+    assert.ok((await inked()) > 0.02);
+  });
+
+  it("changing a parameter regenerates the model, and Undo takes it back", async () => {
+    const before = await page.locator(".md-canvas").evaluate((c) => c.toDataURL());
+    await root().getByRole("tab", { name: "Parameters" }).click();
+    await root().locator(".pf-row", { hasText: "Twist" }).locator(".pf-value").click();
+    const dialog = page.locator("dialog[open]"); await dialog.waitFor();
+    await dialog.getByRole("textbox").fill("180"); await dialog.getByRole("button", { name: "Apply" }).click(); await settle(700);
+    const changed = await page.locator(".md-canvas").evaluate((c) => c.toDataURL());
+    assert.notEqual(changed, before, "the picture changed");
+    await root().getByRole("tab", { name: "Edit" }).click();
+    await root().getByRole("button", { name: "Undo" }).click(); await settle(700);
+    assert.equal(await page.locator(".md-canvas").evaluate((c) => c.toDataURL()), before, "undo restored the picture");
+  });
+
+  it("a click on the model selects a face, and nothing went wrong in the console", async () => {
+    const b = await box(page.locator(".md-canvas"));
+    await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2); await settle();
+    assert.match(await root().locator(".pf-status-bar").innerText(), /1 faces? selected/);
+    assert.deepEqual(problems, []);
+  });
+
+  it("closes cleanly, leaving the project as it was", async () => {
+    await root().getByRole("button", { name: "Close Modeller" }).click();
+    const dialog = page.locator("dialog[open]");
+    if (await dialog.count()) await dialog.getByRole("button", { name: /Close without saving|Save and close/ }).first().click().catch(() => undefined);
+    await settle();
+    if (await page.locator("dialog[open]").count()) await page.locator("dialog[open]").getByRole("button", { name: "Close without saving" }).click();
+    await settle();
+    assert.equal(await root().count(), 0);
+  });
+});

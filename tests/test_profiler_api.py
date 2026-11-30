@@ -18,7 +18,7 @@ class ProfilerApi(ServerCase):
     def test_registry_is_honest(self):
         items = {i["id"]: i for i in self.api.get("/api/plugins")["plugins"]}
         self.assertEqual(items["profiler"]["state"], "ready")
-        for k in ("modeller", "modelpainter", "presentator"):
+        for k in ("modelpainter", "presentator"):                 # Modeller is now part of SPADRA: tests/test_modeller_api.py checks its entry
             self.assertEqual(items[k]["state"], "missing", k)
             self.assertIn("not part of this installation", items[k]["reason"])
         self.assertEqual(items["cadcon"]["state"], "separate")
