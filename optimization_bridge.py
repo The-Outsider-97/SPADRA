@@ -22,7 +22,7 @@ from ..tools.validation import choice, number
 
 from . import elements as E
 from . import structural as S
-from .agent_hub import HUB
+from .agent_hub import HUB, invoke_task
 from .engineering_bridge import BRIDGE as STEM
 
 VARIABLES = ("depth", "width")
@@ -85,7 +85,7 @@ def optimize_beam(project: Any, oid: str, p: Mapping[str, Any]) -> dict[str, Any
                "constraints": [{"name": "max_deflection_m", "sense": "<=", "rhs": limit, "function": lambda a: deflection(a[variable + "_mm"])}]}
     agent = HUB.require("optimization")
     with HUB.timed("Optimization Agent", "optimize") as call:
-        answer = agent.optimize({"problem": problem, "max_evaluations": MAX_EVALUATIONS, "time_limit_seconds": 30})
+        answer = invoke_task(agent, {"problem": problem, "max_evaluations": MAX_EVALUATIONS, "time_limit_seconds": 30})
         call["request_id"] = answer.get("run_id")
     HUB.record("STEM Agent", f"engineering_analysis.beam_response ({evaluations['n']} evaluations for the constraint)", None)
     solution = answer.get("solution") or {}

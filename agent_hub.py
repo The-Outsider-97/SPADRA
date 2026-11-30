@@ -9,13 +9,17 @@ A reason for **not** using an agent is written only from a decision (what SPADRA
 the agent is for. Whether an agent imports on a given computer is never written down here, because it differs from one computer to the next and
 a sentence copied from the machine SPADRA was built on goes stale. ``python -m applications.SPADRA --check`` observes it, on the computer in front of you.
 
-SPADRA builds its agents directly and calls ``perform_task``. It does not go through ``AgentFactory`` and does not call ``BaseAgent.execute``, so the
-SLAI Governance Agent (which installs a gate on ``execute``) is neither started nor consulted by SPADRA; see the ``governance`` row.
+SPADRA builds its application agents lazily. Structured requests use the host's installed SLAI Governance gate when present.
+The standalone launcher does not issue identities or install a Governance service.
 """
 from __future__ import annotations
 
+from collections import deque
+from contextlib import contextmanager
+from contextvars import ContextVar
 import importlib
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 try:
@@ -73,9 +77,7 @@ SPECS: tuple[AgentSpec, ...] = (
     AgentSpec(key="privacy", label="Privacy Agent", section="14.13", module="privacy_agent", cls="PrivacyAgent",
               why_not="No verified service identified; the assistant sends agents only the selection it is given."),
     AgentSpec(key="governance", label="Governance Agent", module="governance_agent", cls="GovernanceAgent",
-              why_not="Not used on purpose. SLAI installs its governance gate on BaseAgent.execute; SPADRA calls perform_task on agents it builds itself, so its calls do not "
-                      "pass that gate and SPADRA does not start the agent. What SPADRA sends agents is geometry and engineering quantities, and a simulation makes one "
-                      "STEM call per step: running every call through a gate that evaluates and durably records it would add cost, and no service SPADRA needs."),
+              why_not="The standalone app does not start a Governance Agent. Structured agent tasks consult the SLAI gate installed by the host, including its output release policy."),
     AgentSpec(key="alignment", label="Alignment Agent", section="14.13", module="alignment_agent", cls="AlignmentAgent",
               why_not="No verified service for SPADRA was identified. SLAI's own dependency profile lists PyTorch as required for it (AgentFactory.DEFAULT_DEPENDENCY_PROFILES)."),
     AgentSpec(key="execution", label="Execution Agent", section="14.13", module="execution_agent", cls="ExecutionAgent",
@@ -110,24 +112,81 @@ def _build_animation(module: Any) -> Any:
     return module.AnimationAgent()
 
 
+def invoke_task(agent, request):
+    """Apply the host's execution and release policy to the exact native task."""
+    from ..tools.errors import Forbidden
+    try:
+        from src.agents.governance.agent_gate import GovernanceDenied, installed_gate
+    except ModuleNotFoundError as exc:
+        if exc.name not in {"src.agents.governance", "src.agents.governance.agent_gate"}:
+            raise
+        gate = None
+    else:
+        gate = installed_gate()
+    if gate is None:
+        if "governance_context" in request:
+            raise Forbidden("The requested governance context requires an installed SLAI gate")
+        return agent.perform_task(request)
+    name = agent.name
+    try:
+        with gate.execution(name, request) as decision:
+            result = agent.perform_task(request)
+            if installed_gate() is not gate:
+                raise Forbidden("The governance authority changed during the task")
+            return gate.after(name, request, result, decision)
+    except GovernanceDenied as exc:
+        raise Forbidden("SLAI Governance denied the agent operation") from exc
+
+
+class CallTrace(deque):
+    """Request-local diagnostic rows and the total observed before truncation."""
+    def __init__(self):
+        super().__init__(maxlen=200)
+        self.total = 0
+
+    def append(self, row):
+        super().append(row)
+        self.total += 1
+
+
+class _CallHistory(list):
+    """Fan out rows appended by the shared hub to the active request trace."""
+    def __init__(self, capture):
+        super().__init__()
+        self.capture = capture
+
+    def append(self, row):
+        super().append(row)
+        trace = self.capture.get()
+        if trace is not None:
+            trace.append(row)
+
+
 class Hub(AgentHub):
     """The shared hub plus SPADRA's specification table. Loads the integrated agents once, on first use, and records every call SPADRA makes to one
     (so the assistant reports only real calls)."""
 
     def __init__(self) -> None:
         super().__init__(SPECS)
+        self._capture = ContextVar("spadra_call_capture", default=None)
+        self.calls = _CallHistory(self._capture)
         self.register_factory("stem", _build_stem)
         self.register_factory("animation", _build_animation)
         self.register_factory("provenance", self._build_provenance)
-        self._provenance_store: str | None = None
 
-    def configure_provenance(self, store_path: Any) -> None:
-        """Where the Provenance Agent keeps its lineage graph (beside SPADRA's own data, not inside the SLAI checkout). Must be set before the agent first loads."""
-        self._provenance_store = str(store_path)
+    @contextmanager
+    def capture_calls(self):
+        """Collect the latest calls for one synchronous assistant operation."""
+        rows = CallTrace()
+        token = self._capture.set(rows)
+        try:
+            yield rows
+        finally:
+            self._capture.reset(token)
 
-    def _build_provenance(self, module: Any) -> Any:
-        config = {"store_path": self._provenance_store} if self._provenance_store else None
-        return module.ProvenanceAgent(self.shared_memory(), None, config)
+    @staticmethod
+    def _build_provenance(module):
+        raise RuntimeError("Provenance requires the open application's data directory")
 
     def health(self) -> dict[str, Any]:
         """How SPADRA's agent calls have gone this session: per agent and operation the number of calls, failures and the latency (mean, 95th percentile,
@@ -144,7 +203,7 @@ class Hub(AgentHub):
             return out
         try:
             with self.timed("Observability Agent", "latency summary") as call:
-                report = agent.perform_task({"task_name": "spadra_agent_calls", "agent_name": "SPADRA", "operation_name": "agent_call_latency", "latencies": samples})
+                report = invoke_task(agent, {"task_name": "spadra_agent_calls", "agent_name": "SPADRA", "operation_name": "agent_call_latency", "latencies": samples})
                 call["request_id"] = report.get("trace_id")
             subjects = (report.get("performance") or {}).get("subjects") or {}
             summary = {k: {"samples": v["latency"]["sample_count"], "mean_ms": v["latency"]["mean_ms"], "p95_ms": v["latency"]["percentiles_ms"].get("95"),
@@ -155,20 +214,44 @@ class Hub(AgentHub):
             out["observability"] = {"used": False, "reason": f"{type(exc).__name__}: {exc}"[:300]}
         return out
 
-    def status(self) -> list[dict[str, Any]]:
+    @staticmethod
+    def discovered_agents():
+        """Read the installed factory's source manifest on demand without starting new agents."""
+        try:
+            from src.agents.governance.agent_manifest import factory_specs, public_actions
+        except ModuleNotFoundError as exc:
+            if exc.name not in {"src", "src.agents", "src.agents.governance", "src.agents.governance.agent_manifest"}:
+                raise
+            return []
+        package = importlib.util.find_spec(AGENTS_PACKAGE)
+        if package is None or not package.submodule_search_locations:
+            return []
+        directory = Path(next(iter(package.submodule_search_locations)))
+        rows = []
+        for key, spec in sorted(factory_specs(directory).items()):
+            if key in BY_KEY:
+                continue
+            actions = public_actions(directory, spec)
+            rows.append({"key": key, "label": spec["class_name"], "section": "", "integrated": False,
+                         "present": bool(actions), "available": None, "declared_actions": actions,
+                         "why_not": "Registered by the installed SLAI factory. SPADRA has no verified task adapter for this agent."})
+        return rows
+
+    def status(self, provenance_hub=None) -> list[dict[str, Any]]:
         out = []
         for s in SPECS:
             row: dict[str, Any] = {"key": s.key, "label": s.label, "section": s.section, "integrated": s.integrated, "present": self.present(s.key)}
             if s.integrated:
-                row["available"] = self.available(s.key)
+                hub = provenance_hub if s.key == "provenance" and provenance_hub is not None else self
+                row["available"] = hub.available(s.key)
                 row["purpose"] = s.purpose
                 if not row["available"]:
-                    row["reason"] = self.reason(s.key) or "not importable"
+                    row["reason"] = hub.reason(s.key) or "not importable"
             else:
                 row["available"] = None                       # not imported: SPADRA has no adapter for it, so it is not asked
                 row["why_not"] = s.why_not
             out.append(row)
-        return out
+        return out + self.discovered_agents()
 
 
 # What each agent *role* named for parametric design, reconstruction and impact work does in SPADRA. The host owns state, the operation graph, execution and commits; an agent may only
@@ -187,16 +270,17 @@ ROLES: tuple[dict[str, Any], ...] = (
 )
 
 
-def roles() -> list[dict[str, Any]]:
+def roles(provenance_hub=None) -> list[dict[str, Any]]:
     """The role table with each agent's availability probed now (an agent that is not integrated is not imported)."""
     out = []
     for r in ROLES:
         row = dict(r)
         key = r["agent"]
         row["present"] = bool(key) and HUB.present(key)
-        row["available"] = HUB.available(key) if key and r["agent_calls"] else None
+        hub = provenance_hub if key == "provenance" and provenance_hub is not None else HUB
+        row["available"] = hub.available(key) if key and r["agent_calls"] else None
         if row["available"] is False:
-            row["reason"] = HUB.reason(key)
+            row["reason"] = hub.reason(key)
         if key and not r["agent_calls"]:
             row["why_not"] = BY_KEY[key].why_not
         out.append(row)

@@ -21,6 +21,7 @@ the *domain adapter*: which SPADRA operations are significant, how a command bec
 """
 from __future__ import annotations
 
+from collections import deque
 import contextlib
 import contextvars
 import hashlib
@@ -130,10 +131,12 @@ class SpadraProvenance:
         self._lock = threading.RLock()
         self._ledger: Any = None
         self._ledger_project: str | None = None
-        self._pending: list[dict[str, Any]] = []
+        self._pending: dict[str, deque] = {}
         self._last_error: str | None = None
-        self._agent: Any = None
-        self._agent_tried = False
+        from .agent_hub import AgentHub, BY_KEY
+        self.agent_hub = AgentHub([BY_KEY["provenance"]])
+        self.agent_hub.register_factory("provenance", lambda module: module.ProvenanceAgent(
+            None, None, {"store_path": str(self.dir / "lineage.json"), "publish_shared_memory": False}))
         self._mirror_failures = 0
         key = os.environ.get("SPADRA_PROVENANCE_KEY")
         self._hmac_key = key.encode("utf-8") if key else None
@@ -151,15 +154,7 @@ class SpadraProvenance:
         return self._ledger_cls is not None
 
     def _agent_or_none(self) -> Any:
-        if not self._agent_tried:
-            self._agent_tried = True
-            try:
-                from .agent_hub import HUB
-                HUB.configure_provenance(self.dir / "lineage.json")
-                self._agent = HUB.load("provenance")
-            except Exception:                                                         # noqa: BLE001 - the agent is an enhancement: the ledger stands without it
-                self._agent = None
-        return self._agent
+        return self.agent_hub.load("provenance")
 
     def _path(self, project_id: str) -> Path:
         return self.dir / f"{project_id}.jsonl"
@@ -200,7 +195,7 @@ class SpadraProvenance:
         eid = event_id or f"{pid}:r{rev.get('after', rev.get('at', project.revision))}:{kind}:{_digest([subject, body])[:12]}"
         event = {"project": pid, "event_id": eid, "kind": kind, "actor": who, "subject": dict(subject or {}), "revision": rev, "causes": all_causes, "payload": body}
         with self._lock:
-            self._pending.append(event)
+            self._pending.setdefault(pid, deque()).append(event)
             return self._flush(project)
 
     def _flush(self, project: Any) -> dict[str, Any] | None:
@@ -208,11 +203,10 @@ class SpadraProvenance:
         if self._ledger_cls is None:
             self._last_error = self._import_error
             return None
-        while self._pending:
-            event = self._pending[0]
-            if event["project"] != str(project.manifest["id"]):
-                self._pending.pop(0)                                # an event of a project that is no longer the open one cannot be written to this ledger
-                continue
+        pid = str(project.manifest["id"])
+        pending = self._pending.get(pid)
+        while pending:
+            event = pending[0]
             try:
                 ledger = self._open(project)
                 agent = self._agent_or_none()
@@ -225,16 +219,18 @@ class SpadraProvenance:
                 else:
                     last = ledger.append(event_id=event["event_id"], kind=event["kind"], actor=event["actor"], subject=event["subject"], revision=event["revision"],
                                          causes=event["causes"], payload=event["payload"])
-                self._pending.pop(0)
+                pending.popleft()
                 self._last_error = None
             except Exception as exc:                                  # noqa: BLE001 - history must never break modelling; the state says what is unrecorded
                 kind = type(exc).__name__
                 if kind in ("ProvenanceValidationError", "ProvenanceConflictError"):
-                    self._pending.pop(0)                              # a malformed event can never succeed: drop it, but say so
+                    pending.popleft()                              # a malformed event can never succeed: drop it, but say so
                     self._last_error = f"an event was refused and dropped ({kind}: {str(exc)[:160]})"
                     continue
                 self._last_error = f"{kind}: {str(exc)[:200]}"
                 break
+        if not pending:
+            self._pending.pop(pid, None)
         return last
 
     def ready(self, project: Any) -> bool:
@@ -246,7 +242,7 @@ class SpadraProvenance:
                 ledger = self._open(project)
                 if self._pending:
                     self._flush(project)
-                return not self._pending and bool(ledger.writable())
+                return not self._pending.get(str(project.manifest["id"])) and bool(ledger.writable())
             except Exception as exc:                                  # noqa: BLE001
                 self._last_error = f"{type(exc).__name__}: {str(exc)[:200]}"
                 return False
@@ -338,7 +334,7 @@ class SpadraProvenance:
     # ------------------------------------------------------------------------------------------------------------------ queries
     def status(self, project: Any | None) -> dict[str, Any]:
         base = {"available": self.available, "agent": self._agent_or_none() is not None if self.available else False, "signed": self._hmac_key is not None,
-                "mirror_failures": self._mirror_failures, "pending": len(self._pending), "last_error": self._last_error}
+                "mirror_failures": self._mirror_failures, "pending": len(self._pending.get(str(project.manifest["id"]), ())) if project else sum(map(len, self._pending.values())), "last_error": self._last_error}
         if not self.available:
             return {**base, "state": "unavailable", "reason": self._import_error, "hint": "Start SPADRA inside a SLAI checkout that contains src/agents/provenance"}
         if project is None:
@@ -346,7 +342,7 @@ class SpadraProvenance:
         with self._lock:
             ledger = self._open(project)
             head = ledger.head()
-            state = "degraded" if self._pending or self._last_error else "ok"
+            state = "degraded" if base["pending"] or self._last_error else "ok"
             return {**base, "state": state, "records": head["seq"], "head": head,
                     "note": "Hash-chained and append-only. It shows the history is consistent and unchanged since it was written; it does not show who wrote it"
                             + ("" if self._hmac_key is None else " (records are HMAC-signed)") + "."}

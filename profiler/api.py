@@ -1,6 +1,6 @@
 """Profiler's HTTP API. Thin, like the rest of SPADRA's routes: unpack, call, return. The rules live in ``session``, ``sdrw_io`` and ``transfer``.
 
-Open profiles live in memory (``session.STORE``); the file on disk changes only when the person saves. Sending to the model is one SPADRA command, so the
+Open profiles live in memory for the running application; the file on disk changes only when the person saves. Sending to the model is one SPADRA command, so the
 model either gets the whole result or is left exactly as it was.
 """
 from __future__ import annotations
@@ -17,7 +17,7 @@ from . import transfer as T
 from . import validate as V
 from .errors import ProfilerConflict, ProfilerError, ProfilerNotFound
 from .model import Sketch
-from .session import OPERATIONS, STORE, Session
+from .session import OPERATIONS, Session
 
 UNITS = ("mm", "cm", "m", "in", "ft")
 
@@ -78,7 +78,7 @@ def register(router) -> None:
         with app.lock:
             profiles, auto = _dirs(app)
             return {"templates": TP.listing(), "units": list(UNITS), "operations": sorted(k for k in OPERATIONS), "kinds": list(T.KINDS), "modes": list(T.MODES),
-                    "open": [s.status() for s in STORE.all()], "profiles": _saved_profiles(app), "folders": {"profiles": str(profiles), "autosave": str(auto)},
+                    "open": [s.status() for s in app.profile_sessions.all()], "profiles": _saved_profiles(app), "folders": {"profiles": str(profiles), "autosave": str(auto)},
                     "recoverable": IO.recoverable(auto), "purposes": list(V.PURPOSES) if hasattr(V, "PURPOSES") else [],
                     "project": ({"open": True, "unit": app.project.manifest["unit"], "name": app.project.name,
                                  "levels": [{"id": l["id"], "name": l.get("name")} for l in app.project.manifest.get("levels", [])]} if app.project else {"open": False})}
@@ -88,7 +88,7 @@ def register(router) -> None:
         b = req.json()
         unit = choice(b.get("unit") or (app.project.manifest["unit"] if app.project else "mm"), UNITS, "unit")
         with app.lock:
-            S = STORE.add(TP.build(choice(b.get("template", "blank"), tuple(k for k in TP.TEMPLATES), "template"), text(b.get("name", "Profile"), "name", 80), unit, b.get("values")))
+            S = app.profile_sessions.add(TP.build(choice(b.get("template", "blank"), tuple(k for k in TP.TEMPLATES), "template"), text(b.get("name", "Profile"), "name", 80), unit, b.get("values")))
             S.meta["autosave_dir"] = str(_dirs(app)[1])
             return created(_view(S))
 
@@ -115,7 +115,7 @@ def register(router) -> None:
             else:
                 S, rep = IO.open_file(_resolve(app, text(b.get("path"), "path", 1024)))
             S.meta["autosave_dir"] = str(_dirs(app)[1])
-            STORE.add(S)
+            app.profile_sessions.add(S)
             return {**_view(S), "report": rep}
 
     @router.route("POST", "/api/profiler/import")
@@ -141,19 +141,19 @@ def register(router) -> None:
                     dest.unlink(missing_ok=True)
                 raise
             S.meta["autosave_dir"] = str(_dirs(app)[1])
-            STORE.add(S)
+            app.profile_sessions.add(S)
             return {**_view(S), "report": rep}
 
     @router.route("GET", "/api/profiler/{sid}")
     def profiler_state(app: SpadraApp, req: Request) -> Any:
         with app.lock:
-            return _view(STORE.get(req.params["sid"]))
+            return _view(app.profile_sessions.get(req.params["sid"]))
 
     @router.route("POST", "/api/profiler/{sid}/op")
     def profiler_op(app: SpadraApp, req: Request) -> Any:
         b = req.json()
         with app.lock:
-            S = STORE.get(req.params["sid"])
+            S = app.profile_sessions.get(req.params["sid"])
             name = text(b.get("op"), "op", 60)
             args = b.get("args") or {}
             if not isinstance(args, dict):
@@ -169,20 +169,20 @@ def register(router) -> None:
     @router.route("POST", "/api/profiler/{sid}/undo")
     def profiler_undo(app: SpadraApp, req: Request) -> Any:
         with app.lock:
-            S = STORE.get(req.params["sid"])
+            S = app.profile_sessions.get(req.params["sid"])
             return {**S.undo_last(), **_view(S)}
 
     @router.route("POST", "/api/profiler/{sid}/redo")
     def profiler_redo(app: SpadraApp, req: Request) -> Any:
         with app.lock:
-            S = STORE.get(req.params["sid"])
+            S = app.profile_sessions.get(req.params["sid"])
             return {**S.redo_last(), **_view(S)}
 
     @router.route("POST", "/api/profiler/{sid}/repeat")
     def profiler_repeat(app: SpadraApp, req: Request) -> Any:
         b = req.json()
         with app.lock:
-            S = STORE.get(req.params["sid"])
+            S = app.profile_sessions.get(req.params["sid"])
             out = S.repeat(b.get("overrides"))
             return {**out, **{k: v for k, v in _view(S).items() if k != "status"}}
 
@@ -191,7 +191,7 @@ def register(router) -> None:
     def profiler_save(app: SpadraApp, req: Request) -> Any:
         b = req.json()
         with app.lock:
-            S = STORE.get(req.params["sid"])
+            S = app.profile_sessions.get(req.params["sid"])
             path = _resolve(app, text(b["path"], "path", 1024)) if b.get("path") else None
             res = IO.save(S, path, overwrite=b.get("overwrite"), force=boolean(b.get("force", False), "force"))
             IO.discard_autosave(S)
@@ -200,7 +200,7 @@ def register(router) -> None:
     @router.route("POST", "/api/profiler/{sid}/autosave")
     def profiler_autosave(app: SpadraApp, req: Request) -> Any:
         with app.lock:
-            S = STORE.get(req.params["sid"])
+            S = app.profile_sessions.get(req.params["sid"])
             return {"autosaved": IO.autosave(S, _dirs(app)[1]), "status": S.status()}
 
     @router.route("POST", "/api/profiler/{sid}/import")
@@ -223,7 +223,7 @@ def register(router) -> None:
 
     def _import_into(app, sid: str, path: str, b: dict) -> Any:
         with app.lock:
-            S = STORE.get(sid)
+            S = app.profile_sessions.get(sid)
             sk, rep = IO.import_file(path, unit=b.get("unit"))
             if boolean(b.get("insert", False), "insert"):
                 with S.lock:
@@ -242,7 +242,7 @@ def register(router) -> None:
             new = Session(sk)
             new.dirty, new.saved_digest = True, None
             new.meta["autosave_dir"] = str(_dirs(app)[1])
-            STORE.add(new)
+            app.profile_sessions.add(new)
             return {"imported": rep, **_view(new)}
 
     @router.route("POST", "/api/profiler/{sid}/export")
@@ -250,7 +250,7 @@ def register(router) -> None:
         b = req.json()
         fmt = choice(b.get("format", "sdrw"), ("sdrw", "svg", "dxf"), "format")
         with app.lock:
-            S = STORE.get(req.params["sid"])
+            S = app.profile_sessions.get(req.params["sid"])
             path = _resolve(app, text(b.get("path"), "path", 1024))
             over = boolean(b.get("overwrite", False), "overwrite")
             return IO.save_copy(S, path, overwrite=over) if fmt == "sdrw" else IO.export_drawing(S, path, fmt, overwrite=over)
@@ -259,7 +259,7 @@ def register(router) -> None:
     def profiler_report(app: SpadraApp, req: Request) -> Any:
         b = req.json()
         with app.lock:
-            S = STORE.get(req.params["sid"])
+            S = app.profile_sessions.get(req.params["sid"])
             purpose = choice(b.get("purpose", "drafting"), tuple(getattr(V, "PURPOSES", ("drafting",))), "purpose")
             if b.get("path"):
                 return IO.export_report(S, _resolve(app, text(b["path"], "path", 1024)), choice(b.get("format", "html"), ("html", "md", "json"), "format"),
@@ -270,11 +270,11 @@ def register(router) -> None:
     def profiler_close(app: SpadraApp, req: Request) -> Any:
         b = req.json()
         with app.lock:
-            S = STORE.get(req.params["sid"])
+            S = app.profile_sessions.get(req.params["sid"])
             if S.dirty and not boolean(b.get("discard", False), "discard"):
                 raise ProfilerConflict("the profile has unsaved changes", details={"unsaved": True, "name": S.sk.d["name"]})
             IO.discard_autosave(S, _dirs(app)[1])
-            STORE.close(S.id)
+            app.profile_sessions.close(S.id)
             return {"closed": S.id}
 
     # ------------------------------------------------------------------------------------------------ hand-off
@@ -287,7 +287,7 @@ def register(router) -> None:
     def profiler_check(app: SpadraApp, req: Request) -> Any:
         b = req.json()
         with app.lock:
-            S = STORE.get(req.params["sid"])
+            S = app.profile_sessions.get(req.params["sid"])
             return S.run("check", {"purpose": b.get("purpose", "drafting"), **{k: b[k] for k in ("axis", "gap_tol") if k in b}})["result"]
 
     @router.route("POST", "/api/profiler/{sid}/send")
@@ -297,7 +297,7 @@ def register(router) -> None:
         kind = choice(b.get("kind"), T.KINDS, "kind")
         close = boolean(b.get("close", False), "close")
         with app.lock:
-            S = STORE.get(req.params["sid"])
+            S = app.profile_sessions.get(req.params["sid"])
             project = app.require()
             payload = T.prepare(S, kind, _options(b, project))
             expected = b.get("expected_revision")
@@ -308,7 +308,7 @@ def register(router) -> None:
                     res["close_blocked"] = "the profile has unsaved changes"
                 else:
                     IO.discard_autosave(S, _dirs(app)[1])
-                    STORE.close(S.id)
+                    app.profile_sessions.close(S.id)
                     res["closed"] = True
             return res
 
@@ -326,7 +326,7 @@ def register(router) -> None:
             if not isinstance(link, dict) or link.get("tool") != "profiler":
                 raise ProfilerError("this object was not made from a Profiler profile")
             if b.get("sid"):
-                S = STORE.get(text(b["sid"], "sid", 64))
+                S = app.profile_sessions.get(text(b["sid"], "sid", 64))
             else:
                 sk, _ = T.source_sketch(link)
                 S = Session(sk)

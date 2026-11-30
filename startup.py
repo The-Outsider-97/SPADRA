@@ -213,6 +213,11 @@ def check_agents() -> list[Finding]:
     for spec in SPECS:
         if not spec.integrated:
             continue
+        if spec.key == "provenance":
+            probe = HUB.probe(spec.key)
+            out.append(Finding("Agent: Provenance Agent", "ok" if probe["importable"] else "warn",
+                               probe.get("error") or "imports; initialized with the application data directory"))
+            continue
         loaded = HUB.load(spec.key) is not None
         out.append(Finding(f"Agent: {spec.label}", "ok" if loaded else "warn", "imports" if loaded else (HUB.reason(spec.key) or "does not import"),
                            "" if loaded else "SPADRA still starts; the features that use it report why they are unavailable."))

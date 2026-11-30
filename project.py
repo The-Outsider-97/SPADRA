@@ -23,6 +23,7 @@ import json
 import math
 import re
 import shutil
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -143,6 +144,7 @@ class Undo:
     before: Any
     manifest: Any = None                       # the project structure (sheets, levels, views) as it was, so a sheet can be undone too
     extra: dict = field(default_factory=dict)  # other documents the same command changed (key -> the document as it was): a tag follows its element, a level takes its plan
+    assets: tuple[dict, dict] | None = None  # byte strings are immutable and shared with the project
 
 
 @dataclass
@@ -543,14 +545,60 @@ class Project:
         extra, self._touched = self._touched, {}
         revision_before = self.revision
         self.manifest["revision"] = self.revision + 1
-        self.undo_stack.append(Undo(label, key, before, manifest_before, extra))
-        del self.undo_stack[:-self.undo_depth]
-        self.redo_stack.clear()
+        entry = Undo(label, key, before, manifest_before, extra)
+        group = getattr(self, "_group_before", None)
+        if group is None:
+            self.undo_stack.append(entry)
+            del self.undo_stack[:-self.undo_depth]
+            self.redo_stack.clear()
+        else:
+            if self._individual_entries is not None:
+                self._individual_entries.append(entry)
+            group.setdefault(key, before)
+            for other, snapshot in extra.items():
+                group.setdefault(other, snapshot)
         self.dirty = True
         self._cache.clear()
         if self.observers:
             self._notify({"kind": "command", "op": op, "label": label, "before": revision_before, "after": self.revision, "raw_params": params, "result": result})
         return {"revision": self.revision, "result": result}
+
+    @contextmanager
+    def command_group(self, label: str, *, individual_undo: bool = False):
+        """Keep the first snapshot of each touched document until execution and verification finish."""
+        if getattr(self, "_group_before", None) is not None:
+            raise Conflict("A project command group is already active")
+        before = {}
+        manifest = _clone(self.manifest)
+        drawings = dict(self.drawings)
+        assets = dict(self.reports), dict(self.snapshots)
+        self._individual_entries = [] if individual_undo else None
+        self._group_before = before
+        completed = False
+        try:
+            yield
+            completed = True
+        finally:
+            individual_entries = self._individual_entries
+            self._individual_entries = self._group_before = None
+            for vid in self.drawings.keys() - drawings.keys():
+                before["drawing:" + vid] = None
+            for vid in drawings.keys() - self.drawings.keys():
+                before.setdefault("drawing:" + vid, drawings[vid])
+            if before:
+                key = next(iter(before))
+                entry = Undo(label, key, before.pop(key), manifest, before, assets)
+                if completed:
+                    self.undo_stack.extend(individual_entries or [entry])
+                    del self.undo_stack[:-self.undo_depth]
+                    self.redo_stack.clear()
+                else:
+                    revision = self.revision
+                    self._swap(entry)
+                    self.manifest["revision"] = revision + 1
+                    self._notify({"kind": "undo", "label": label, "before": revision, "after": self.revision})
+            elif not completed:
+                self.reports, self.snapshots = assets
 
     def touch(self, key: str) -> None:
         """Say that the running command is about to change a document other than its own (``"model"`` or ``"drawing:<view id>"``), so Undo and a
@@ -569,11 +617,13 @@ class Project:
     def _restore(self, key: str, doc: Any) -> None:
         if key == "model":
             self.model = doc
+        elif doc is None:
+            self.drawings.pop(key.split(":", 1)[1], None)
         else:
             self.drawings[key.split(":", 1)[1]] = doc
 
     def _current(self, key: str) -> Any:
-        return self.model if key == "model" else self.drawings[key.split(":", 1)[1]]
+        return self.model if key == "model" else self.drawings.get(key.split(":", 1)[1])
 
     def _swap(self, entry: Undo) -> Undo:
         current = self._current(entry.key)
@@ -590,7 +640,11 @@ class Project:
         if provenance is not None:                                   # history is never undone: the chain head stays what was last saved
             self.manifest["provenance"] = provenance
         self._cache.clear()
-        return Undo(entry.label, entry.key, current, current_manifest, current_extra)
+        current_assets = None
+        if entry.assets is not None:
+            current_assets = self.reports, self.snapshots
+            self.reports, self.snapshots = entry.assets
+        return Undo(entry.label, entry.key, current, current_manifest, current_extra, current_assets)
 
     def undo(self) -> dict[str, Any]:
         if not self.undo_stack:

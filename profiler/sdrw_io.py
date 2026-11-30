@@ -7,6 +7,8 @@ All file writes go through SDRW's own atomic, verify-before-publish save (a fail
 """
 from __future__ import annotations
 
+import zlib
+
 import base64
 import hashlib
 import json
@@ -233,7 +235,7 @@ def open_file(path: str, *, user: str = "user") -> tuple[Session, dict[str, Any]
     p = _check_path(path, must_exist=True)
     try:
         doc = DrawingDocument.open(p, mode="read")
-    except SpatialFormatError as exc:
+    except (SpatialFormatError, zlib.error) as exc:
         raise ProfilerError("%s is not a readable SDRW file: %s" % (p.name, exc.args[0] if exc.args else exc))
     meta = doc.metadata
     report: dict[str, Any] = {"path": str(p), "kind": "profiler", "warnings": [], "notes": []}

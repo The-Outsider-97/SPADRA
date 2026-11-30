@@ -45,3 +45,13 @@ In a plan choose **Modifier → Reference Arc**. Pick its centre, a start point 
 A temporary snap assists a pick. For a persistent endpoint relationship between guides, place a child line on the parent's start or end plane. The straight reference also participates in the existing plan constraint solver. Reference arcs have their own geometry and do not expose the four straight-line hosting planes.
 
 Use **View → Hide references** to hide both datum categories in the active modeling view. **Show references** restores them. Hidden datums no longer participate in viewport selection or snapping in that view. Other views retain their own setting.
+
+## Reviewing assistant work
+
+Ask a supported question in the assistant panel with the relevant elements selected. Spatial answers describe relationships between world-space bounding boxes. A change to a wall refreshes its changed box on the next spatial query. An undo refreshes it again.
+
+Review the proposal against the current project revision before approving. A failed command or interrupted verification rolls back the proposal. Use **Undo** to revert an approved proposal. Design alternatives remain individually undoable when the configured undo history can hold them. Opening another project, closing a project, or reopening the same saved revision ends the previous assistant conversation and invalidates its approvals.
+
+The conversation holds 200 messages. Pending proposals stay available for review. When all 200 slots hold pending proposals, approve, reject, or cancel one before requesting another. Recent agent activity shows at most the latest 200 recorded calls for a request. The assistant API also returns the total number recorded in `agent_call_count`.
+
+Open **SLAI agents** to see which integrations can run in this installation. The list also includes agents discovered in the installed factory without an application adapter. History uses the application's own provenance directory. On a temporary ledger write failure, the event waits in memory for its project's ledger to become writable. Pending events can be lost if the process terminates.
