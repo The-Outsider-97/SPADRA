@@ -120,8 +120,9 @@ export class Store {
   private regulationProject: string | null = null;
   private regulationGeneration = 0;
   private regulationMap = new Map<string, AlertKind>();
+  private readonly emptyRegulationMap = new Map<string, AlertKind>();
   get regulationHighlights(): ReadonlyMap<string, AlertKind> {
-    return this.project && this.regulationProject === this.project.id && this.regulationReport?.revision === this.project.revision ? this.regulationMap : new Map<string, AlertKind>();
+    return this.project && this.regulationProject === this.project.id && this.regulationReport?.revision === this.project.revision ? this.regulationMap : this.emptyRegulationMap;
   }
   /** How the sheets and tags stand against the model; read after every change. */
   sync: SyncStatus | null = null;
@@ -631,6 +632,11 @@ export class Store {
     this.regulationProject = null;
     this.regulationReport = null;
     this.regulationMap = new Map<string, AlertKind>();
+  }
+
+  async refreshRegulations(): Promise<void> {
+    await this.loadRegulation();
+    this.changed.emit();
   }
 
   private async loadRegulation(): Promise<void> {

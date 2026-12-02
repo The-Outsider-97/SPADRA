@@ -135,15 +135,18 @@ export async function regulationDialog(store: Store, element?: string): Promise<
   const summary = (): HTMLElement => {
     const r = state.report;
     if (r.state !== "ok") return h("section", {}, h("h3", { text: "Result" }), h("p", { class: "muted", text: `${REPORT_STATE_TEXT[r.state] ?? r.state}${r.reason && r.state !== "disabled" ? ` ${r.reason}` : ""}` }));
-    const total = r.findings.length;
-    const choose = select([{ value: "attention", label: "Needs attention" }, { value: "all", label: `Everything (${total})` }, ...STATUS_ORDER.map((s) => ({ value: s, label: `${STATUS_TEXT[s]} (${r.summary[s] ?? 0})` }))], filter);
+    const findings = element ? r.findings.filter(f => f.element === element) : r.findings;
+    const total = findings.length;
+    const count = (status: string) => findings.filter(f => f.status === status).length;
+    const statusLabel = (status: string) => status === "non_compliant" && r.evidence_grade !== "official" ? "Unverified screening flag" : STATUS_TEXT[status];
+    const choose = select([{ value: "attention", label: "Needs attention" }, { value: "all", label: `Everything (${total})` }, ...STATUS_ORDER.map((s) => ({ value: s, label: `${statusLabel(s)} (${count(s)})` }))], filter);
     choose.addEventListener("change", () => { filter = choose.value; draw(); });
-    const rows = visibleFindings(element ? r.findings.filter(f => f.element === element) : r.findings, filter);
+    const rows = visibleFindings(findings, filter);
     return h("section", {}, h("h3", { text: "Result" }),
-      h("div", { class: "ap-status" }, ...STATUS_ORDER.filter((s) => (r.summary[s] ?? 0) > 0).map((s) => h("span", { class: `badge reg-${s}`, text: `${STATUS_TEXT[s]}: ${r.summary[s]}` })),
+      h("div", { class: "ap-status" }, ...STATUS_ORDER.filter((s) => count(s) > 0).map((s) => h("span", { class: `badge reg-${s}`, text: `${statusLabel(s)}: ${count(s)}` })),
         h("span", { class: "muted", text: `${total} check${total === 1 ? "" : "s"} at revision ${r.revision}, computed in ${r.computed_ms} ms` })),
       h("div", { class: "ap-actions" }, field("Show", choose),
-        h("button", { type: "button", class: "plain", text: "Check again", on: { click: () => { void guarded("Checking", async () => { adopt(await store.api.post<Bundle>("/regulation/check", {})); }); } } }),
+        h("button", { type: "button", class: "plain", text: "Check again", on: { click: () => { void guarded("Checking", async () => { adopt(await store.api.post<Bundle>("/regulation/check", {})); await store.refreshRegulations(); }); } } }),
         h("button", { type: "button", class: "plain", text: "Export CSV", on: { click: () => { void exportReport("csv"); } } }),
         h("button", { type: "button", class: "plain", text: "Export JSON", on: { click: () => { void exportReport("json"); } } })),
       rows.length ? h("table", { class: "schedule", attrs: { "aria-label": "Findings" } },
