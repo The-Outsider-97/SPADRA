@@ -28,7 +28,7 @@ export interface Bundle {
 /** Worst first: the order findings are listed in and the order the summary badges appear in. */
 export const STATUS_ORDER = ["non_compliant", "insufficient_data", "approaching_limit", "unsupported", "not_applicable", "compliant"];
 export const STATUS_TEXT: Record<string, string> = {
-  non_compliant: "Does not comply", insufficient_data: "Not enough data", approaching_limit: "Close to the limit", unsupported: "Not covered",
+  non_compliant: "Does not comply", screening_non_compliant: "Unverified screening flag", insufficient_data: "Not enough data", approaching_limit: "Close to the limit", unsupported: "Not covered",
   not_applicable: "Does not apply", compliant: "Complies",
 };
 const REPORT_STATE_TEXT: Record<string, string> = {
@@ -81,17 +81,17 @@ function select(options: Array<{ value: string; label: string; disabled?: boolea
 }
 
 /** Analyze → Regulations. */
-export async function regulationDialog(store: Store): Promise<void> {
+export async function regulationDialog(store: Store, element?: string): Promise<void> {
   if (!store.project) return;
   let state: Bundle;
   try { state = await store.api.get<Bundle>("/regulation"); } catch (error) { toast(say(error, "The regulation check could not be read."), { kind: "error" }); return; }
-  let filter = "attention";
-  let openFinding: string | null = null;
+  let filter = element ? "all" : "attention";
+  let openFinding: string | null = element ? state.report.findings.find(f => f.element === element && f.status === "non_compliant")?.id ?? null : null;
   let proposal: Obj | null = null;     // the correction being previewed: nothing is changed until Apply
   let busy = false;
   const body = h("div", { class: "reg" });
   const live = h("p", { class: "muted", attrs: { role: "status", "aria-live": "polite" } });
-  const dialog = openDialog<true>({ title: "Regulations", eyebrow: "Screening against the building rules, with the source of every limit", size: "wide", cancelLabel: "Close", body: [body, live] });
+  const dialog = openDialog<true>({ title: element ? "Element regulation findings" : "Regulations", eyebrow: "Screening against the building rules, with the source of every limit", size: "wide", cancelLabel: "Close", body: [body, live] });
   void dialog;
 
   const adopt = (next: Bundle): void => { state = next; };
@@ -138,7 +138,7 @@ export async function regulationDialog(store: Store): Promise<void> {
     const total = r.findings.length;
     const choose = select([{ value: "attention", label: "Needs attention" }, { value: "all", label: `Everything (${total})` }, ...STATUS_ORDER.map((s) => ({ value: s, label: `${STATUS_TEXT[s]} (${r.summary[s] ?? 0})` }))], filter);
     choose.addEventListener("change", () => { filter = choose.value; draw(); });
-    const rows = visibleFindings(r.findings, filter);
+    const rows = visibleFindings(element ? r.findings.filter(f => f.element === element) : r.findings, filter);
     return h("section", {}, h("h3", { text: "Result" }),
       h("div", { class: "ap-status" }, ...STATUS_ORDER.filter((s) => (r.summary[s] ?? 0) > 0).map((s) => h("span", { class: `badge reg-${s}`, text: `${STATUS_TEXT[s]}: ${r.summary[s]}` })),
         h("span", { class: "muted", text: `${total} check${total === 1 ? "" : "s"} at revision ${r.revision}, computed in ${r.computed_ms} ms` })),
@@ -149,7 +149,7 @@ export async function regulationDialog(store: Store): Promise<void> {
       rows.length ? h("table", { class: "schedule", attrs: { "aria-label": "Findings" } },
         h("thead", {}, h("tr", {}, ["Status", "Element", "Level", "Now", "Limit", "Rule", ""].map((t) => h("th", { text: t })))),
         h("tbody", {}, rows.slice(0, 300).map((f) => h("tr", { class: f.id === openFinding ? "current" : "", data: { finding: f.id } },
-          h("td", {}, badge(f.status)), h("td", { text: f.element_name }), h("td", { text: f.level_name ?? "" }),
+          h("td", {}, badge(f.status === "non_compliant" && f.evidence_grade !== "official" ? "screening_non_compliant" : f.status)), h("td", { text: f.element_name }), h("td", { text: f.level_name ?? "" }),
           h("td", { class: "num", text: mm(f.value, f.unit) }), h("td", { class: "num", text: mm(f.limit, f.unit) }), h("td", { text: f.citation }),
           h("td", {}, h("button", { type: "button", class: "plain", text: "Show", on: { click: () => { void show(f); } } })))))) : h("p", { class: "muted", text: total ? "Nothing in this group." : "Nothing to check in this project yet." }),
       rows.length > 300 ? h("p", { class: "muted", text: `Showing the first 300 of ${rows.length}. Export the report to see all of them.` }) : null);
@@ -171,7 +171,12 @@ export async function regulationDialog(store: Store): Promise<void> {
     if (!f) return null;
     const correctable = f.correctable && f.status !== "compliant";
     return h("section", { class: "reg-detail" }, h("h3", { text: `${f.element_name}: ${f.title}` }),
-      h("div", { class: "ap-status" }, badge(f.status), h("span", { class: "badge", text: f.evidence_grade === "official" ? "checked against the official text" : "rule data not yet checked against the official text" })),
+      h("div", { class: "ap-status" }, badge(f.status === "non_compliant" && f.evidence_grade !== "official" ? "screening_non_compliant" : f.status), h("span", { class: "badge", text: f.evidence_grade === "official" ? "checked against the official text" : "rule data not yet checked against the official text" })),
+      h("p", { text: `Element ID: ${f.element} · Rule: ${f.rule}` }),
+      h("p", { text: `Actual: ${mm(f.value, f.unit)} · Limit: ${mm(f.limit, f.unit)} · Headroom: ${mm(f.headroom, f.unit)}` }),
+      h("p", { text: `Context: ${state.config.jurisdiction ?? "not stated"} · ${state.config.project_status ?? "not stated"} · ${state.config.building_function ?? "not stated"} · ${state.config.reference_date ?? "date not stated"}` }),
+      typeof state.report.dataset?.["source_url"] === "string" && /^https?:\/\//i.test(state.report.dataset["source_url"]) ? h("a", { text: "Open official source", attrs: { href: state.report.dataset["source_url"], target: "_blank", rel: "noopener noreferrer" } }) : null,
+      h("p", { class: "muted", text: "Screening result; confirm the modeled facts and legal applicability. This is not a compliance certificate." }),
       h("p", { text: f.explanation }),
       h("p", { class: "muted", text: `${f.citation}. Rule data ${f.dataset.id} ${f.dataset.version}.` }),
       f.needs.length ? h("p", { class: "ap-stale", text: `Needed to decide this: ${f.needs.join(", ")}.` }) : null,
@@ -220,6 +225,7 @@ export async function regulationDialog(store: Store): Promise<void> {
   };
 
   function draw(): void { body.replaceChildren(settings(), summary(), ...[detail()].filter((x): x is HTMLElement => !!x)); }
+  if (element && openFinding) await store.select({ kind: "model", ids: [element], member: true });
   draw();
 }
 

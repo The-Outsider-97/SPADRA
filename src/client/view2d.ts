@@ -12,6 +12,8 @@ import { cssColor, withAlpha } from "./palette.js";
 import { dimensionedReference } from "./reference_ui.js";
 import { mirrorElements } from "./transfer_ui.js";
 import { MeasureTool } from "./measure_ui.js";
+import { regulationDialog } from "./regulation_ui.js";
+import { alertColor, type AlertKind } from "./regulation_alerts.js";
 import { cornerDialog, curtainWallDialog } from "./curtainwall.js";
 import { downpipeComponentsDialog } from "./gutters.js";
 import { cutStyle, cutWeight, hatchFill, patternPath, levelLabel, markArrows, markLabel, itemContains, projectionAt, snapPolygons, visibleLevels } from "./projection.js";
@@ -470,6 +472,7 @@ export class DrawingView {
       this.box = null;
       this.markSel = null;
       const hit = e.shiftKey ? this.pick(this.toWorld(x, y)) : this.pickForSelection(this.toWorld(x, y));
+      if (hit && !e.shiftKey && !e.ctrlKey && !e.altKey && this.store.regulationHighlights.has(hit)) { await regulationDialog(this.store, hit); return; }
       const current = this.allSelectedIds();
       let ids: string[] = hit ? [hit] : [];
       // Shift adds to the selection, but only things of the same kind: drawing entities and model walls are edited by different commands.
@@ -1245,6 +1248,7 @@ export class DrawingView {
     for (const cat of PAINT_ORDER) {
       for (const w of this.data?.model ?? []) if (w.category === cat) this.paintItem(w, sel.has(w.id) ? k.select : w.id === this.hover ? k.hover : k.ink, sel.has(w.id), k);
     }
+    this.paintPlanRegulations();
     const ordered = [...this.entities().filter((e) => e.kind === "hatch"), ...this.entities().filter((e) => e.kind !== "hatch")];   // fills go under the lines
     for (const e of ordered) {
       if (!this.visible(e)) continue;
@@ -1252,6 +1256,7 @@ export class DrawingView {
       const state = picked ? "selected" : e.id === this.hover ? "hover" : "normal";
       this.paintEntity(e, state === "selected" ? k.select : state === "hover" ? k.hover : k.ink, state === "selected" ? 2.5 : 1.5);
     }
+    this.paintRegulationLegend(k);
     this.paintSectionMarks(k);
     this.paintGrips(k);
     this.paintHandles(k);
@@ -1275,6 +1280,38 @@ export class DrawingView {
 
   /** Other levels' geometry inside the view depth, in halftone: a light tint and thin lines under everything the plan owns. It is drawn from
    *  ``data.context``, a list that no hit test, selection, grip or edit ever reads, so it cannot be picked or changed from here. */
+  private paintPlanRegulations(): void {
+    if (this.data?.projection) return;
+    const alerts = this.store.regulationHighlights, ctx = this.ctx, seen = new Set<string>();
+    for (const w of this.data?.model ?? []) {
+      const kind = alerts.get(w.id);
+      if (!kind || seen.has(w.id) || w.polygon.length < 3) continue;
+      seen.add(w.id);
+      ctx.save(); ctx.beginPath(); this.tracePolygon(w.polygon);
+      for (const hole of w.holes ?? []) this.tracePolygon(hole);
+      ctx.fillStyle = withAlpha(alertColor(kind), 0.24); ctx.fill("evenodd");
+      ctx.strokeStyle = alertColor(kind); ctx.lineWidth = 2; ctx.setLineDash(kind === "screening" ? [5,3] : []); ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  private paintRegulationLegend(k: Colors): void {
+    const visible = this.data?.projection?.items ?? this.data?.model ?? [];
+    const alerts = this.store.regulationHighlights;
+    const kinds = new Set(visible.map(w => alerts.get(w.id)));
+    const ctx = this.ctx;
+    const labels: Array<[AlertKind, string]> = [["verified_rule", "Rule-checked flag"], ["screening", "Unverified screening flag"]];
+    ctx.save(); ctx.font = "12px sans-serif"; ctx.textBaseline = "top"; ctx.textAlign = "left";
+    let y = 12;
+    for (const [kind,label] of labels) if (kinds.has(kind)) {
+      const line = label + " · click to inspect; Ctrl+click to select";
+      ctx.fillStyle = k.paper; ctx.fillRect(10,y,ctx.measureText(line).width+18,18);
+      ctx.fillStyle = alertColor(kind); ctx.fillRect(13,y+4,8,8);
+      ctx.fillStyle = k.ink; ctx.fillText(line,25,y+2); y += 20;
+    }
+    ctx.restore();
+  }
+
   private paintContext(k: Colors): void {
     const items = this.data?.context;
     if (!items?.length) return;
@@ -1614,10 +1651,12 @@ export class DrawingView {
       const picked = sel.has(item.id), hot = item.id === this.hover;
       ctx.beginPath(); for (const t of item.tris) { screen(t); ctx.closePath(); }
       ctx.fillStyle = k.paper; ctx.fill("nonzero");                                  // opaque: this is what hides the elements behind it
+      const alert = this.store.regulationHighlights.get(item.id);
+      if (alert) { ctx.fillStyle = withAlpha(alertColor(alert), 0.24); ctx.fill("nonzero"); }
       if (picked || hot) { ctx.fillStyle = withAlpha(picked ? k.select : k.hover, picked ? 0.22 : 0.12); ctx.fill("nonzero"); }
       ctx.beginPath();
       for (const e of item.edges) { const [ax, ay] = this.toScreen([e[0] ?? 0, e[1] ?? 0]), [bx, by] = this.toScreen([e[2] ?? 0, e[3] ?? 0]); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); }
-      ctx.setLineDash([]); ctx.lineWidth = picked ? 2.2 : 1.1; ctx.strokeStyle = picked ? k.select : k.ink; ctx.stroke();
+      ctx.setLineDash(alert === "screening" ? [5, 3] : []); ctx.lineWidth = alert ? 2 : picked ? 2.2 : 1.1; ctx.strokeStyle = picked ? k.select : alert ? alertColor(alert) : k.ink; ctx.stroke(); ctx.setLineDash([]);
       if (item.opening) {                                                            // opening direction: solid toward the viewer, dashed away from it, per panel
         for (const part of [item.opening, ...(item.opening.more ?? [])]) {
           ctx.beginPath();
@@ -1644,6 +1683,8 @@ export class DrawingView {
       ctx.beginPath();
       for (const loop of item.cut) { loop.forEach((p, i) => { const [x, y] = this.toScreen(p); if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y); }); ctx.closePath(); }
       ctx.fillStyle = withAlpha(picked ? k.select : k.ink, cutWeight(item.category) * hatchFill(item.cut_hatch)); ctx.fill("evenodd");
+      const cutAlert = this.store.regulationHighlights.get(item.id);
+      if (cutAlert) { ctx.fillStyle = withAlpha(alertColor(cutAlert), 0.24); ctx.fill("evenodd"); }
       ctx.lineWidth = picked ? 2.5 : 1.8; ctx.strokeStyle = picked ? k.select : k.ink; ctx.stroke();
       if (item.cut_hatch) this.paintCutHatch(item.cut, item.cut_hatch, picked ? k.select : k.ink);
     }

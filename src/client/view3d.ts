@@ -16,6 +16,8 @@ import type { DoorHandle, Pt3, Scene, SceneComponentRun, SceneObject } from "./t
 import { downpipeComponentsDialog } from "./gutters.js";
 import { dragAngle, leafPoint, partOfFace } from "./assembly.js";
 import { MeasureTool } from "./measure_ui.js";
+import { regulationDialog } from "./regulation_ui.js";
+import { alertBox, alertDistance, alertColor, type AlertBox, type AlertKind } from "./regulation_alerts.js";
 import { meshArrays, type SnapshotInput, type SnapshotItem, type SnapshotPart } from "./snapshot_render.js";
 import { VisualControls } from "./visual_ui.js";
 import { edgeOffsetFactor, EdgeRenderer, GlUnavailable, placeholderShadowTexture, ShadowPass, type MeshBuffer } from "./visual_gl.js";
@@ -78,6 +80,10 @@ export class ModelView {
   private lineProgram: WebGLProgram | null = null;
   private gridBuffer: WebGLBuffer | null = null;
   private axisBuffer: WebGLBuffer | null = null;                       // the world X and Y axes on the ground: two lines, X then Y
+  private alertBuffer: WebGLBuffer | null = null;
+  private alertSerial = -1;
+  private alertMap: ReadonlyMap<string, AlertKind> | null = null;
+  private alertBoxes: Array<{ id: string; kind: AlertKind; box: AlertBox; first: number }> = [];
   private gridCount = 0;
   private drawables: Drawable[] = [];
   private bounds: [Pt3, Pt3] | null = null;
@@ -210,6 +216,7 @@ export class ModelView {
     try { this.edges = new EdgeRenderer(gl); } catch (error) { if (!(error instanceof GlUnavailable)) throw error; console.error(error.message); }
     this.gridBuffer = gl.createBuffer();
     this.axisBuffer = gl.createBuffer();
+    this.alertBuffer = gl.createBuffer();
     gl.enable(gl.DEPTH_TEST);
     gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1, 1);          // so edges drawn on the faces are not eaten by them
   }
@@ -260,6 +267,8 @@ export class ModelView {
     const gl = this.gl;
     if (!gl) return;
     if (this.frame) { cancelAnimationFrame(this.frame); this.frame = 0; }
+    if (this.alertBuffer) { gl.deleteBuffer(this.alertBuffer); this.alertBuffer = null; }
+    this.alertBoxes = []; this.alertMap = null;
     this.disposeDrawables();
     this.shadow?.dispose(); this.shadow = null;
     this.edges?.dispose(); this.edges = null;
@@ -488,6 +497,10 @@ export class ModelView {
     if (tool === "reference_polyline" || tool === "floor" || tool === "roof") { const p = this.groundPoint(x, y, false); if (p) { this.polyPts.push(p); this.draw(); } return; }
     if (tool === "door" || tool === "window") { await this.placeOpening(tool, this.hitAt(x, y, "wall")); return; }
     const candidates = this.hitCandidates(x, y);
+    if (tool === "select" && !e.shiftKey && !e.ctrlKey && !e.altKey) {
+      const id = this.pickRegulation(x, y, candidates[0]?.distance ?? Infinity);
+      if (id) { await regulationDialog(this.store, id); return; }
+    }
     // Alt+click cycles through *every* solid under this ray, including a wall
     // and its overlapping foundation. Nearest-surface selection is still the
     // default, but a concealed element remains selectable without hiding one.
@@ -1227,7 +1240,82 @@ export class ModelView {
         gl.drawArrays(gl.LINES, 0, d.edgeCount);
       }
     }
+    this.paintRegulationBoxes();
     this.lastRender = { mode: visual.mode, shadows: !!shadowTex, edgePx: plan.edges ? widthPx : 0, shadowDraws: this.shadowDraws };
+  }
+
+  private updateRegulationBoxes(): void {
+    const map = this.store.regulationHighlights;
+    if (this.alertSerial === this.sceneSerial && this.alertMap === map) return;
+    this.alertSerial = this.sceneSerial; this.alertMap = map; this.alertBoxes = [];
+    const gl = this.gl;
+    if (!gl || !this.alertBuffer || !map.size) return;
+    const positions: number[] = [];
+    for (const d of this.drawables) {
+      const kind = map.get(d.id); if (!kind) continue;
+      const box = alertBox(d.verts); if (!box) continue;
+      this.alertBoxes.push({ id: d.id, kind, box, first: positions.length / 3 });
+      positions.push(...box.triangles, ...box.edges);
+    }
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.alertBuffer);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(positions), gl.STATIC_DRAW);
+  }
+
+  private pickRegulation(x: number, y: number, nearest: number): string | null {
+    if (this.clean) return null;
+    this.updateRegulationBoxes();
+    const ray = this.rayAt(x, y); if (!ray) return null;
+    let id: string | null = null, best = nearest + 1e-6;
+    for (const item of this.alertBoxes) {
+      const distance = alertDistance(ray.origin, ray.dir, item.box);
+      if (distance !== null && distance < best) { id = item.id; best = distance; }
+    }
+    return id;
+  }
+
+  private paintRegulationBoxes(): void {
+    if (this.clean) return;
+    this.updateRegulationBoxes();
+    const gl = this.gl, m = this.matrices, program = this.lineProgram;
+    if (!gl || !m || !program || !this.alertBuffer || !this.alertBoxes.length) return;
+    gl.useProgram(program);
+    gl.uniformMatrix4fv(gl.getUniformLocation(program, "u_vp"), false, m.viewProjection);
+    const pos = gl.getAttribLocation(program, "a_pos"), color = gl.getUniformLocation(program, "u_color");
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.alertBuffer); gl.enableVertexAttribArray(pos);
+    gl.vertexAttribPointer(pos, 3, gl.FLOAT, false, 0, 0);
+    const blended = gl.isEnabled(gl.BLEND), culled = gl.isEnabled(gl.CULL_FACE), offset = gl.isEnabled(gl.POLYGON_OFFSET_FILL);
+    const depthMask = gl.getParameter(gl.DEPTH_WRITEMASK);
+    gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    gl.depthMask(false); gl.enable(gl.CULL_FACE); gl.disable(gl.POLYGON_OFFSET_FILL);
+    try {
+      for (const item of this.alertBoxes) {
+        const [r,g,b] = this.parseColor(alertColor(item.kind));
+        gl.uniform4f(color, r,g,b,0.22);
+        gl.drawArrays(gl.TRIANGLES, item.first, item.box.triangles.length / 3);
+        gl.uniform4f(color, r,g,b,0.95);
+        gl.drawArrays(gl.LINES, item.first + item.box.triangles.length / 3, item.box.edges.length / 3);
+      }
+    } finally {
+      gl.depthMask(depthMask);
+      if (!blended) gl.disable(gl.BLEND);
+      if (!culled) gl.disable(gl.CULL_FACE);
+      if (offset) gl.enable(gl.POLYGON_OFFSET_FILL);
+    }
+  }
+
+  private paintRegulationLegend(ctx: CanvasRenderingContext2D, font: string, ink: string): void {
+    if (this.clean || !this.alertBoxes.length) return;
+    const kinds = new Set(this.alertBoxes.map(a => a.kind));
+    const labels: Array<[AlertKind, string]> = [["verified_rule","Rule-checked flag"],["screening","Unverified screening flag"]];
+    ctx.save(); ctx.font = "12px " + font; ctx.textAlign = "right"; ctx.textBaseline = "bottom";
+    let y = this.height - 16;
+    for (const [kind,label] of labels) if (kinds.has(kind)) {
+      const line = label + " · click to inspect; Ctrl+click to select", width = ctx.measureText(line).width;
+      ctx.fillStyle = this.css("--paper", "#fff"); ctx.fillRect(this.width-width-26,y-16,width+20,18);
+      ctx.fillStyle = alertColor(kind); ctx.fillRect(this.width-width-22,y-11,8,8);
+      ctx.fillStyle = ink; ctx.fillText(line,this.width-8,y); y -= 20;
+    }
+    ctx.restore();
   }
 
   private project(p: Pt3): [number, number] | null {
@@ -1306,6 +1394,7 @@ export class ModelView {
       const at = this.project(turning.pivot);
       if (at) { ctx.strokeStyle = select; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(at[0], at[1], 6, 0, Math.PI * 2); ctx.moveTo(at[0] - 10, at[1]); ctx.lineTo(at[0] + 10, at[1]); ctx.moveTo(at[0], at[1] - 10); ctx.lineTo(at[0], at[1] + 10); ctx.stroke(); }
     }
+    this.paintRegulationLegend(ctx, font, ink);
     this.paintAxes(ctx, font);
     this.paintCube(ctx, font, ink);
   }

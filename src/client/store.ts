@@ -6,6 +6,8 @@ import { Emitter } from "../../../tools/web/src/util.js";
 import { normaliseVisual, updatedVisual, type Visual, type VisualPatch } from "./visual_shading.js";
 import { fixesOf, oneLine, present, presentUnexpected, type Fix, type FixDetails } from "./errors.js";
 import { closedPolylinePoints, UNIT_MM } from "./geom2d.js";
+import { regulationAlerts, type AlertKind } from "./regulation_alerts.js";
+import type { Bundle } from "./regulation_ui.js";
 import { importDialog } from "./interchange.js";
 import { COMPONENT_KINDS, downpipeComponentsDialog, drainDialog } from "./gutters.js";
 import { cornerDialog } from "./curtainwall.js";
@@ -114,6 +116,13 @@ export class Store {
   /** Which file conversions this installation can do (asked once per project load). */
   interop: Interop | null = null;
   check: CheckResult | null = null;
+  private regulationReport: Bundle["report"] | null = null;
+  private regulationProject: string | null = null;
+  private regulationGeneration = 0;
+  private regulationMap = new Map<string, AlertKind>();
+  get regulationHighlights(): ReadonlyMap<string, AlertKind> {
+    return this.project && this.regulationProject === this.project.id && this.regulationReport?.revision === this.project.revision ? this.regulationMap : new Map<string, AlertKind>();
+  }
   /** How the sheets and tags stand against the model; read after every change. */
   sync: SyncStatus | null = null;
   assistantDismissedFor = -1;
@@ -389,6 +398,7 @@ export class Store {
   async newProject(name: string, unit: string, discard = false, directory?: string): Promise<boolean> {
     const summary = await this.guard(() => this.api.post<ProjectSummary>("/project/new", { name, unit, discard, directory, persist: true }), "Creating the project");
     if (!summary) return false;
+    this.clearRegulation();
     this.project = summary;
     this.tabs = []; this.active = -1; this.selection = null; this.properties = null; this.drawing = null; this.scene = null;
     await this.loadProject(true);
@@ -399,6 +409,7 @@ export class Store {
   async openProject(path: string, discard = false): Promise<boolean> {
     const summary = await this.guard(() => this.api.post<ProjectSummary>("/project/open", { path, discard }), "Opening the project");
     if (!summary) return false;
+    this.clearRegulation();
     this.project = summary;
     this.tabs = []; this.active = -1; this.selection = null; this.properties = null; this.drawing = null; this.scene = null;
     await this.loadProject(true);
@@ -466,6 +477,7 @@ export class Store {
   async recover(backup: string, discard = false): Promise<boolean> {
     const summary = await this.guard(() => this.api.post<ProjectSummary>("/project/recover", { backup, discard }), "Recovering the backup");
     if (!summary) return false;
+    this.clearRegulation();
     this.project = summary;
     this.tabs = []; this.active = -1; this.selection = null; this.properties = null; this.drawing = null; this.scene = null;
     await this.loadProject(true);
@@ -477,6 +489,7 @@ export class Store {
   async close(discard: boolean): Promise<boolean> {
     const done = await this.guard(() => this.api.post<{ closed: boolean }>("/project/close", { discard }), "Closing");
     if (!done) return false;
+    this.clearRegulation();
     this.project = null; this.tree = []; this.levels = []; this.tabs = []; this.active = -1; this.selection = null; this.properties = null;
     this.drawing = null; this.scene = null; this.check = null; this.sync = null;
     this.boot = (await this.guard(() => this.api.get<Bootstrap>("/bootstrap"))) ?? this.boot;
@@ -613,7 +626,30 @@ export class Store {
     }
   }
 
+  private clearRegulation(): void {
+    this.regulationGeneration++;
+    this.regulationProject = null;
+    this.regulationReport = null;
+    this.regulationMap = new Map<string, AlertKind>();
+  }
+
+  private async loadRegulation(): Promise<void> {
+    const project = this.project;
+    if (!project) { this.clearRegulation(); return; }
+    const generation = ++this.regulationGeneration;
+    try {
+      const bundle = await this.api.get<Bundle>("/regulation");
+      if (generation !== this.regulationGeneration || this.project?.id !== project.id || this.project.revision !== project.revision) return;
+      this.regulationProject = project.id;
+      this.regulationReport = bundle.report;
+      this.regulationMap = regulationAlerts(bundle.report, project.revision);
+    } catch {
+      if (generation === this.regulationGeneration) this.clearRegulation();
+    }
+  }
+
   async loadCheck(): Promise<void> {
+    await this.loadRegulation();
     this.check = await this.guard(() => this.api.get<CheckResult>("/check"));
     this.sync = await this.guard(() => this.api.get<SyncStatus>("/sync"));
   }
@@ -771,6 +807,7 @@ export class Store {
     this.project = out.project;
     const data = await this.guard(() => this.api.get<TreeResponse>("/project/tree"));
     if (data) { this.project = data.project; this.tree = data.tree.sections; this.levels = data.levels; }
+    await this.loadRegulation();
     this.visualChanged.emit();
     return true;
   }

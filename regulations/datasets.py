@@ -209,7 +209,7 @@ class Dataset:
         src = self.data.get("source") or {}
         return {"id": self.id, "version": self.version, "jurisdiction": self.jurisdiction, "title": self.data.get("title"), "valid_from": self.data.get("valid_from"),
                 "valid_to": self.data.get("valid_to"), "sha256": self.sha256, "verification": self.verification, "usable": self.usable, "problems": self.problems[:20],
-                "licence": (src.get("licence") or {}).get("class"), "citation": src.get("citation"), "authority": src.get("authority"), "rules": len(self.data.get("rules") or []),
+                "licence": (src.get("licence") or {}).get("class"), "citation": src.get("citation"), "authority": src.get("authority"), "source_url": src.get("url"), "rules": len(self.data.get("rules") or []),
                 "import_required": bool(self.data.get("import_required")), "checked": (self.manifest.get("verification") or {}).get("checked_at")}
 
 

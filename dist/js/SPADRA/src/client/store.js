@@ -6,6 +6,7 @@ import { Emitter } from "../../../tools/web/src/util.js";
 import { normaliseVisual, updatedVisual } from "./visual_shading.js";
 import { fixesOf, oneLine, present, presentUnexpected } from "./errors.js";
 import { closedPolylinePoints, UNIT_MM } from "./geom2d.js";
+import { regulationAlerts } from "./regulation_alerts.js";
 import { importDialog } from "./interchange.js";
 import { COMPONENT_KINDS, downpipeComponentsDialog, drainDialog } from "./gutters.js";
 import { cornerDialog } from "./curtainwall.js";
@@ -110,6 +111,13 @@ export class Store {
     /** Which file conversions this installation can do (asked once per project load). */
     interop = null;
     check = null;
+     regulationReport = null;
+     regulationProject = null;
+     regulationGeneration = 0;
+     regulationMap = new Map();
+    get regulationHighlights() {
+        return this.project && this.regulationProject === this.project.id && this.regulationReport?.revision === this.project.revision ? this.regulationMap : new Map();
+    }
     /** How the sheets and tags stand against the model; read after every change. */
     sync = null;
     assistantDismissedFor = -1;
@@ -394,6 +402,7 @@ export class Store {
         const summary = await this.guard(() => this.api.post("/project/new", { name, unit, discard, directory, persist: true }), "Creating the project");
         if (!summary)
             return false;
+        this.clearRegulation();
         this.project = summary;
         this.tabs = [];
         this.active = -1;
@@ -409,6 +418,7 @@ export class Store {
         const summary = await this.guard(() => this.api.post("/project/open", { path, discard }), "Opening the project");
         if (!summary)
             return false;
+        this.clearRegulation();
         this.project = summary;
         this.tabs = [];
         this.active = -1;
@@ -503,6 +513,7 @@ export class Store {
         const summary = await this.guard(() => this.api.post("/project/recover", { backup, discard }), "Recovering the backup");
         if (!summary)
             return false;
+        this.clearRegulation();
         this.project = summary;
         this.tabs = [];
         this.active = -1;
@@ -520,6 +531,7 @@ export class Store {
         const done = await this.guard(() => this.api.post("/project/close", { discard }), "Closing");
         if (!done)
             return false;
+        this.clearRegulation();
         this.project = null;
         this.tree = [];
         this.levels = [];
@@ -708,7 +720,30 @@ export class Store {
             toast(error instanceof ApiError ? error.friendly : "Could not read the properties.", { kind: "error" });
         }
     }
+     clearRegulation() {
+        this.regulationGeneration++;
+        this.regulationProject = null;
+        this.regulationReport = null;
+        this.regulationMap = new Map();
+    }
+
+     async loadRegulation() {
+        const project = this.project;
+        if (!project) { this.clearRegulation(); return; }
+        const generation = ++this.regulationGeneration;
+        try {
+          const bundle = await this.api.get("/regulation");
+          if (generation !== this.regulationGeneration || this.project?.id !== project.id || this.project.revision !== project.revision) return;
+          this.regulationProject = project.id;
+          this.regulationReport = bundle.report;
+          this.regulationMap = regulationAlerts(bundle.report, project.revision);
+        } catch {
+          if (generation === this.regulationGeneration) this.clearRegulation();
+        }
+    }
+
     async loadCheck() {
+        await this.loadRegulation();
         this.check = await this.guard(() => this.api.get("/check"));
         this.sync = await this.guard(() => this.api.get("/sync"));
     }
@@ -895,6 +930,7 @@ export class Store {
             this.tree = data.tree.sections;
             this.levels = data.levels;
         }
+        await this.loadRegulation();
         this.visualChanged.emit();
         return true;
     }
