@@ -6,6 +6,7 @@ engine reports as "insufficient data".
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from typing import Any, Mapping
 
@@ -73,7 +74,7 @@ def _num(meta: Mapping[str, Any], key: str) -> float | None:
     v = meta.get(f"{NS}:{key}")
     if isinstance(v, bool) or not isinstance(v, (int, float)):
         return None
-    return float(v)
+    return float(v) if math.isfinite(v) else None
 
 
 def door_facts(idx: Index, oid: str) -> ElementFacts:

@@ -6,7 +6,6 @@ applied through the same approve path as every assistant proposal (``/api/regula
 from __future__ import annotations
 
 import csv
-import hashlib
 import io
 import json
 from typing import Any
@@ -18,6 +17,8 @@ from . import config as CFG
 from . import corrections as CO
 from . import datasets as DS
 from . import engine as EN
+from . import safety as SAFE
+from .. import provenance_bridge as PB
 
 JURISDICTION_LABELS = {"NL": "Netherlands: Besluit bouwwerken leefomgeving (Bbl)", "AW": "Aruba: Bouw- en woningbesluit", "US": "United States: ICC codes as adopted by the AHJ"}
 
@@ -45,13 +46,17 @@ def bundle(app: Any, project: Any, *, fresh: bool = False) -> dict[str, Any]:
 def _record_check(app: Any, project: Any, report: dict[str, Any]) -> None:
     if report["state"] != "ok":
         return
-    digest = hashlib.sha256(json.dumps([(f["id"], f["status"]) for f in report["findings"]], separators=(",", ":")).encode("utf-8")).hexdigest()
-    cfg_digest = hashlib.sha256(json.dumps(report["config"], sort_keys=True).encode("utf-8")).hexdigest()[:12]
-    app.provenance.record(project, "regulation.checked", subject={"elements": [f["element"] for f in report["findings"] if f["status"] == "non_compliant"][:200]},
+    digest = SAFE.fingerprint(report)
+    cfg_digest = SAFE.digest(report["config"])[:12]
+    elements = list(dict.fromkeys(f["element"] for f in report["findings"] if f["status"] == "non_compliant"))
+    app.provenance.record(project, "regulation.checked", actor=PB.SYSTEM, subject={"elements": elements[:200]},
                           revision={"at": project.revision},
-                          payload={"dataset": {k: report["dataset"][k] for k in ("id", "version", "sha256", "verification")}, "summary": report["summary"], "findings_sha256": digest,
-                                   "evidence_grade": report.get("evidence_grade"), "config": {k: v for k, v in report["config"].items() if k != "dataset"}},
-                          event_id=f"{project.manifest['id']}:regulation.checked:{project.revision}:{cfg_digest}:{digest[:12]}")
+                          payload={"dataset": {k: report["dataset"].get(k) for k in ("id", "version", "sha256", "verification", "source_url", "checked")},
+                                   "summary": report["summary"], "findings_sha256": digest, "fingerprint_version": 2, "complete": report.get("complete", False),
+                                   "element_count": len(elements), "elements_truncated": len(elements) > 200,
+                                   "evidence_grade": report.get("evidence_grade"), "config": report["config"]},
+                          event_id=f"{project.manifest['id']}:regulation.checked:{project.revision}:{cfg_digest}:{digest[:16]}")
+
 
 
 def register(router) -> None:
@@ -78,6 +83,8 @@ def register(router) -> None:
             project = app.require()
             out = bundle(app, project, fresh=True)
             _record_check(app, project, out["report"])
+            history = app.provenance.status(project)
+            out["history"] = {"state": history.get("state"), "records": history.get("records")}
             return out
 
     @router.route("GET", "/api/regulation/finding/{id}")
@@ -117,7 +124,12 @@ def register(router) -> None:
                 raise NotFound("There is no such regulation proposal")
             expected = integer(body["expected_revision"], "expected_revision", 0, 2**31) if body.get("expected_revision") is not None else None
             msg = app.commits.approve(pid, expected_revision=expected, confirm_high_risk=boolean(body.get("confirm_high_risk", False), "confirm_high_risk"))
-            return {"message": msg, **bundle(app, project, fresh=True), "project": project.summary()}
+            out = bundle(app, project, fresh=True)
+            if msg.get("kind") == "success":
+                _record_check(app, project, out["report"])
+            history = app.provenance.status(project)
+            out["history"] = {"state": history.get("state"), "records": history.get("records")}
+            return {"message": msg, **out, "project": project.summary()}
 
     @router.route("GET", "/api/regulation/sources")
     def regulation_sources(app: SpadraApp, req: Request) -> Any:

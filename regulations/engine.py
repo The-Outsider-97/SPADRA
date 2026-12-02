@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import time
 from typing import Any, Mapping
 
@@ -49,7 +50,7 @@ def _citation_label(rule: Mapping[str, Any]) -> str:
 
 def _empty(cfg: Mapping[str, Any], state: str, revision: int, reason: str = "", dataset: Mapping[str, Any] | None = None) -> dict[str, Any]:
     return {"schema": SCHEMA, "state": state, "enabled": bool(cfg.get("enabled")), "reason": reason, "revision": revision, "config": dict(cfg), "dataset": dataset,
-            "findings": [], "elements": {}, "summary": {s: 0 for s in STATUSES}, "computed_ms": 0.0}
+            "complete": False, "findings": [], "elements": {}, "summary": {s: 0 for s in STATUSES}, "computed_ms": 0.0}
 
 
 def evaluate(project: Any, *, root: Any = None, use_cache: bool = True) -> dict[str, Any]:
@@ -63,14 +64,16 @@ def evaluate(project: Any, *, root: Any = None, use_cache: bool = True) -> dict[
     ds, reason = DS.select(cfg["jurisdiction"], cfg["reference_date"], pin=cfg["dataset"], root=root)
     if ds is None:
         return _empty(cfg, "unsupported", revision, reason)
-    key = (revision, json.dumps(cfg, sort_keys=True), ds.sha256)
+    if not ds.usable:
+        return _empty(cfg, "dataset_problem", revision, "; ".join(ds.problems[:3]), ds.describe())
+    if ds.verification == "failed":
+        return _empty(cfg, "dataset_problem", revision, "Official source verification failed; checks and corrections are blocked", ds.describe())
+    if ds.data.get("blocked"):
+        return _empty(cfg, "unsupported", revision, str(ds.data["blocked"].get("reason", "This dataset is blocked")), ds.describe())
+    key = (revision, json.dumps(cfg, sort_keys=True), ds.sha256, json.dumps(ds.manifest, sort_keys=True))
     cache = getattr(project, "_cache", None)
     if use_cache and cache is not None and cache.get(CACHE_KEY, (None,))[0] == key:
         return cache[CACHE_KEY][1]
-    if not ds.usable:
-        return _empty(cfg, "dataset_problem", revision, "; ".join(ds.problems[:3]), ds.describe())
-    if ds.data.get("blocked"):
-        return _empty(cfg, "unsupported", revision, str(ds.data["blocked"].get("reason", "This dataset is blocked")), ds.describe())
     started = time.perf_counter()
     report = _run(project, cfg, ds)
     report["computed_ms"] = round((time.perf_counter() - started) * 1000, 2)
@@ -87,14 +90,20 @@ def _run(project: Any, cfg: Mapping[str, Any], ds: DS.Dataset) -> dict[str, Any]
     findings: list[dict[str, Any]] = []
     elements: dict[str, str] = {}
     by_category: dict[str, list[FC.ElementFacts]] = {}
+    complete = True
     for rule in ds.data["rules"]:
         cat = rule["applies_to"]["category"]
         if cat not in by_category:
             by_category[cat] = FC.for_category(idx, cat)
         for ef in by_category[cat]:
             if len(findings) >= MAX_FINDINGS:
+                complete = False
                 break
             findings.append(_apply(rule, ef, global_facts, ds, margin, trusted, bool(cfg.get("accept_unverified"))))
+    if not complete:
+        for f in findings:
+            f["correctable"] = False
+            f["correction_note"] = "The report reached its finding limit; no automatic correction is safe on an incomplete report."
     for f in findings:
         worst = elements.get(f["element"])
         if worst is None or RANK[f["status"]] < RANK[worst]:
@@ -103,7 +112,7 @@ def _run(project: Any, cfg: Mapping[str, Any], ds: DS.Dataset) -> dict[str, Any]
     summary = {s: 0 for s in STATUSES}
     for f in findings:
         summary[f["status"]] += 1
-    return {"schema": SCHEMA, "state": "ok", "enabled": True, "reason": "", "revision": project.revision, "config": dict(cfg), "dataset": ds.describe(), "findings": findings,
+    return {"schema": SCHEMA, "state": "ok", "enabled": True, "complete": complete, "reason": "" if complete else "Finding limit reached; results are incomplete", "revision": project.revision, "config": dict(cfg), "dataset": ds.describe(), "findings": findings,
             "elements": elements, "summary": summary, "computed_ms": 0.0, "evidence_grade": "official" if trusted else "unverified",
             "rules": [{"id": r["id"], "title": r["title"], "citation": _citation_label(r), "review": r["review"]["status"]} for r in ds.data["rules"]]}
 
@@ -140,6 +149,8 @@ def _apply(rule: Mapping[str, Any], ef: FC.ElementFacts, global_facts: Mapping[s
         return done("insufficient_data", f"{why} Until then this check is neither passed nor failed.", needs=needs)
     except X.ExprError as exc:
         return done("insufficient_data", f"The rule could not be evaluated for this element ({exc}).", needs=sorted(trace.facts))
+    if any(isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) for v in (value, limit)):
+        return done("insufficient_data", "The value or limit is not a finite number.")
     unit = check["unit"]
     minimum = check["kind"] == "minimum"
     ok = value >= limit - X.EPS if minimum else value <= limit + X.EPS
@@ -191,6 +202,8 @@ def issues(project: Any) -> list[dict[str, str]]:
     out: list[dict[str, str]] = []
     if report["state"] != "ok":
         return [E.issue("info", "regulation", f"Regulation assistance is on but not evaluating: {report['reason'] or report['state']}", "regulation")]
+    if not report.get("complete"):
+        out.append(E.issue("warning", "regulation", "Regulation report is incomplete; corrections are disabled", "regulation"))
     for f in report["findings"]:
         if f["status"] == "non_compliant":
             out.append(E.issue("warning", f["element"], f["explanation"], "regulation"))

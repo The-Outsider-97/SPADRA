@@ -117,6 +117,10 @@ def record_proposal(project: Any, stage: str, proposal: Mapping[str, Any], *, ac
     body = {"proposal": proposal["id"], "title": str(proposal.get("title", ""))[:200], "risk": proposal.get("risk"), "base_revision": proposal.get("revision"),
             "operations": [s.get("op") for s in steps][:200], "steps_sha256": _digest(steps), "evidence_kind": proposal.get("evidence_kind"),
             "evidence_sha256": _digest(proposal.get("evidence")) if proposal.get("evidence") is not None else None, **dict(payload or {})}
+    if proposal.get("evidence_kind") == "regulation.finding" and isinstance(proposal.get("evidence"), Mapping):
+        evidence = proposal["evidence"]
+        body["regulation"] = {k: evidence.get(k) for k in ("finding", "rule", "citation", "dataset", "context", "element", "value", "limit", "unit",
+                                                          "correction", "parameter", "before_sha256", "after_sha256")}
     eid = proposal_event_id(project, proposal, stage)
     rec.record(project, f"spadra.proposal.{stage}", actor=actor, subject={"elements": list(proposal.get("targets") or [])[:200], "proposal": proposal["id"]},
                revision={"at": project.revision}, payload=body, causes=causes, event_id=eid)

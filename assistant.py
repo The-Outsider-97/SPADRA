@@ -723,6 +723,8 @@ class Assistant:
                 if recorder is None or not recorder.ready(project):
                     raise Conflict("A regulation correction is not applied unless its record can be written to the project's history, and the history cannot be written right now",
                                    hint="Open the History view to see why, then try again")
+                from .regulations import corrections as RCO
+                RCO.preflight(project, p)
             applied = 0
             results = []
             chain = [PB.proposal_event_id(project, p, "made"), PB.proposal_event_id(project, p, "approved")]
@@ -743,6 +745,16 @@ class Assistant:
                         if broken:
                             detail = "; ".join(f"{v['label']}: wanted {v['wanted']}, found {v['found']}" for v in broken)
                             raise Conflict(f"The change did not verify ({detail})")
+                    if kind == "regulation":
+                        # Record validation while rollback is still possible, not a claim that the transaction committed.
+                        eid = PB.proposal_event_id(project, p, "validated")
+                        audit = recorder.record(project, "regulation.correction.validated", actor=PB.SYSTEM,
+                                                subject={"elements": p["targets"], "proposal": p["id"]},
+                                                payload={"proposal": p["id"], "evidence": p["evidence"],
+                                                         "verification": verification, "phase": "before_commit"},
+                                                event_id=eid)
+                        if not audit or audit.get("event_id") != eid or not recorder.ready(project):
+                            raise Conflict("The correction validation could not be durably recorded; the change was not kept")
             except Exception as exc:
                 msg = exc.message if isinstance(exc, AppError) else str(exc)
                 p["status"] = "failed"
