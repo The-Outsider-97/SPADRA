@@ -454,8 +454,9 @@ export class DrawingView {
             this.edit = { ...ed, now, ...(ed.kind === "turn" ? { raw, fine: !e.shiftKey } : {}), moved: ed.moved || dist(this.toScreen(ed.from), this.toScreen(now)) > DRAG_PX };
         }
         else if (this.grip) {
-            const from = this.grip.list[this.grip.index].at;
-            this.grip = { ...this.grip, now: world, moved: this.grip.moved || dist(this.toScreen(from), this.toScreen(world)) > DRAG_PX };
+            const grip = this.grip.list[this.grip.index];
+            const from = grip.at, now = grip.constrain?.(world) ?? world;
+            this.grip = { ...this.grip, now, moved: this.grip.moved || dist(this.toScreen(from), this.toScreen(now)) > DRAG_PX };
         }
         else if (this.drag) {
             const moved = dist(this.toScreen(this.drag.start), this.toScreen(world)) > DRAG_PX;
@@ -505,8 +506,9 @@ export class DrawingView {
         if (this.grip) {
             const { id, list, index, now, moved } = this.grip;
             this.grip = null;
-            if (moved)
-                await this.store.run("draw.set_geometry", { drawing: view, id, geometry: list[index].geometry(now) });
+            const grip = list[index];
+            if (moved && (!grip.constrain || dist(now, grip.at) > 1e-9))
+                await this.store.run("draw.set_geometry", { drawing: view, id, geometry: grip.geometry(now) });
             else
                 this.draw();
             return;
@@ -3140,10 +3142,11 @@ export class DrawingView {
         if (this.grip?.moved) {
             const e = this.entities().find((en) => en.id === this.grip?.id);
             if (e) {
-                const g = this.grip.list[this.grip.index].geometry(this.grip.now);
+                const grip = this.grip.list[this.grip.index];
+                const preview = grip.preview?.(this.grip.now) ?? { ...e, geometry: { ...e.geometry, ...grip.geometry(this.grip.now) } };
                 ctx.save();
                 ctx.setLineDash([6, 4]);
-                this.paintEntity({ ...e, geometry: { ...e.geometry, ...g } }, k.select, 1.5);
+                this.paintEntity(preview, k.select, 1.5);
                 ctx.restore();
             }
         }

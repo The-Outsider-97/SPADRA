@@ -344,7 +344,37 @@ export function polygonDistance(p, poly) {
     }
     return best;
 }
+/** An aligned dimension's line grip changes its signed offset, never its measurement anchors. */
+function alignedDimensionGrips(e) {
+    const g = e.geometry, a = g["p1"], b = g["p2"], at = g["dimline_point"];
+    if (g["dim_type"] !== "aligned" || !isPt(a) || !isPt(b) || !isPt(at) || ![...a, ...b, ...at].every(Number.isFinite))
+        return [];
+    const dx = b[0] - a[0], dy = b[1] - a[1], length = Math.hypot(dx, dy);
+    if (!Number.isFinite(length) || length <= 1e-9)
+        return [];
+    const n = [-dy / length, dx / length];
+    const dot = (p, origin) => (p[0] - origin[0]) * n[0] + (p[1] - origin[1]) * n[1];
+    const shift = (p, d) => [p[0] + n[0] * d, p[1] + n[1] * d];
+    const offset = dot(at, a), handle = shift(mid(a, b), offset);
+    if (!Number.isFinite(offset) || !handle.every(Number.isFinite))
+        return [];
+    const delta = (p) => {
+        const d = dot(p, handle);
+        return Number.isFinite(d) && shift(at, d).every(Number.isFinite) && shift(handle, d).every(Number.isFinite) ? d : 0;
+    };
+    const geometry = (p) => ({ p1: a, p2: b, dimline_point: shift(at, delta(p)) });
+    return [{ at: handle, constrain: (p) => shift(handle, delta(p)), geometry,
+            preview: (p) => {
+                const d = offset + delta(p), first = shift(a, d), last = shift(b, d);
+                // A dashed placement guide; the authoritative SDRW primitives are regenerated on commit.
+                return { ...e, geometry: { ...g, ...geometry(p) }, primitives: [
+                        { kind: "line", start: a, end: first }, { kind: "line", start: first, end: last }, { kind: "line", start: b, end: last },
+                    ] };
+            } }];
+}
 export function grips(e) {
+    if (e.kind === "dimension")
+        return alignedDimensionGrips(e);
     const g = e.geometry;
     if (e.kind === "line" && isPt(g["start"]) && isPt(g["end"])) {
         const s = g["start"], t = g["end"];
