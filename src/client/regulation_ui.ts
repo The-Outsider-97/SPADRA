@@ -19,7 +19,7 @@ export interface Finding {
   explanation: string; value: number | null; limit: number | null; headroom: number | null; assumptions: string[]; evidence_grade: string; needs: string[];
   correctable: boolean; correction_note: string | null; dataset: { id: string; version: string };
 }
-export interface Report { state: string; reason: string; revision: number; config: Config; dataset: Obj | null; findings: Finding[]; summary: Record<string, number>; computed_ms: number; evidence_grade?: string }
+export interface Report { complete?: boolean; state: string; reason: string; revision: number; config: Config; dataset: Obj | null; findings: Finding[]; summary: Record<string, number>; computed_ms: number; evidence_grade?: string }
 export interface Bundle {
   revision: number; config: Config; report: Report; history: { state: string; records?: number };
   options: { jurisdictions: Array<{ id: string; label: string; available: boolean; blocked_reason: string | null; datasets: Obj[] }>; project_statuses: Array<{ id: string; label: string }>; functions: Array<{ id: string; label: string }>; status_labels: Record<string, string> };
@@ -60,7 +60,7 @@ export const EVENT_TEXT: Record<string, string> = {
   "spadra.proposal.made": "Correction proposed", "spadra.proposal.approved": "Correction approved", "spadra.proposal.executed": "Correction applied",
   "spadra.proposal.rejected": "Correction rejected", "spadra.proposal.failed": "Correction failed and was undone", "spadra.proposal.cancelled": "Correction cancelled",
   "spadra.project.new": "Project created", "spadra.project.open": "Project opened", "spadra.project.save": "Project saved", "spadra.project.copy": "Project saved as a copy",
-  "regulation.checked": "Regulation check",
+  "regulation.checked": "Regulation check", "regulation.correction.validated": "Correction validated before commit",
 };
 export const eventText = (kind: string): string => EVENT_TEXT[kind] ?? kind;
 /** The one line of detail a record carries: what the change was, or what the correction was for. */
@@ -143,7 +143,7 @@ export async function regulationDialog(store: Store, element?: string): Promise<
     choose.addEventListener("change", () => { filter = choose.value; draw(); });
     const rows = visibleFindings(findings, filter);
     return h("section", {}, h("h3", { text: "Result" }),
-      h("div", { class: "ap-status" }, ...STATUS_ORDER.filter((s) => count(s) > 0).map((s) => h("span", { class: `badge reg-${s}`, text: `${statusLabel(s)}: ${count(s)}` })),
+      r.complete === false ? h("p", { class: "ap-stale", text: r.reason + "; automatic corrections are disabled." }) : null, h("div", { class: "ap-status" }, ...STATUS_ORDER.filter((s) => count(s) > 0).map((s) => h("span", { class: `badge reg-${s}`, text: `${statusLabel(s)}: ${count(s)}` })),
         h("span", { class: "muted", text: `${total} check${total === 1 ? "" : "s"} at revision ${r.revision}, computed in ${r.computed_ms} ms` })),
       h("div", { class: "ap-actions" }, field("Show", choose),
         h("button", { type: "button", class: "plain", text: "Check again", on: { click: () => { void guarded("Checking", async () => { adopt(await store.api.post<Bundle>("/regulation/check", {})); await store.refreshRegulations(); }); } } }),
@@ -172,7 +172,7 @@ export async function regulationDialog(store: Store, element?: string): Promise<
   const detail = (): HTMLElement | null => {
     const f = state.report.findings.find((x) => x.id === openFinding);
     if (!f) return null;
-    const correctable = f.correctable && f.status !== "compliant";
+    const correctable = f.correctable && f.status === "non_compliant" && state.report.complete === true && state.history.state === "ok";
     return h("section", { class: "reg-detail" }, h("h3", { text: `${f.element_name}: ${f.title}` }),
       h("div", { class: "ap-status" }, badge(f.status === "non_compliant" && f.evidence_grade !== "official" ? "screening_non_compliant" : f.status), h("span", { class: "badge", text: f.evidence_grade === "official" ? "checked against the official text" : "rule data not yet checked against the official text" })),
       h("p", { text: `Element ID: ${f.element} · Rule: ${f.rule}` }),
@@ -180,7 +180,7 @@ export async function regulationDialog(store: Store, element?: string): Promise<
       h("p", { text: `Context: ${state.config.jurisdiction ?? "not stated"} · ${state.config.project_status ?? "not stated"} · ${state.config.building_function ?? "not stated"} · ${state.config.reference_date ?? "date not stated"}` }),
       typeof state.report.dataset?.["source_url"] === "string" && /^https?:\/\//i.test(state.report.dataset["source_url"]) ? h("a", { text: "Open official source", attrs: { href: state.report.dataset["source_url"], target: "_blank", rel: "noopener noreferrer" } }) : null,
       h("p", { class: "muted", text: "Screening result; confirm the modeled facts and legal applicability. This is not a compliance certificate." }),
-      h("p", { text: f.explanation }),
+      h("p", { text: f.explanation }), state.history.state !== "ok" ? h("p", { class: "ap-stale", text: `History is ${state.history.state}; corrections are unavailable until it is writable.` }) : null,
       h("p", { class: "muted", text: `${f.citation}. Rule data ${f.dataset.id} ${f.dataset.version}.` }),
       f.needs.length ? h("p", { class: "ap-stale", text: `Needed to decide this: ${f.needs.join(", ")}.` }) : null,
       ...f.assumptions.map((a) => h("p", { class: "ap-assume", text: `Assumed: ${a}` })),
@@ -216,9 +216,9 @@ export async function regulationDialog(store: Store, element?: string): Promise<
         h("button", { type: "button", class: "review", text: "Apply", on: { click: () => {
           if (p["requires_confirmation"] && !confirm.checked) { warn.textContent = "Tick the confirmation first."; return; }
           void guarded("Applying the correction", async () => {
-            const out = await store.api.post<Bundle & { message?: string }>("/regulation/apply", { proposal: p["id"], expected_revision: p["revision"], confirm_high_risk: confirm.checked });
+            const out = await store.api.post<Bundle & { message: { kind: string; text: string } }>("/regulation/apply", { proposal: p["id"], expected_revision: p["revision"], confirm_high_risk: confirm.checked });
             adopt(out); proposal = null; void store.refresh();
-            toast(out.message ?? "The correction was applied. Undo is in the Edit controls.", { kind: "ok" });
+            toast(out.message?.text ?? "No correction outcome was returned; inspect the project and history.", { kind: out.message?.kind === "success" ? "ok" : "error" });
           });
         } } }),
         h("button", { type: "button", class: "plain", text: "Cancel", on: { click: () => {

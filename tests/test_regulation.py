@@ -20,6 +20,7 @@ from ..regulations import corrections as CO
 from ..regulations import datasets as DS
 from ..regulations import engine as EN
 from ..regulations import expr as X
+from ..regulations import safety as SAFE
 from ..regulations import ingest as IN
 from ..regulations import __main__ as CLI
 from .harness import ServerCase
@@ -397,6 +398,27 @@ class Findings(Case):
         self.assertEqual(self.by(r2, d, "clear_width")["status"], "compliant")
         self.assertGreater(r2["revision"], r1["revision"])
 
+    def test_report_limit_disables_all_corrections(self) -> None:
+        self.door(800)
+        self.on(accept_unverified=True)
+        with mock.patch.object(EN, "MAX_FINDINGS", 1):
+            report = EN.evaluate(self.p, use_cache=False)
+        self.assertFalse(report["complete"])
+        self.assertTrue(report["findings"])
+        self.assertFalse(any(f["correctable"] for f in report["findings"]))
+
+    def test_failed_manifest_verification_cannot_reuse_a_cached_report(self) -> None:
+        self.door(800)
+        report = self.on(accept_unverified=True)
+        cfg = report["config"]
+        ds, _ = DS.select(cfg["jurisdiction"], cfg["reference_date"], pin=cfg["dataset"])
+        failed = copy.deepcopy(ds)
+        failed.manifest["verification"]["status"] = "failed"
+        with mock.patch.object(DS, "select", return_value=(failed, "")):
+            result = EN.evaluate(self.p)
+        self.assertEqual(result["state"], "dataset_problem")
+        self.assertFalse(result["findings"])
+
     def test_an_unverified_dataset_is_graded_and_disables_corrections_by_default(self) -> None:
         d = self.door(800)
         f = self.by(self.on(), d, "clear_width")
@@ -461,6 +483,7 @@ class Corrections(ServerCase):
         pre = CO.preview(self.p, self.finding()["id"])
         self.assertEqual((pre["correction"]["key"], pre["correction"]["from"], pre["correction"]["to"], pre["correction"]["unit"]), ("width", 800.0, 960.0, "mm"))
         self.assertEqual(pre["predicted"]["status"], "compliant")
+        self.assertEqual(pre["before_sha256"], SAFE.fingerprint(EN.evaluate(self.p)))
         self.assertEqual(self.p.revision, revision)
         self.assertEqual(self.finding()["status"], "non_compliant")
 
@@ -475,10 +498,13 @@ class Corrections(ServerCase):
         self.assertEqual(self.finding()["status"], "compliant")
         self.assertTrue(any(v["label"].endswith("finding resolved") and v["ok"] for v in prop["result"]["verification"]))
         kinds = self.kinds()
-        for k in ("spadra.proposal.made", "spadra.proposal.approved", "spadra.proposal.executed", "spadra.command"):
+        for k in ("spadra.proposal.made", "spadra.proposal.approved", "spadra.proposal.executed", "spadra.command", "regulation.correction.validated"):
             self.assertIn(k, kinds)
         made = [e for e in self.app.provenance.events(self.p)["events"] if e["kind"] == "spadra.proposal.made"][-1]
         self.assertEqual(made["actor"]["type"], "system")                              # the rule engine proposed it: not an AI and not the person
+        self.assertEqual(made["payload"]["regulation"]["finding"], fid)
+        self.assertEqual(made["payload"]["regulation"]["before_sha256"], prop["post_check"]["before_sha256"])
+        self.assertTrue(self.app.provenance.verify(self.p)["ok"])
         self.p.undo()
         self.assertEqual(self.finding()["status"], "non_compliant")
 
@@ -507,6 +533,28 @@ class Corrections(ServerCase):
                 self.A.approve(self.p, prop["id"], expected_revision=prop["revision"])
         self.assertIn("history", str(cm.exception))
         self.assertEqual(self.p.revision, before)
+        self.assertEqual(self.finding()["status"], "non_compliant")
+
+    def test_evidence_change_at_same_revision_refuses_approval(self) -> None:
+        prop = CO.propose(self.p, self.finding()["id"])["proposal"]
+        report = copy.deepcopy(EN.evaluate(self.p))
+        report["dataset"]["verification"] = "verified_official"
+        before = self.p.revision
+        with mock.patch.object(EN, "evaluate", return_value=report):
+            with self.assertRaises(Conflict):
+                CO.preflight(self.p, prop)
+        self.assertEqual(self.p.revision, before)
+
+    def test_missing_durable_validation_record_rolls_back(self) -> None:
+        prop = CO.propose(self.p, self.finding()["id"])["proposal"]
+        original = self.app.provenance.record
+        def record(project, kind, **kw):
+            if kind == "regulation.correction.validated":
+                return None
+            return original(project, kind, **kw)
+        with mock.patch.object(self.app.provenance, "record", side_effect=record):
+            out = self.A.approve(self.p, prop["id"], expected_revision=prop["revision"])
+        self.assertEqual(out["kind"], "failed")
         self.assertEqual(self.finding()["status"], "non_compliant")
 
     def test_an_unverified_dataset_blocks_corrections_unless_accepted(self) -> None:

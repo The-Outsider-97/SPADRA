@@ -312,6 +312,10 @@ formula parameters, 3D constraints and dimensions with an editor panel, mesh bev
 pattern-based assistant whose proposals go through the same validated, undoable pipeline. See [docs/MODELLER.md](docs/MODELLER.md) and the
 [user guide](docs/USER_GUIDE.md#modeller). Limits (no NURBS trimming, no B-rep Boolean or STEP, B-rep fillet only on straight edges between flat faces with square ends) are listed in the Modeller document; Boolean needs `trimesh` and `manifold3d`.
 
+## Smart dimensions and regulation assistance
+
+Single aligned SDRW dimensions have a perpendicular line-placement grip. Regulation screening uses existing versioned rule data, with revision-fenced 2D and 3D alerts, evidence grades, explicit correction previews, approval-bound report fingerprints and rollback if verification or precommit audit recording fails. See the [user guide](docs/USER_GUIDE.md#building-regulation-screening-and-correction) and [dataset documentation](data/regulations/README.md). Only installed Dutch new-build door-passage checks have executable rule data; the installed manifest is unverified. Shared SDRW chain/witness-line support and full application integration verification remain open.
+
 ## Not implemented or not verified
 
 * DXF and IFC need `ezdxf` and `ifcopenshell` (`requirements-interop.txt`), STEP needs Open CASCADE (`OCP`) and DWG a separately licensed ODA converter; where one

@@ -93,6 +93,20 @@ The conversation holds 200 messages. Pending proposals stay available for review
 
 Open **SLAI agents** to see which integrations can run in this installation. The list also includes agents discovered in the installed factory without an application adapter. History uses the application's own provenance directory. On a temporary ledger write failure, the event waits in memory for its project's ledger to become writable. Pending events can be lost if the process terminates.
 
+## Dimension presentation
+
+Select a single aligned drawing dimension and drag its square line grip to either side. The drag is constrained perpendicular to the dimension alignment. It changes only the line offset, not the measured points or elements. The dashed guide previews placement; release commits through the drawing command. Tangential/no-op drags and Escape do not commit a change. Native continuous chains, independent witness-line grips/reset, generalized associative references, driving dimensions and 3D dimension presentation are not yet verified or fully implemented. Do not rely on them for production drawings.
+
+## Building-regulation screening and correction
+
+Open **Analyze → Regulations**. Enable assistance, choose jurisdiction, construction status, building/use function and reference date, then save. The warning margin marks proximity to a limit; it does not change the legal limit. Disable assistance to remove regulation alerts. Current dataset coverage is restricted to the installed Dutch new-build door-passage checks. The clear-opening facts are estimates from opening and frame parameters; door hardware, floor thresholds and detailed room/route applicability are not fully represented. Aruba and US entries are source references, not operational rule datasets.
+
+Yellow translucent regions in plans/sections/elevations and boxes in 3D mark rule-checked non-compliant findings. Amber denotes an unverified screening finding. Overlays use approximately 24% fill opacity in 2D and 22% in 3D, do not create model objects and are excluded from clean 3D captures. Click an alert to inspect the element's rule, source, value, limit, headroom, assumptions and context; use Ctrl+click for ordinary selection. Approaching limits and insufficient evidence remain in the findings list and are not rendered as confirmed violations. Reports refresh after project changes and manual checks; stale revision highlights are suppressed. A finding is not a compliance certificate.
+
+For supported door width/height corrections, inspect the finding, choose **Preview a correction**, review the changes and side effects, then explicitly press **Apply** or cancel. Unverified datasets require the existing explicit opt-in; a failed verification or truncated report blocks corrections regardless of opt-in. The preview runs on a scratch copy; a missing or unresolved target, worsening of other findings or new model-check errors refuses the proposal. Approval is bound to the preview's exact rule evidence and model errors. SPADRA reevaluates inside the undoable command group and requires a durable validation record before retaining the change. A successful correction can be reverted with one Undo. The history shows system-proposed rule evidence and human approval, validation before commit, and the final applied/failed outcome. If history is unavailable, correction is blocked; inspect **Analyze → History**. These checks cover only installed rules and available model facts, not all engineering or legal obligations.
+
+Use **Check again** to record a fresh check and **Export JSON/CSV** for the report. An incomplete report explicitly says so. Verify the source and applicability independently before making a design or permit decision. Full browser, persistence and dependency-backed regression verification remains required before release.
+
 ## Modeller
 
 Open **Plug-ins → Modeller**. Choose **New** and a starting point (blank, tower, column, slab, façade, shell or space frame), or **Open** a `.sgeo` file.

@@ -18,3 +18,7 @@ Data only. No rule is written in code; the engine (`applications/SPADRA/regulati
 * `public_law`: laws and decrees (for example the Dutch Bbl, Auteurswet art. 11). Values and short pinpoints are stored.
 * `restricted` / `licence_required` (for example ICC codes): nothing from the source is stored. The dataset holds no rules; values come from the user's own licensed import.
 * Never invent a threshold. If a value cannot be traced to the source, the rule is not added.
+
+## Correction and evidence safeguards
+
+The engine invalidates cached reports when the manifest changes; failed source verification blocks evaluation. Reports include `complete` (false when unavailable or capped). A correction is refused if coverage is incomplete, another finding worsens, applicability disappears, or model-check errors are introduced. Preview and approval use deterministic SHA-256 fingerprints of complete findings, applicability settings and dataset metadata, excluding elapsed time and revision (the command revision fence is separate). A correction must match the predicted evidence inside the existing command group. The provenance ledger records the rule, source, dataset version/hash, context, parameter change and validation before the transaction is retained. The final execution or failure event is separate. This does not certify the official source or guarantee complete building compliance. A subsequent ledger I/O failure can still delay outcome recording; the existing history status exposes pending writes.
