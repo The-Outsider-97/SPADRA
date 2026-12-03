@@ -65,6 +65,8 @@ export interface Primitive { kind: string; start?: Pt; end?: Pt; [k: string]: un
 export interface Entity {
   id: string; kind: "line" | "polyline" | "circle" | "dimension" | "text" | string; layer: string;
   geometry: Record<string, unknown>; primitives?: Primitive[]; text?: string; strokes?: Pt[][];
+  /** What the server says a plan dimension is tied to (see dimension_ui.ts). */
+  dim?: import("./dimension_ui.js").DimInfo;
 }
 export interface Layer { name: string; visible: boolean; entity_count: number }
 /** What the model shows on a plan: a wall piece, a door or window (with its symbol), a floor or a beam, as a polygon in drawing units. */
@@ -95,6 +97,8 @@ export interface PlanWall {
   /** A layered wall in plan: each layer's band, in pieces cut around the openings that layer inherits. */
   bands?: Array<{ layer: string; name: string; material: string; polygons: Pt[][]; hatch?: HatchSpec | null }>;
   /** Rings cut out of the polygon (a floor or extrusion with voids through it, or the inside of a closed sweep) and a sweep's centre line. */
+  /** A mesh object seen from above: one outline per solid piece, painted in place of the single picking outline in ``polygon``. */
+  parts?: Pt[][];
   holes?: Pt[][]; path?: Pt[]; closed?: boolean; /** a void whose cutting is off is drawn dotted and unhatched */ off?: boolean;
   /** Server-derived wall joins, reused for topology-aware connected-wall selection. */
   joins?: string[];
@@ -152,6 +156,8 @@ export interface ViewRange {
   /** The cut plane above its reference level (the status bar's View Height) and the depth below the plan's level (the status bar's View Depth). */
   height: number; depth: number; top_above_cut: number; bottom_offset: number; depth_offset: number; bottom: number;
   cut_z: number; top_z: number; bottom_z: number; depth_z: number; valid: boolean; snap_context: boolean;
+  /** False when the view depth is switched off: the plan looks no deeper than its bottom (``depth_z`` is then the bottom; ``depth`` and ``stored_depth_z`` are the kept value). */
+  depth_enabled: boolean; stored_depth_z: number;
 }
 export interface DrawingData {
   view: View; unit: string; revision: number; doc_revision: number; layers: Layer[]; entities: Entity[]; model: PlanWall[]; bounds: [Pt, Pt] | null;

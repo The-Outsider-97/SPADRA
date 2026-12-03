@@ -204,9 +204,10 @@ def issues(project: Any) -> list[dict[str, str]]:
         return [E.issue("info", "regulation", f"Regulation assistance is on but not evaluating: {report['reason'] or report['state']}", "regulation")]
     if not report.get("complete"):
         out.append(E.issue("warning", "regulation", "Regulation report is incomplete; corrections are disabled", "regulation"))
+    grade = "" if report.get("evidence_grade") == "official" else "Unverified screening (rule data not checked against the official text): "
     for f in report["findings"]:
         if f["status"] == "non_compliant":
-            out.append(E.issue("warning", f["element"], f["explanation"], "regulation"))
+            out.append(E.issue("warning", f["element"], grade + f["explanation"], "regulation"))
         elif f["status"] in ("approaching_limit", "insufficient_data"):
-            out.append(E.issue("info", f["element"], f["explanation"], "regulation"))
+            out.append(E.issue("info", f["element"], grade + f["explanation"], "regulation"))
     return out[:200]

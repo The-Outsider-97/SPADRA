@@ -13,8 +13,14 @@ export function cssColor(name: string, fallback: string): string {
   return getComputedStyle(probe).color || fallback;
 }
 
-/** "rgb(26, 95, 209)" or "rgba(…)" as 0..1 channels. Anything unparseable becomes opaque dark ink rather than throwing. */
+/** "rgb(26, 95, 209)", "rgba(…)" or a hex colour as 0..1 channels. Anything unparseable becomes opaque dark ink rather than throwing. */
 export function rgba(color: string): [number, number, number, number] {
+  const hex = /^\s*#([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})\s*$/i.exec(color)?.[1];
+  if (hex) {
+    const full = hex.length < 6 ? [...hex].map((d) => d + d).join("") : hex;
+    const channel = (i: number): number => Number.parseInt(full.slice(i, i + 2), 16) / 255;
+    return [channel(0), channel(2), channel(4), full.length === 8 ? channel(6) : 1];
+  }
   const m = /rgba?\(\s*([\d.]+)[ ,]+([\d.]+)[ ,]+([\d.]+)(?:\s*[,/]\s*([\d.]+%?))?\s*\)/.exec(color);
   if (!m) return [0.1, 0.1, 0.12, 1];
   const alpha = m[4] === undefined ? 1 : m[4].endsWith("%") ? Number.parseFloat(m[4]) / 100 : Number(m[4]);

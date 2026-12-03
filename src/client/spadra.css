@@ -173,6 +173,8 @@ button { font: inherit; }
 .issue-list li { padding: .55rem .7rem; border-radius: 10px; background: var(--danger-soft); }
 .issue-list li[data-severity="warning"] { background: var(--warn-bg); }
 @media (max-width: 1100px) { .workspace { --browser-width: 14rem; --properties-width: 15rem; } .tool { min-width: 3.4rem; } }
+/* Eleven menus: below this width they sit closer so the last one stays inside the window. */
+@media (max-width: 1000px) { .menubar { padding-inline: .5rem; } .menubar button { padding-inline: .8rem; } }
 .hud-group { display: flex; flex-wrap: wrap; align-items: end; gap: .7rem; }
 .hud-group[hidden] { display: none; }
 
@@ -355,6 +357,9 @@ table.schedule tfoot td { font-weight: 700; border-top: 2px solid var(--ink); bo
 .statusbar .range-input:focus { outline: 2px solid var(--accent); outline-offset: 0; }
 .statusbar .range-input[aria-invalid="true"] { border-color: var(--danger, #c0392b); outline-color: var(--danger, #c0392b); }
 .statusbar .range-unit { color: var(--muted); }
+.statusbar .range-switch { margin: 0 .1rem 0 0; accent-color: var(--accent); cursor: pointer; }
+.statusbar .range-input:disabled { opacity: .5; cursor: not-allowed; text-decoration: line-through; }
+.statusbar .range-unit.off { opacity: .5; }
 .statusbar .range-all { color: var(--accent-ink); }
 /* The same grid controls in the Profiler's status bar. */
 .pf-status-bar .snap-toggle { background: none; border: 0; font: inherit; cursor: pointer; padding: .1rem .5rem; border-radius: 4px; color: inherit; }
@@ -428,8 +433,10 @@ table.schedule tfoot td { font-weight: 700; border-top: 2px solid var(--ink); bo
 }
 
 /* Modifier groups share the existing ribbon; only the group labels are new. */
-.ribbon .group:has(.ribbon-group-title) { flex-wrap: wrap; align-content: flex-start; max-width: 340px; }
-.ribbon .ribbon-group-title { flex-basis: 100%; font-size: .68rem; letter-spacing: .015em; color: var(--muted); padding: 0 .35rem .2rem; white-space: nowrap; }
+.ribbon .group.titled { flex-direction: column; flex: none; gap: 0; }
+.ribbon .ribbon-group-title { font-size: .68rem; line-height: 1.2; letter-spacing: .015em; color: var(--muted); padding: 0 .35rem; white-space: nowrap; }
+.ribbon .ribbon-group-tools { display: flex; gap: .1rem; }
+.ribbon .group.titled .tool { padding-block: .15rem; gap: .15rem; }
 
 /* Keyboard shortcuts: the editable keymap */
 .keymap { display: flex; flex-direction: column; gap: .6rem; min-width: 0; }
@@ -710,6 +717,7 @@ dialog.slai-startup.spadra-startup[open] {
 .reg .reg-non_compliant { color: var(--danger, #b3261e); border-color: currentColor; }
 .reg .reg-insufficient_data, .reg .reg-approaching_limit { color: var(--warn, #8a5a00); border-color: currentColor; }
 .reg .reg-compliant { color: var(--ok, #1a7f4b); border-color: currentColor; }
+.reg .reg-screening_compliant { border-color: currentColor; border-style: dashed; }
 .reg .ap-stale { color: var(--danger, #b3261e); margin: .3rem 0; }
 .reg .ap-assume, .reg .ap-valid { color: var(--muted); font-size: .85em; margin: .2rem 0; }
 .reg .ap-proposal { border: 1px solid var(--hairline); border-radius: 10px; padding: .7rem; display: flex; flex-direction: column; gap: .4rem; }
@@ -721,8 +729,36 @@ dialog.slai-startup.spadra-startup[open] {
 /* ------------------------------------------------------------------------------------------------------ Modeller (shares Profiler's window chrome) */
 .md-root { --md-bg: var(--canvas-bg, #eef1f5); --md-edge: var(--text, #2a3441); --md-pick: #e8590c; }
 .md-viewport { position: relative; flex: 1; min-height: 0; background: var(--md-bg); overflow: hidden; }
-.md-canvas { display: block; outline: none; touch-action: none; cursor: grab; }
-.md-canvas:active { cursor: grabbing; }
+.md-canvas { display: block; outline: none; touch-action: none; cursor: default; }
+/* The view bar over the viewport: view name, projection, Home, Fit, and the display panel (the same panel the 3D view has). */
+.md-viewbar { position: absolute; left: .6rem; right: .6rem; top: .6rem; display: flex; justify-content: space-between; align-items: flex-start; gap: .5rem; pointer-events: none; z-index: 4; }
+.md-viewbar > * { pointer-events: auto; }
+.md-viewbar .visual-panel { position: static; }
+.md-viewgroup { display: inline-flex; align-items: center; gap: .25rem; padding: .2rem; border: 1px solid var(--hairline); border-radius: 10px; background: var(--panel); }
+.md-viewgroup button { font: inherit; font-size: .88em; border: 0; border-radius: 6px; padding: .25rem .55rem; background: none; color: var(--text); cursor: pointer; }
+.md-viewgroup button:hover { background: var(--surface-2); }
+.md-viewgroup .md-projection[aria-pressed="true"], .md-viewgroup .md-xray[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent-ink); }
+.md-viewgroup .iconbtn { padding: .25rem; }
+/* What the shape being drawn wants next. */
+.md-prompt { position: absolute; left: .6rem; bottom: .6rem; max-width: min(34rem, calc(100% - 1.2rem)); padding: .5rem .7rem; border: 1px solid var(--accent); border-radius: 10px; background: var(--panel); display: grid; gap: .2rem; z-index: 4; }
+.md-prompt[hidden] { display: none; }
+.md-prompt .md-problem { color: var(--danger, #c0392b); }
+.md-prompt .md-typed { font: inherit; padding: .2rem .4rem; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-2); color: inherit; }
+/* The bottom bar: selection level and grid. */
+.md-bar { display: inline-flex; align-items: center; gap: .35rem; }
+.md-levels { display: inline-flex; gap: .15rem; padding-right: .5rem; margin-right: .25rem; border-right: 1px solid var(--border); }
+.md-level { display: inline-flex; align-items: center; gap: .3rem; font: inherit; border: 1px solid transparent; border-radius: 6px; padding: .1rem .45rem; background: none; color: inherit; cursor: pointer; }
+.md-level:hover { background: var(--surface-2); }
+.md-level.on { background: var(--accent-soft); color: var(--accent-ink); border-color: var(--accent); }
+.md-level svg { width: 1.1em; height: 1.1em; }
+.md-bar .snap-toggle { background: none; border: 0; font: inherit; cursor: pointer; padding: .1rem .5rem; border-radius: 4px; color: inherit; }
+.md-bar .snap-toggle[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent-ink); }
+.md-bar .snap-toggle[aria-pressed="false"] { color: var(--muted); text-decoration: line-through; }
+.md-bar .grid-size { color: var(--accent-ink); background: none; border: 0; font: inherit; font-variant-numeric: tabular-nums; cursor: pointer; padding: .1rem .35rem; border-radius: 4px; }
+.md-bar .grid-size:hover { background: var(--accent-soft); }
+.md-root .pf-tool.on { background: var(--accent-soft); color: var(--accent-ink); }
+.md-modicon { display: inline-flex; align-items: center; justify-content: center; width: 1.4rem; height: 1.4rem; flex: none; color: var(--accent-ink); }
+.md-modicon svg { width: 1.1rem; height: 1.1rem; }
 .md-root .pf-name { flex: 1; min-width: 0; text-align: left; background: none; border: 0; padding: .1rem .2rem; color: inherit; font: inherit; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .md-root .pf-name:disabled { cursor: default; }
 .md-root .pf-row.on { background: var(--accent-soft); }
@@ -741,3 +777,10 @@ dialog.slai-startup.spadra-startup[open] {
 .md-con .grow { flex: 1; min-width: 0; }
 .md-con .note { overflow-wrap: anywhere; }
 .pf-actions { display: flex; flex-wrap: wrap; gap: .35rem; }
+
+/* Associative dimensions: the inline value editor and the Dimension tool's option strip */
+.canvas-wrap .dim-edit { position: absolute; z-index: 6; min-width: 11rem; max-width: 22rem; padding: .4rem .5rem; border-radius: 8px; background: var(--panel); border: 1px solid var(--accent, var(--border)); box-shadow: 0 6px 18px rgba(0, 0, 0, .25); }
+.canvas-wrap .dim-edit[hidden] { display: none; }
+.dim-edit-input { width: 100%; box-sizing: border-box; padding: .3rem .4rem; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text); font: inherit; }
+.dim-edit-note { margin-top: .3rem; font-size: .8em; color: var(--muted); }
+.dim-edit-note.bad { color: #c0392b; }

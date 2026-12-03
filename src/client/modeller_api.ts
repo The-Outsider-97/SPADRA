@@ -5,7 +5,7 @@ export type V3 = [number, number, number];
 export type Issue = { id: string; severity: "error" | "warning" | "info"; message: string; refs: string[] };
 export interface MdStatus { id: string; model_id: string; name: string; revision: number; dirty: boolean; path: string | null; can_undo: boolean; can_redo: boolean; undo_label: string | null; redo_label: string | null;
   unit: string; entities: { objects: number; bodies: number; modifiers: number; parameters: number }; can_repeat: boolean }
-export interface MdObject { id: string; name: string; parent: string | null; visible: boolean; locked: boolean; category: string; material: string | null; bodies: string[]; matrix: number[];
+export interface MdObject { id: string; name: string; parent: string | null; visible: boolean; locked: boolean; category: string; material: string | null; colour?: string | null; bodies: string[]; matrix: number[];
   transform: { pos: V3; rot: V3; scale: V3 }; group: string | null; profile_source?: { tool: string; sketch: string; sketch_name: string; kind?: string } | null }
 export interface MdStep { id: string; kind: string; name?: string; role?: string; status: string; faces: number; vertices: number; ms?: number; reused?: boolean; error?: string }
 export interface MdBodyReport { class: string | null; ok: boolean; volume: number | null; area: number | null; open_edges: number; non_manifold_edges: number; components: number; self_intersections: number | null;
@@ -56,7 +56,7 @@ export class ModellerApi {
   autosave(sid: string): Promise<unknown> { return this.api.post(`/modeller/${sid}/autosave`); }
   exportFile(sid: string, body: { path: string; overwrite?: boolean }): Promise<{ path: string }> { return this.api.post(`/modeller/${sid}/export`, body); }
   check(sid: string, body: Record<string, unknown> = {}): Promise<{ ok: boolean; reason?: string; problems?: string[]; pieces?: Array<Record<string, unknown>>; warnings?: string[] }> { return this.api.post(`/modeller/${sid}/check`, body); }
-  send(sid: string, body: { mode?: string; at?: V3; name?: string; close?: boolean; expected_revision?: number }): Promise<{ result: { id: string }; closed: boolean; close_blocked?: string; warnings: string[] }> { return this.api.post(`/modeller/${sid}/send`, body); }
+  send(sid: string, body: { mode?: string; at?: V3; name?: string; close?: boolean; expected_revision?: number }): Promise<{ result: { id: string; ids?: string[] }; closed: boolean; close_blocked?: string; warnings: string[] }> { return this.api.post(`/modeller/${sid}/send`, body); }
   resync(body: { id: string; sid?: string }): Promise<{ result: { updated: string[] } }> { return this.api.post("/modeller/resync", body); }
   importProfile(sid: string, body: Record<string, unknown>): Promise<MdOpResult & { source: Record<string, unknown> }> { return this.api.post(`/modeller/${sid}/import_profile`, body); }
   refreshProfile(sid: string, body: { body: string; from: { sid?: string; path?: string } }): Promise<MdOpResult> { return this.api.post(`/modeller/${sid}/refresh_profile`, body); }

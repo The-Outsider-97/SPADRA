@@ -6,8 +6,9 @@ import { UNIT_MM } from "./geom2d.js";
 import type { ViewRange } from "./types.js";
 
 export type RangeField = "height" | "depth";
-/** The stored number a field edits: View Height is ``cut_offset``; View Depth is ``range_depth``, which is stored as an offset from the level (negative below it). */
-export type RangeEdit = { key: "cut_offset" | "range_depth"; value: number };
+/** The stored number a field edits: View Height is ``cut_offset``; View Depth is ``range_depth``, which is stored as an offset from the level (negative below it).
+ *  The switch beside View Depth edits ``range_depth_enabled`` (true: look down to the depth; false: look no deeper than the bottom of the range). */
+export type RangeEdit = { key: "cut_offset" | "range_depth"; value: number } | { key: "range_depth_enabled"; value: boolean };
 
 const LIMIT_M = 1000;                                   // the engine's own bound on a view range number (viewrange.LIMIT)
 const NUMBER = /^([+-]?(?:\d+(?:\.\d*)?|\.\d+))\s*(mm|cm|m)?$/i;
@@ -37,12 +38,21 @@ export function rangeEdit(field: RangeField, value: number): RangeEdit {
   return field === "height" ? { key: "cut_offset", value } : { key: "range_depth", value: value === 0 ? 0 : -value };
 }
 
+/** The switch: turning the view depth on or off. */
+export function depthSwitch(on: boolean): RangeEdit { return { key: "range_depth_enabled", value: on }; }
+
 /** What the tooltip of a field says: what it is, relative to what, and how to edit it. */
 export function rangeTitle(field: RangeField, range: ViewRange, unit: string): string {
   const shown = (m: number): string => `${rangeText(m, unit)} ${unit}`;
-  return field === "height"
-    ? `View height: the cut plane is ${shown(range.height)} above ${range.reference_name} (${shown(range.cut_z)} absolute). Type a number and press Enter; Esc cancels.`
-    : `View depth: this plan looks ${shown(range.depth)} below ${range.level_name} (${shown(range.depth_z)} absolute). Lower levels inside the depth are shown in halftone and cannot be edited. Press Enter to apply; Esc cancels.`;
+  if (field === "height") return `View height: the cut plane is ${shown(range.height)} above ${range.reference_name} (${shown(range.cut_z)} absolute). Type a number and press Enter; Esc cancels.`;
+  return range.depth_enabled
+    ? `View depth: this plan looks ${shown(range.depth)} below ${range.level_name} (${shown(range.depth_z)} absolute). Lower levels inside the depth are shown in halftone and cannot be edited. Press Enter to apply; Esc cancels.`
+    : `View depth is off: this plan looks no deeper than the bottom of its view range (${shown(range.bottom_z)} absolute). The value ${shown(range.depth)} below ${range.level_name} is kept and used again when the depth is turned on.`;
+}
+
+/** What the switch's tooltip says. */
+export function switchTitle(range: ViewRange): string {
+  return range.depth_enabled ? "View depth is on. Click to turn it off: the plan then looks no deeper than the bottom of its view range." : "View depth is off. Click to turn it on and look down to the stored view depth again.";
 }
 
 export interface RangeHost {
@@ -60,6 +70,7 @@ export class ViewRangeFields {
   private range: ViewRange | null = null;
   private readonly inputs: Record<RangeField, HTMLInputElement>;
   private readonly units: Record<RangeField, HTMLElement>;
+  private readonly depthToggle: HTMLInputElement;
 
   constructor(private readonly host: RangeHost) {
     const field = (which: RangeField, label: string): { group: HTMLElement; input: HTMLInputElement; unit: HTMLElement } => {
@@ -77,6 +88,10 @@ export class ViewRangeFields {
     const height = field("height", "View Height"), depth = field("depth", "View Depth");
     this.inputs = { height: height.input, depth: depth.input };
     this.units = { height: height.unit, depth: depth.unit };
+    const toggle = h("input", { type: "checkbox", class: "range-switch", attrs: { "aria-label": "View depth on" } });
+    toggle.addEventListener("change", () => { const wanted = toggle.checked; void this.host.apply(depthSwitch(wanted)).then((ok) => { if (!ok) toggle.checked = !wanted; }); });
+    this.depthToggle = toggle;
+    depth.group.insertBefore(toggle, depth.group.firstChild);
     const all = h("button", { type: "button", class: "range-all", text: "Range…", attrs: { title: "Open the full view range (top, bottom, view depth and lower-level options) in Properties", "aria-label": "Open the full view range" }, on: { click: () => this.host.showAll() } });
     this.el = h("span", { class: "range-fields" }, height.group, depth.group, all);
     this.el.hidden = true;
@@ -98,6 +113,10 @@ export class ViewRangeFields {
       if (document.activeElement !== input) input.value = rangeText(which === "height" ? range.height : range.depth, unit);
       input.removeAttribute("aria-invalid");
     }
+    this.depthToggle.checked = range.depth_enabled;
+    this.depthToggle.title = switchTitle(range);
+    this.inputs.depth.disabled = !range.depth_enabled;                      // the value is kept while off; it is edited again once the depth is on
+    this.units.depth.classList.toggle("off", !range.depth_enabled);
   }
 
   private current(which: RangeField): string { return this.range ? rangeText(which === "height" ? this.range.height : this.range.depth, this.host.unit()) : ""; }

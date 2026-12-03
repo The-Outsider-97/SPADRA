@@ -1,48 +1,182 @@
-/** The Modeller viewport: a 2D-canvas renderer of the evaluated triangles (no WebGL, so it runs anywhere SPADRA's window does). Orbit with the left button,
- *  pan with the right or middle button, zoom with the wheel; a click selects the face under the pointer. All arithmetic lives in modeller_scene.ts. */
-import { h } from "../../../tools/web/src/dom.js";
-import { cameraMatrices, orbitAbout, zoomAt, type Camera, type Pt3 } from "./math3d.js";
+/** The Modeller viewport. It draws with the software rasterizer (modeller_raster.ts, driven by the same ``renderPlan`` as SPADRA's 3D view, so the five display modes
+ *  mean the same here), paints the grid, axes, previews and selection as overlay lines and points, draws the view cube the 3D view draws, and hands every pointer and
+ *  key event to ``Interaction`` (modeller_interaction.ts), which decides what it means. This file owns the DOM only: the canvas, the view bar, the display panel, the
+ *  creation prompt. */
+import { h, replace } from "../../../tools/web/src/dom.js";
+import { glyph } from "../../../tools/web/src/icons.js";
+import { cameraMatrices, transform, type Camera, type Pt3 } from "./math3d.js";
 import type { MdScene } from "./modeller_api.js";
-import { extentOf, frameCamera, pickFace, placeBodies, projectBody, sceneBounds, shade, type FaceHit, type PlacedBody } from "./modeller_scene.js";
+import { Interaction, type Effects, type Env, type Tool } from "./modeller_interaction.js";
+import { buildTopology, MODE_LABEL, shiftedBody, shiftedVertices, type PickHit, type SelectMode } from "./modeller_pick.js";
+import { hexOf, loadWorld, otherWorld, saveWorld, WORLDS, type World, type WorldId } from "./modeller_world.js";
+import { bodyColour, renderFrame, type RasterBody, type Rgb } from "./modeller_raster.js";
+import { extentOf, frameCamera, placeBodies, sceneBounds, type PlacedBody } from "./modeller_scene.js";
+import { openMenu, type MenuEntry } from "./menus.js";
+import { cubeHit, paintViewCube, type CubeFace } from "./view_cube.js";
+import { HOME, standardViews, viewLabel, type ViewId } from "./view_presets.js";
+import { defaultVisual, MODE_LABEL as DISPLAY_LABEL, normaliseVisual, updatedVisual, type Visual, type VisualPatch } from "./visual_shading.js";
+import { VisualControls } from "./visual_ui.js";
+import type { CreateOp, Hud } from "./modeller_create.js";
+import type { EditOp } from "./modeller_pick.js";
 
-/** Drawing more triangles than this per frame makes orbiting sluggish: beyond it the viewport draws every n-th face while the pointer is moving and says so. */
+/** More triangles than this per frame and the view draws every n-th while it is moving, and says so. */
 export const MAX_TRIANGLES_LIVE = 60_000;
+/** How long after the last movement the picture is redrawn at full size. */
+export const SETTLE_MS = 160;
+const VISUAL_KEY = "spadra.modeller.visual";
 
-export interface ViewportHooks { pick: (hit: FaceHit | null, additive: boolean) => void; hover: (hit: FaceHit | null) => void }
+/** What the viewport needs to know from the workspace each time it draws or interprets a pointer: the unit, the grid, and whether the grid is shown. */
+export interface Settings { unit(): string; snapOn(): boolean; gridStep(): number; showGrid(): boolean }
+export interface ViewportHooks {
+  /** The selection changed (a click, a rectangle, a level change). */
+  selection(): void; status(text: string): void; tool(tool: Tool): void; hover(hit: PickHit | null): void;
+  create(op: CreateOp, name: string, shape: string): void; move(ops: EditOp[]): void;
+}
+
+const parseColour = (text: string, fallback: Rgb): Rgb => {
+  const t = text.trim(); let m = /^#([0-9a-f]{6})$/i.exec(t);
+  if (m) { const n = parseInt(m[1]!, 16); return [(n >> 16 & 255) / 255, (n >> 8 & 255) / 255, (n & 255) / 255]; }
+  m = /^#([0-9a-f]{3})$/i.exec(t);
+  if (m) { const n = m[1]!; return [parseInt(n[0]! + n[0]!, 16) / 255, parseInt(n[1]! + n[1]!, 16) / 255, parseInt(n[2]! + n[2]!, 16) / 255]; }
+  const r = /^rgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)/i.exec(t);
+  return r ? [Number(r[1]) / 255, Number(r[2]) / 255, Number(r[3]) / 255] : fallback;
+};
+const css = (c: Rgb): string => `rgb(${Math.round(c[0] * 255)},${Math.round(c[1] * 255)},${Math.round(c[2] * 255)})`;
 
 export class ModellerViewport {
   readonly el = h("div", { class: "md-viewport" });
-  private readonly canvas = h("canvas", { class: "md-canvas", tabIndex: 0, attrs: { "aria-label": "3D view of the model. Drag to orbit, right-drag to pan, scroll to zoom." } });
+  private readonly canvas = h("canvas", { class: "md-canvas", tabIndex: 0, attrs: { "aria-label": "3D view of the model. Left button: select, draw while a shape is chosen, or drag what is selected to move it. Middle button or Alt and left: orbit. Right button: pan. Wheel: zoom." } });
+  private readonly paper = document.createElement("canvas");
   private readonly ctx: CanvasRenderingContext2D | null;
-  hooks: ViewportHooks = { pick: () => undefined, hover: () => undefined };
+  private readonly bar = h("div", { class: "md-viewbar", attrs: { role: "toolbar", "aria-label": "View" } });
+  private readonly prompt = h("div", { class: "md-prompt", hidden: true, attrs: { role: "status", "aria-live": "polite" } });
+  private readonly pTitle = h("strong"); private readonly pStep = h("span", { class: "md-prompt-step" }); private readonly pText = h("div"); private readonly pHint = h("small", { class: "muted" }); private readonly pProblem = h("div", { class: "md-problem", hidden: true });
+  private readonly typedBox = h("input", { class: "md-typed", type: "text", attrs: { "aria-label": "Type a size and press Enter", placeholder: "Type a size, then Enter", autocomplete: "off" } });
+  private readonly controls: VisualControls;
+  private visualToggle!: HTMLButtonElement;
   camera: Camera = frameCamera(null);
   bodies: PlacedBody[] = [];
-  selected = new Set<string>();                     // "<body>|<face>"
-  wire = true; private dirty = false; private drag: { x: number; y: number; button: number; moved: boolean } | null = null; private live = false;
+  readonly interaction: Interaction;
+  hooks: ViewportHooks = { hover: () => undefined, selection: () => undefined, status: () => undefined, tool: () => undefined, create: () => undefined, move: () => undefined };
+  settings: Settings = { unit: () => "mm", snapOn: () => true, gridStep: () => 100, showGrid: () => true };
+  visual: Visual = defaultVisual();
+  /** The colours of the 3D world: dark (like 3ds Max) or light. The choice is remembered. */
+  world: World = WORLDS[loadWorld()];
+  /** What the last frame was, for tests and the status line: triangle and edge counts and the display mode it drew. */
+  last = { triangles: 0, edges: 0, mode: "", shadows: false, decimated: 1, ms: 0 };
   private size = { w: 640, h: 400 };
+  private dirty = false; private live = false; private settle = 0; private cubeFaces: CubeFace[] = []; private pointerDown = false; private overCube = false;
 
   constructor() {
     this.ctx = this.canvas.getContext("2d");
-    this.el.append(this.canvas);
+    this.visual = this.load();
+    this.el.style.background = hexOf(this.world.background);
+    const env: Env = {
+      bodies: () => this.bodies, camera: this.camera, size: () => this.size, unit: () => this.settings.unit(), snapOn: () => this.settings.snapOn(), gridStep: () => this.settings.gridStep(), workplane: () => null,
+    };
+    const fx: Effects = {
+      repaint: () => this.schedule(), status: (t) => this.hooks.status(t), selection: () => { this.hooks.selection(); this.schedule(); },
+      create: (op, name, shape) => this.hooks.create(op, name, shape), move: (ops) => this.hooks.move(ops), tool: (t) => { this.hooks.tool(t); this.showPrompt(); },
+    };
+    this.interaction = new Interaction(env, fx);
+    this.controls = new VisualControls({ get: () => this.visual, commit: (patch) => this.setVisual(patch, true), preview: (patch) => this.setVisual(patch, false) });
+    this.buildBar();
+    this.typedBox.addEventListener("keydown", (e) => {
+      e.stopPropagation();
+      if (e.key === "Enter") { e.preventDefault(); const t = this.typedBox.value; this.typedBox.value = ""; this.interaction.typed(t); this.showPrompt(); this.canvas.focus(); }
+      else if (e.key === "Escape") { e.preventDefault(); this.interaction.key("Escape"); this.typedBox.value = ""; this.canvas.focus(); this.showPrompt(); }
+    });
+    this.prompt.append(this.pTitle, this.pStep, this.pText, this.pHint, this.pProblem, this.typedBox);
+    this.el.append(this.canvas, this.bar, this.prompt);
     new ResizeObserver(() => this.resize()).observe(this.el);
-    this.canvas.addEventListener("pointerdown", (e) => this.down(e));
-    this.canvas.addEventListener("pointermove", (e) => this.move(e));
-    this.canvas.addEventListener("pointerup", (e) => this.up(e));
-    this.canvas.addEventListener("pointercancel", () => { this.drag = null; this.live = false; this.schedule(); });
-    this.canvas.addEventListener("wheel", (e) => { e.preventDefault(); const r = this.canvas.getBoundingClientRect(); this.zoom(e.deltaY > 0 ? 1.12 : 1 / 1.12, e.clientX - r.left, e.clientY - r.top); }, { passive: false });
+    const at = (e: PointerEvent): { x: number; y: number } => { const r = this.canvas.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+    const ev = (e: PointerEvent) => ({ ...at(e), button: (e.button === 1 ? 1 : e.button === 2 ? 2 : 0) as 0 | 1 | 2, shift: e.shiftKey, ctrl: e.ctrlKey || e.metaKey, alt: e.altKey });
+    this.canvas.addEventListener("pointerdown", (e) => {
+      this.canvas.setPointerCapture(e.pointerId); this.canvas.focus();
+      const p = at(e);
+      if (e.button === 0 && !e.altKey) { const face = cubeHit(this.cubeFaces, p.x, p.y); if (face) { this.camera.yaw = face.yaw; this.camera.pitch = face.pitch; this.touch(); return; } }
+      this.pointerDown = true; this.live = true; this.interaction.down(ev(e)); this.showPrompt(); this.schedule();
+    });
+    this.canvas.addEventListener("pointermove", (e) => { const p = at(e); this.overCube = !!cubeHit(this.cubeFaces, p.x, p.y); this.interaction.move({ ...p, shift: e.shiftKey, ctrl: e.ctrlKey, alt: e.altKey }); this.updateCursor(); if (this.pointerDown) this.live = true; this.showPrompt(); });
+    const end = (e: PointerEvent): void => { if (!this.pointerDown) return; this.pointerDown = false; this.interaction.up(ev(e)); this.showPrompt(); this.settleSoon(); };
+    this.canvas.addEventListener("pointerup", end);
+    this.canvas.addEventListener("pointercancel", () => { this.pointerDown = false; this.interaction.setTool({ kind: "select" }); this.settleSoon(); });
+    this.canvas.addEventListener("wheel", (e) => { e.preventDefault(); const p = at(e as unknown as PointerEvent); this.interaction.wheel(e.deltaY, p.x, p.y); this.touch(); }, { passive: false });
     this.canvas.addEventListener("contextmenu", (e) => e.preventDefault());
   }
 
+  // ------------------------------------------------------------------------------------------------------------ the display
+  /** The pointer shows what a press would do: a hand over the view cube, a cross while drawing, a grabbing hand while carrying, a move cross over what is selected. */
+  private updateCursor(): void {
+    const it = this.interaction;
+    this.canvas.style.cursor = this.overCube ? "pointer" : it.creating() ? "crosshair" : it.carrying() ? "grabbing" : it.canGrab() ? "move" : "";
+  }
+  /** Switch the 3D world (dark or light). Only the colours of the world change; ``save`` remembers the choice. */
+  setWorld(id: WorldId, save = true): void {
+    this.world = WORLDS[id];
+    this.el.style.background = hexOf(this.world.background);
+    if (save) saveWorld(id);
+    this.refreshBar(); this.schedule();
+  }
+  private load(): Visual { try { const raw = window.localStorage.getItem(VISUAL_KEY); return raw ? normaliseVisual(JSON.parse(raw)) : defaultVisual(); } catch { return defaultVisual(); } }
+  /** The same patch the 3D view takes (see ``updatedVisual``); ``save`` is false while a slider is being dragged. */
+  setVisual(patch: VisualPatch, save: boolean): void {
+    try { this.visual = updatedVisual(this.visual, patch); } catch { return; }
+    if (save) { try { window.localStorage.setItem(VISUAL_KEY, JSON.stringify(this.visual)); } catch { /* storage may be unavailable: the choice then lasts for this window */ } }
+    this.controls.update(); this.visualToggle.textContent = `Display: ${DISPLAY_LABEL[this.visual.mode]}`; this.schedule();
+  }
+
+  private buildBar(): void {
+    const viewButton: HTMLButtonElement = h("button", { type: "button", class: "md-viewname", attrs: { title: "Choose a standard view: Top, Bottom, Left, Right, Front, Back or Home", "aria-haspopup": "menu" },
+      on: { click: () => this.viewMenu(viewButton) } });
+    const projection: HTMLButtonElement = h("button", { type: "button", class: "md-projection", attrs: { title: "Switch between perspective and orthographic projection" }, on: { click: () => this.interaction.setOrtho(!this.camera.ortho) } });
+    const xray: HTMLButtonElement = h("button", { type: "button", class: "md-xray", text: "X-ray", attrs: { "aria-pressed": "false", title: "Select through surfaces: with X-ray on, vertices, edges and faces that are hidden behind others can be picked too" },
+      on: { click: () => { this.interaction.xray = !this.interaction.xray; xray.setAttribute("aria-pressed", String(this.interaction.xray)); this.interaction.hover = null; this.schedule(); } } });
+    const world: HTMLButtonElement = h("button", { type: "button", class: "md-world", on: { click: () => this.setWorld(otherWorld(this.world.id)) } });
+    const home: HTMLButtonElement = h("button", { type: "button", class: "iconbtn", attrs: { "aria-label": "Home view", title: "Home view" }, on: { click: () => { this.interaction.viewTo("home"); } } }, glyph("home"));
+    const fit: HTMLButtonElement = h("button", { type: "button", class: "iconbtn", attrs: { "aria-label": "Zoom to fit the whole model", title: "Zoom to fit the whole model (F)" }, on: { click: () => this.fit() } }, glyph("fit"));
+    const body = h("div", { class: "visual-body", hidden: true }, this.controls.el);
+    this.visualToggle = h("button", { type: "button", class: "visual-toggle", attrs: { "aria-expanded": "false", title: "How the 3D view is drawn: mode, edge thickness, shadows, sun" },
+      on: { click: () => { body.hidden = !body.hidden; this.visualToggle.setAttribute("aria-expanded", String(!body.hidden)); } } });
+    this.visualToggle.textContent = `Display: ${DISPLAY_LABEL[this.visual.mode]}`;
+    const panel = h("div", { class: "visual-panel", attrs: { role: "region", "aria-label": "How the 3D view is drawn" } }, this.visualToggle, body);
+    replace(this.bar, h("div", { class: "md-viewgroup" }, viewButton, projection, xray, world, home, fit), panel);
+    this.refreshBar = () => {
+      viewButton.textContent = `${viewLabel(this.camera)} view`; projection.textContent = this.camera.ortho ? "Orthographic" : "Perspective"; projection.setAttribute("aria-pressed", String(this.camera.ortho));
+      const next = WORLDS[otherWorld(this.world.id)];
+      world.textContent = `${this.world.label} world`; world.title = `The 3D world is ${this.world.label.toLowerCase()}. Click to switch to the ${next.label.toLowerCase()} one.`;
+      world.setAttribute("aria-label", `3D world: ${this.world.label.toLowerCase()}. Switch to ${next.label.toLowerCase()}`);
+    };
+    this.refreshBar();
+  }
+  private refreshBar: () => void = () => undefined;
+  private viewMenu(anchor: HTMLElement): void {
+    const entries: MenuEntry[] = [...standardViews().map((v): MenuEntry => ({ label: v.name, icon: "cube", run: () => this.interaction.viewTo(v.id as ViewId) })), "separator",
+      { label: HOME.name, icon: "home", run: () => this.interaction.viewTo("home") }];
+    openMenu(anchor, entries, { label: "Standard views" });
+  }
+
+  // ------------------------------------------------------------------------------------------------------------ the scene
   /** Show a new scene. ``fit`` re-frames the camera (the first scene, or "Fit"); otherwise the camera stays where the person put it. */
   setScene(scene: MdScene, fit: boolean): void {
     this.bodies = placeBodies(scene);
+    this.interaction.selection.prune(this.bodies);
     if (fit) this.fit();
     this.schedule();
   }
-  fit(): void { this.camera = frameCamera(sceneBounds(this.bodies), this.camera.ortho); this.schedule(); }
-  setOrtho(on: boolean): void { this.camera.ortho = on; this.schedule(); }
-  viewFrom(yaw: number, pitch: number): void { this.camera.yaw = yaw; this.camera.pitch = pitch; this.schedule(); }
+  fit(): void { const ortho = this.camera.ortho, c = frameCamera(sceneBounds(this.bodies), ortho); this.camera.target = c.target; this.camera.distance = c.distance; this.touch(); }
+  setOrtho(on: boolean): void { this.interaction.setOrtho(on); }
   private extent(): number { return extentOf(sceneBounds(this.bodies)); }
+  /** The selected faces as "body|face" keys, for the operations that take faces (empty unless the level is Face). */
+  selectedFaceKeys(): Set<string> {
+    const out = new Set<string>(); const s = this.interaction.selection;
+    if (s.mode === "face") for (const [body, ids] of s.picked) for (const f of ids) out.add(`${body}|${f}`);
+    return out;
+  }
+  setMode(mode: SelectMode): void { this.interaction.setMode(mode); }
+  setTool(tool: Tool): void { this.interaction.setTool(tool); this.showPrompt(); }
+  key(k: string, mods: { shift?: boolean; ctrl?: boolean; alt?: boolean } = {}): boolean { const used = this.interaction.key(k, mods); if (used) this.showPrompt(); return used; }
+
   private resize(): void {
     const r = this.el.getBoundingClientRect(); const dpr = window.devicePixelRatio || 1;
     this.size = { w: Math.max(50, Math.round(r.width)), h: Math.max(50, Math.round(r.height)) };
@@ -50,76 +184,154 @@ export class ModellerViewport {
     this.canvas.style.setProperty("width", `${this.size.w}px`); this.canvas.style.setProperty("height", `${this.size.h}px`);
     this.ctx?.setTransform(dpr, 0, 0, dpr, 0, 0); this.schedule();
   }
-  private zoom(f: number, x: number, y: number): void { zoomAt(this.camera, f, (x / this.size.w) * 2 - 1, 1 - (y / this.size.h) * 2, this.size.w, this.size.h, this.extent()); this.schedule(); }
-  private down(e: PointerEvent): void { this.canvas.setPointerCapture(e.pointerId); this.canvas.focus(); this.drag = { x: e.clientX, y: e.clientY, button: e.button, moved: false }; }
-  private move(e: PointerEvent): void {
-    const r = this.canvas.getBoundingClientRect();
-    if (!this.drag) { this.hooks.hover(pickFace(this.bodies, this.camera, this.size.w, this.size.h, e.clientX - r.left, e.clientY - r.top, this.extent())); return; }
-    const dx = e.clientX - this.drag.x, dy = e.clientY - this.drag.y;
-    if (!this.drag.moved && Math.hypot(dx, dy) < 4) return;
-    this.drag.moved = true; this.live = true; this.drag.x = e.clientX; this.drag.y = e.clientY;
-    if (this.drag.button === 0) orbitAbout(this.camera, this.camera.target, -dx * 0.008, dy * 0.008, 1.5);
-    else { const k = (this.camera.distance * Math.tan(Math.PI / 8) * 2) / this.size.h; const s = Math.sin(this.camera.yaw), c = Math.cos(this.camera.yaw);
-      const t = this.camera.target; this.camera.target = [t[0] - (dx * c) * k + (dy * s * Math.sin(this.camera.pitch)) * k, t[1] - (dx * s) * k - (dy * c * Math.sin(this.camera.pitch)) * k, t[2] + dy * Math.cos(this.camera.pitch) * k] as Pt3; }
-    this.schedule();
-  }
-  private up(e: PointerEvent): void {
-    const d = this.drag; this.drag = null; this.live = false;
-    if (d && !d.moved && d.button === 0) { const r = this.canvas.getBoundingClientRect(); this.hooks.pick(pickFace(this.bodies, this.camera, this.size.w, this.size.h, e.clientX - r.left, e.clientY - r.top, this.extent()), e.shiftKey || e.ctrlKey); }
-    this.schedule();
-  }
-
+  /** Something about the camera changed: draw at reduced size now and at full size shortly after. */
+  private touch(): void { this.live = true; this.schedule(); this.settleSoon(); }
+  private settleSoon(): void { window.clearTimeout(this.settle); this.settle = window.setTimeout(() => { this.live = false; this.schedule(); }, SETTLE_MS); }
   schedule(): void { if (this.dirty) return; this.dirty = true; window.requestAnimationFrame(() => { this.dirty = false; this.draw(); }); }
 
-  /** Painter's algorithm over every visible triangle, far to near, then the feature edges on top. */
+  /** The prompt panel: what the tool being used wants next, the plane it draws on, and a box for typing a size. */
+  private showPrompt(): void {
+    const hud = this.interaction.hud();
+    this.prompt.hidden = !hud;
+    if (!hud) return;
+    this.pTitle.textContent = hud.title;
+    this.pStep.textContent = hud.stages > 1 ? ` · step ${hud.stage} of ${hud.stages}: ${hud.stageName}` : "";
+    this.pText.textContent = hud.prompt;
+    this.pHint.textContent = `${hud.plane ? `On the ${hud.plane}. ` : ""}${hud.snap}. Esc or a right click cancels, Backspace takes a step back.`;
+    this.pProblem.hidden = !hud.problem; this.pProblem.textContent = hud.problem ?? "";
+  }
+
+  // ------------------------------------------------------------------------------------------------------------ drawing
+  /** While a selection is being carried: each body that moves, with its vertices where the pointer has taken them (the picture shows the result before it is sent). */
+  private carried(): Map<string, Float64Array> {
+    const out = new Map<string, Float64Array>(), d = this.interaction.movingBy();
+    if (!d) return out;
+    const sel = this.interaction.selection;
+    if (sel.mode === "object") { const objects = sel.objects(); for (const b of this.bodies) if (objects.has(b.object)) out.set(b.id, shiftedBody(b, d)); return out; }
+    for (const b of this.bodies) { const ids = sel.ids(b.id); if (!ids.size) continue; const w = shiftedVertices(b, sel.mode, ids, d); if (w) out.set(b.id, w); }
+    return out;
+  }
+  private raster(carried: Map<string, Float64Array>): RasterBody[] {
+    const sel = this.interaction.selection, hover = this.interaction.hover, mode = sel.mode;
+    return this.bodies.map((b): RasterBody => {
+      const shown = b.visible && b.objectVisible;
+      const out: RasterBody = { id: b.id, world: carried.get(b.id) ?? b.world, indices: b.indices, edges: b.edges, colour: b.colour ?? bodyColour(b.id), hidden: !shown };
+      const tri = b.indices.length / 3;
+      const picked = sel.picked.get(b.id), hovered = hover && hover.body === b.id ? hover : null;
+      if ((picked && picked.size) || hovered || (mode === "object" && carried.has(b.id))) {
+        const tint = new Uint8Array(tri);
+        if (mode === "object") { if ((picked && picked.size) || carried.has(b.id)) tint.fill(1); else if (hovered) tint.fill(2); }
+        else if (mode === "face") for (let t = 0; t < tri; t++) { const f = b.faceIds[b.triFaces[t]!]; if (f !== undefined) tint[t] = picked?.has(f) ? 1 : hovered && hovered.id === f ? 2 : 0; }
+        out.triTint = tint;
+      }
+      return out;
+    });
+  }
+  private overlay(accent: Rgb, ink: Rgb, carried: Map<string, Float64Array>): { lines: NonNullable<Parameters<typeof renderFrame>[0]["lines"]>; points: NonNullable<Parameters<typeof renderFrame>[0]["points"]> } {
+    const lines: Array<{ a: Pt3; b: Pt3; colour: Rgb; width: number; alpha?: number; depthTest?: boolean }> = [];
+    const points: Array<{ p: Pt3; colour: Rgb; size: number; depthTest?: boolean }> = [];
+    const it = this.interaction, sel = it.selection, hover = it.hover, mode = sel.mode;
+    const sel3: Rgb = [0.91, 0.35, 0.05], hov3: Rgb = [0.1, 0.55, 0.85];
+    // the grid on the construction plane, then the world axes
+    const world = this.world;
+    if (this.settings.showGrid()) {
+      for (const l of it.gridLinesNow()) lines.push({ a: l.a, b: l.b, colour: l.major ? world.gridMajor : world.gridMinor, width: l.major ? 1.1 : 0.8, alpha: l.major ? world.gridMajorAlpha : world.gridMinorAlpha, depthTest: true });
+    }
+    const len = Math.max(1, this.extent() / 6);
+    lines.push({ a: [0, 0, 0], b: [len, 0, 0], colour: world.axisX, width: 1.6, depthTest: false }, { a: [0, 0, 0], b: [0, len, 0], colour: world.axisY, width: 1.6, depthTest: false },
+      { a: [0, 0, 0], b: [0, 0, len], colour: world.axisZ, width: 1.6, depthTest: false });
+    // sub-element levels show the wire of the bodies being edited and what is selected or under the pointer (where the pointer is carrying them, in their new place)
+    const delta = it.movingBy();
+    const W = (b: PlacedBody): Float64Array => carried.get(b.id) ?? b.world;
+    const pos = (b: PlacedBody, id: string, idx: Map<string, number>): Pt3 | null => { const i = idx.get(id); if (i === undefined) return null; const w = W(b); return [w[i * 3]!, w[i * 3 + 1]!, w[i * 3 + 2]!]; };
+    if (mode !== "object") {
+      for (const b of this.bodies) {
+        if (!(b.visible && b.objectVisible)) continue;
+        if (!(sel.picked.has(b.id) || sel.active === b.id || (hover && hover.body === b.id))) continue;
+        const w = W(b);
+        for (let e = 0; e + 1 < b.edges.length; e += 2) {
+          const ia = b.edges[e]!, ic = b.edges[e + 1]!;
+          lines.push({ a: [w[ia * 3]!, w[ia * 3 + 1]!, w[ia * 3 + 2]!], b: [w[ic * 3]!, w[ic * 3 + 1]!, w[ic * 3 + 2]!], colour: ink, width: 1, alpha: 0.7, depthTest: true });
+        }
+        if (mode === "vertex" && b.vertexIds.length < 6000) for (let i = 0; i < b.vertexIds.length; i++) points.push({ p: [w[i * 3]!, w[i * 3 + 1]!, w[i * 3 + 2]!], colour: world.id === "dark" ? [0.62, 0.66, 0.74] : [0.35, 0.4, 0.5], size: 4, depthTest: true });
+      }
+      for (const b of this.bodies) {
+        const ids = sel.picked.get(b.id); if (!ids || !ids.size) continue;
+        const topo = buildTopology(b), idx = new Map(b.vertexIds.map((v, i) => [v, i] as const));
+        const edgeIds = new Set<string>();
+        if (mode === "edge") ids.forEach((e) => edgeIds.add(e)); else if (mode === "face") for (const f of ids) for (const e of topo.faceEdges.get(f) ?? []) edgeIds.add(e);
+        for (const e of edgeIds) { const v = topo.edgeVertices.get(e); if (!v) continue; const a = pos(b, v[0], idx), c = pos(b, v[1], idx); if (a && c) lines.push({ a, b: c, colour: sel3, width: 2.6, depthTest: delta === null }); }
+        if (mode === "vertex") for (const v of ids) { const p = pos(b, v, idx); if (p) points.push({ p, colour: sel3, size: 8, depthTest: delta === null }); }
+      }
+      if (hover && hover.kind === mode) {
+        const b = this.bodies.find((x) => x.id === hover.body);
+        if (b) {
+          const topo = buildTopology(b), idx = new Map(b.vertexIds.map((v, i) => [v, i] as const));
+          if (mode === "vertex") { const p = pos(b, hover.id, idx); if (p) points.push({ p, colour: hov3, size: 9 }); }
+          else if (mode === "edge") { const v = topo.edgeVertices.get(hover.id); if (v) { const a = pos(b, v[0], idx), c = pos(b, v[1], idx); if (a && c) lines.push({ a, b: c, colour: hov3, width: 3 }); } }
+        }
+      }
+    }
+    // the shape being drawn
+    const pre = it.preview();
+    if (pre) {
+      for (const [a, b] of pre.segments) lines.push({ a, b, colour: accent, width: 2, depthTest: false });
+      for (const p of pre.points) points.push({ p, colour: accent, size: 6, depthTest: false });
+      if (pre.marker) points.push({ p: pre.marker, colour: accent, size: 7, depthTest: false });
+    }
+    return { lines, points };
+  }
+
   private draw(): void {
     const g = this.ctx; if (!g) return;
+    const t0 = performance.now();
     const { w, h: ht } = this.size;
-    g.clearRect(0, 0, w, ht);
-    const css = getComputedStyle(this.el);
-    const bg = css.getPropertyValue("--md-bg").trim() || "#eef1f5", line = css.getPropertyValue("--md-edge").trim() || "#2a3441", pick = css.getPropertyValue("--md-pick").trim() || "#e8590c";
-    g.fillStyle = bg; g.fillRect(0, 0, w, ht);
-    const { viewProjection } = cameraMatrices(this.camera, w, ht, this.extent());
-    const tris: Array<{ z: number; p: [number, number, number, number, number, number]; c: number; sel: boolean }> = [];
-    let total = 0; for (const b of this.bodies) total += b.indices.length / 3;
+    const style = getComputedStyle(this.el);
+    const world = this.world, bg = world.background, edge = world.edge;
+    const accent = parseColour(style.getPropertyValue("--md-pick"), [0.91, 0.35, 0.05]), ink = edge;
+    const carried = this.carried();
+    let total = 0; for (const b of this.bodies) if (b.visible && b.objectVisible) total += b.indices.length / 3;
+    const scale = this.live ? 0.5 : 1;
     const step = this.live && total > MAX_TRIANGLES_LIVE ? Math.ceil(total / MAX_TRIANGLES_LIVE) : 1;
-    const proj = new Map<string, ReturnType<typeof projectBody>>();
-    for (const b of this.bodies) {
-      if (!b.visible || !b.objectVisible) continue;
-      const P = projectBody(b, viewProjection, w, ht); proj.set(b.id, P);
-      for (let t = 0; t + 2 < b.indices.length; t += 3 * step) {
-        const ia = b.indices[t]!, ib = b.indices[t + 1]!, ic = b.indices[t + 2]!;
-        const a = P[ia]!, bb = P[ib]!, c = P[ic]!; if (!a.ok || !bb.ok || !c.ok) continue;
-        const wa: Pt3 = [b.world[ia * 3]!, b.world[ia * 3 + 1]!, b.world[ia * 3 + 2]!], wb: Pt3 = [b.world[ib * 3]!, b.world[ib * 3 + 1]!, b.world[ib * 3 + 2]!], wc: Pt3 = [b.world[ic * 3]!, b.world[ic * 3 + 1]!, b.world[ic * 3 + 2]!];
-        tris.push({ z: (a.depth + bb.depth + c.depth) / 3, p: [a.x, a.y, bb.x, bb.y, c.x, c.y], c: shade(wa, wb, wc), sel: this.selected.has(`${b.id}|${b.faceIds[b.triFaces[t / 3]!] ?? ""}`) });
-      }
-    }
-    tris.sort((p, q) => q.z - p.z);
-    for (const t of tris) {
-      const v = Math.round(60 + 170 * t.c);
-      g.fillStyle = t.sel ? pick : `rgb(${v - 12},${v},${Math.min(255, v + 18)})`;
-      g.strokeStyle = g.fillStyle; g.lineWidth = 0.6;
-      g.beginPath(); g.moveTo(t.p[0], t.p[1]); g.lineTo(t.p[2], t.p[3]); g.lineTo(t.p[4], t.p[5]); g.closePath(); g.fill(); g.stroke();
-    }
-    if (this.wire && !this.live) {
-      g.strokeStyle = line; g.globalAlpha = 0.55; g.lineWidth = 0.8; g.beginPath();
-      for (const b of this.bodies) {
-        const P = proj.get(b.id); if (!P) continue;
-        for (let e = 0; e + 1 < b.edges.length; e += 2) { const a = P[b.edges[e]!], c = P[b.edges[e + 1]!]; if (a?.ok && c?.ok) { g.moveTo(a.x, a.y); g.lineTo(c.x, c.y); } }
-      }
-      g.stroke(); g.globalAlpha = 1;
-    }
-    this.axes(g, viewProjection, w, ht);
-    if (!this.bodies.length) { g.fillStyle = line; g.font = "14px system-ui, sans-serif"; g.textAlign = "center"; g.fillText("Nothing here yet. Use Create in the ribbon to add a shape.", w / 2, ht / 2); }
-    if (step > 1) { g.fillStyle = line; g.font = "12px system-ui, sans-serif"; g.textAlign = "left"; g.fillText(`Showing every ${step}th face while you move the view (${Math.round(total).toLocaleString()} faces).`, 8, ht - 8); }
+    const rw = Math.max(40, Math.round(w * scale)), rh = Math.max(40, Math.round(ht * scale));
+    const { lines, points } = this.overlay(accent, ink, carried);
+    const f = renderFrame({ bodies: this.raster(carried), camera: this.camera, width: rw, height: rh, extent: Math.max(1, this.extent()), visual: this.visual, background: bg, edgeColour: edge,
+      selectedColour: [0.91, 0.35, 0.05], hoverColour: [0.1, 0.55, 0.85], decimate: step, lines, points, ...(this.live ? { shadowSize: 512 } : {}) });
+    this.paper.width = f.width; this.paper.height = f.height;
+    const pctx = this.paper.getContext("2d"); if (!pctx) return;
+    pctx.putImageData(new ImageData(f.pixels as Uint8ClampedArray<ArrayBuffer>, f.width, f.height), 0, 0);
+    g.clearRect(0, 0, w, ht);
+    g.imageSmoothingEnabled = scale < 1; g.drawImage(this.paper, 0, 0, w, ht);
+    const inkCss = world.ink;
+    // the view cube, the same one the 3D view draws (its faces are pale in either world, so its text is always dark)
+    this.cubeFaces = paintViewCube(g, cameraMatrices(this.camera, w, ht, Math.max(1, this.extent())).view, w, { font: "system-ui, sans-serif", ink: WORLDS.light.ink, border: "rgba(60,70,85,0.7)" }, standardViews());
+    this.labels(g, inkCss);
+    if (this.interaction.marquee) { const m = this.interaction.marquee; g.save(); g.strokeStyle = css(accent); g.fillStyle = world.marqueeFill; g.setLineDash([5, 4]); g.lineWidth = 1;
+      g.fillRect(Math.min(m.x0, m.x1), Math.min(m.y0, m.y1), Math.abs(m.x1 - m.x0), Math.abs(m.y1 - m.y0)); g.strokeRect(Math.min(m.x0, m.x1), Math.min(m.y0, m.y1), Math.abs(m.x1 - m.x0), Math.abs(m.y1 - m.y0)); g.restore(); }
+    if (!this.bodies.length && !this.interaction.creating()) { g.fillStyle = inkCss; g.font = "14px system-ui, sans-serif"; g.textAlign = "center"; g.fillText("Nothing here yet. Choose a shape under Create, then draw it in the view.", w / 2, ht - 28); }
+    if (step > 1) { g.fillStyle = inkCss; g.font = "12px system-ui, sans-serif"; g.textAlign = "left"; g.fillText(`Showing every ${step}th face while you move the view (${Math.round(total).toLocaleString()} faces).`, 8, ht - 8); }
+    this.refreshBar();
+    this.last = { triangles: f.triangles, edges: f.edges, mode: this.visual.mode, shadows: f.shadows, decimated: step, ms: performance.now() - t0 };
+    if (!this.live && this.interaction.updateHover()) { this.hooks.hover(this.interaction.hover); this.updateCursor(); this.schedule(); }
   }
-  private axes(g: CanvasRenderingContext2D, vp: ReturnType<typeof cameraMatrices>["viewProjection"], w: number, ht: number): void {
-    const o: Pt3 = this.camera.target, len = this.extent() / 8;
-    const at = (p: Pt3): [number, number] | null => { const P = projectBody({ world: Float64Array.from(p) } as PlacedBody, vp, w, ht)[0]; return P?.ok ? [P.x, P.y] : null; };
-    const a0 = at(o); if (!a0) return;
-    for (const [axis, colour] of [[[len, 0, 0], "#d9480f"], [[0, len, 0], "#2f9e44"], [[0, 0, len], "#1c7ed6"]] as Array<[Pt3, string]>) {
-      const p = at([o[0] + axis[0], o[1] + axis[1], o[2] + axis[2]]); if (!p) continue;
-      g.strokeStyle = colour; g.lineWidth = 1.5; g.beginPath(); g.moveTo(a0[0], a0[1]); g.lineTo(p[0], p[1]); g.stroke();
-    }
+
+  /** Dimension labels of the shape being drawn, and the length of the move in progress. */
+  private labels(g: CanvasRenderingContext2D, inkCss: string): void {
+    const { w, h: ht } = this.size, vp = cameraMatrices(this.camera, w, ht, Math.max(1, this.extent())).viewProjection;
+    const screen = (p: Pt3): [number, number] | null => { const [x, y, , ww] = transform(vp, p); if (!(ww > 0)) return null; return [(x / ww * 0.5 + 0.5) * w, (1 - (y / ww * 0.5 + 0.5)) * ht]; };
+    const hud: Hud | null = this.interaction.hud();
+    g.save(); g.font = "600 12px system-ui, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle";
+    const tag = (text: string, p: [number, number]): void => {
+      const tw = g.measureText(text).width + 10; g.fillStyle = this.world.tagFill; g.strokeStyle = this.world.tagBorder; g.lineWidth = 1;
+      g.beginPath(); g.rect(p[0] - tw / 2, p[1] - 10, tw, 20); g.fill(); g.stroke(); g.fillStyle = this.world.tagInk; g.fillText(text, p[0], p[1]);
+    };
+    for (const l of hud?.labels ?? []) { const p = screen(l.at); if (p) tag(l.text, p); }
+    const d = this.interaction.movingBy();
+    if (d) { const axis = this.interaction.moveAxis(); tag(`${axis ? `${axis} only · ` : ""}Δ ${d.map((v) => +v.toFixed(3)).join(", ")} ${this.settings.unit()}`, [w / 2, 24]); }
+    g.restore();
   }
+
+  /** The visual mode shown on the toggle, for the status bar and tests. */
+  displayLabel(): string { return DISPLAY_LABEL[this.visual.mode]; }
+  levelLabel(): string { return MODE_LABEL[this.interaction.selection.mode]; }
 }

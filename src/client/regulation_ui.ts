@@ -7,6 +7,7 @@ import { ApiError } from "../../../tools/web/src/api.js";
 import { h } from "../../../tools/web/src/dom.js";
 import { openDialog, saveBlob, toast } from "../../../tools/web/src/ui.js";
 import type { Store } from "./store.js";
+import { alsoAffects } from "./assistant.js";
 
 type Obj = Record<string, any>;   // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -28,9 +29,14 @@ export interface Bundle {
 /** Worst first: the order findings are listed in and the order the summary badges appear in. */
 export const STATUS_ORDER = ["non_compliant", "insufficient_data", "approaching_limit", "unsupported", "not_applicable", "compliant"];
 export const STATUS_TEXT: Record<string, string> = {
-  non_compliant: "Does not comply", screening_non_compliant: "Unverified screening flag", insufficient_data: "Not enough data", approaching_limit: "Close to the limit", unsupported: "Not covered",
-  not_applicable: "Does not apply", compliant: "Complies",
+  non_compliant: "Does not meet the checked rule", screening_non_compliant: "Unverified screening flag", insufficient_data: "Not enough data", approaching_limit: "Close to the limit", unsupported: "Not covered",
+  not_applicable: "Does not apply", compliant: "Meets the checked rule", screening_compliant: "Passes unverified screening",
 };
+
+/** The words a result may use: only figures checked against the official text may say a rule is met or not; everything else is screening. Neither is a certificate. */
+export function statusKey(status: string, grade: string | undefined): string {
+  return grade !== "official" && (status === "non_compliant" || status === "compliant") ? `screening_${status}` : status;
+}
 const REPORT_STATE_TEXT: Record<string, string> = {
   disabled: "Regulation assistance is off for this project.", unconfigured: "Choose a country or region to start.", unsupported: "This country or region cannot be checked yet.",
   dataset_problem: "The rule data on this computer failed its own integrity check, so nothing is checked.",
@@ -58,7 +64,7 @@ export function settingsPatch(form: { enabled: boolean; jurisdiction: string; st
 export const EVENT_TEXT: Record<string, string> = {
   "spadra.command": "Change", "spadra.command.rejected": "Change refused", "spadra.undo": "Undo", "spadra.redo": "Redo",
   "spadra.proposal.made": "Correction proposed", "spadra.proposal.approved": "Correction approved", "spadra.proposal.executed": "Correction applied",
-  "spadra.proposal.rejected": "Correction rejected", "spadra.proposal.failed": "Correction failed and was undone", "spadra.proposal.cancelled": "Correction cancelled",
+  "spadra.proposal.rejected": "Correction rejected", "spadra.proposal.failed": "Correction failed and was undone", "spadra.proposal.refused": "Correction refused; nothing changed", "spadra.proposal.cancelled": "Correction cancelled",
   "spadra.project.new": "Project created", "spadra.project.open": "Project opened", "spadra.project.save": "Project saved", "spadra.project.copy": "Project saved as a copy",
   "regulation.checked": "Regulation check", "regulation.correction.validated": "Correction validated before commit",
 };
@@ -138,7 +144,7 @@ export async function regulationDialog(store: Store, element?: string): Promise<
     const findings = element ? r.findings.filter(f => f.element === element) : r.findings;
     const total = findings.length;
     const count = (status: string) => findings.filter(f => f.status === status).length;
-    const statusLabel = (status: string) => status === "non_compliant" && r.evidence_grade !== "official" ? "Unverified screening flag" : STATUS_TEXT[status];
+    const statusLabel = (status: string) => STATUS_TEXT[statusKey(status, r.evidence_grade)] ?? status;
     const choose = select([{ value: "attention", label: "Needs attention" }, { value: "all", label: `Everything (${total})` }, ...STATUS_ORDER.map((s) => ({ value: s, label: `${statusLabel(s)} (${count(s)})` }))], filter);
     choose.addEventListener("change", () => { filter = choose.value; draw(); });
     const rows = visibleFindings(findings, filter);
@@ -152,7 +158,7 @@ export async function regulationDialog(store: Store, element?: string): Promise<
       rows.length ? h("table", { class: "schedule", attrs: { "aria-label": "Findings" } },
         h("thead", {}, h("tr", {}, ["Status", "Element", "Level", "Now", "Limit", "Rule", ""].map((t) => h("th", { text: t })))),
         h("tbody", {}, rows.slice(0, 300).map((f) => h("tr", { class: f.id === openFinding ? "current" : "", data: { finding: f.id } },
-          h("td", {}, badge(f.status === "non_compliant" && f.evidence_grade !== "official" ? "screening_non_compliant" : f.status)), h("td", { text: f.element_name }), h("td", { text: f.level_name ?? "" }),
+          h("td", {}, badge(statusKey(f.status, f.evidence_grade))), h("td", { text: f.element_name }), h("td", { text: f.level_name ?? "" }),
           h("td", { class: "num", text: mm(f.value, f.unit) }), h("td", { class: "num", text: mm(f.limit, f.unit) }), h("td", { text: f.citation }),
           h("td", {}, h("button", { type: "button", class: "plain", text: "Show", on: { click: () => { void show(f); } } })))))) : h("p", { class: "muted", text: total ? "Nothing in this group." : "Nothing to check in this project yet." }),
       rows.length > 300 ? h("p", { class: "muted", text: `Showing the first 300 of ${rows.length}. Export the report to see all of them.` }) : null);
@@ -174,7 +180,7 @@ export async function regulationDialog(store: Store, element?: string): Promise<
     if (!f) return null;
     const correctable = f.correctable && f.status === "non_compliant" && state.report.complete === true && state.history.state === "ok";
     return h("section", { class: "reg-detail" }, h("h3", { text: `${f.element_name}: ${f.title}` }),
-      h("div", { class: "ap-status" }, badge(f.status === "non_compliant" && f.evidence_grade !== "official" ? "screening_non_compliant" : f.status), h("span", { class: "badge", text: f.evidence_grade === "official" ? "checked against the official text" : "rule data not yet checked against the official text" })),
+      h("div", { class: "ap-status" }, badge(statusKey(f.status, f.evidence_grade)), h("span", { class: "badge", text: f.evidence_grade === "official" ? "checked against the official text" : "rule data not yet checked against the official text" })),
       h("p", { text: `Element ID: ${f.element} · Rule: ${f.rule}` }),
       h("p", { text: `Actual: ${mm(f.value, f.unit)} · Limit: ${mm(f.limit, f.unit)} · Headroom: ${mm(f.headroom, f.unit)}` }),
       h("p", { text: `Context: ${state.config.jurisdiction ?? "not stated"} · ${state.config.project_status ?? "not stated"} · ${state.config.building_function ?? "not stated"} · ${state.config.reference_date ?? "date not stated"}` }),
@@ -210,13 +216,14 @@ export async function regulationDialog(store: Store, element?: string): Promise<
           h("td", { class: "num", text: r["before"] === null || r["before"] === undefined ? "–" : `${r["before"]} ${r["unit"] ?? ""}`.trim() }),
           h("td", { class: "num", text: r["after"] === null || r["after"] === undefined ? "–" : `${r["after"]} ${r["unit"] ?? ""}`.trim() }))))) : null,
       h("p", { class: "ap-valid", text: issues.length ? `Would introduce ${issues.length} new issue(s): ${issues.map((i) => i["message"]).join("; ")}` : `Tried on a copy of the project first: no new issues. Nothing has been changed yet.` }),
+      alsoAffects(p) ? h("p", { class: "ap-valid ap-also", text: alsoAffects(p) }) : null,
       p["requires_confirmation"] ? h("label", { class: "ap-confirm", attrs: { for: "reg-confirm" } }, confirm, " I understand this is a high-impact change") : null,
       warn,
       h("div", { class: "ap-actions" },
         h("button", { type: "button", class: "review", text: "Apply", on: { click: () => {
           if (p["requires_confirmation"] && !confirm.checked) { warn.textContent = "Tick the confirmation first."; return; }
           void guarded("Applying the correction", async () => {
-            const out = await store.api.post<Bundle & { message: { kind: string; text: string } }>("/regulation/apply", { proposal: p["id"], expected_revision: p["revision"], confirm_high_risk: confirm.checked });
+            const out = await store.api.post<Bundle & { message: { kind: string; text: string } }>("/regulation/apply", { proposal: p["id"], expected_revision: p["revision"], confirm_high_risk: confirm.checked, proposal_sha256: p["sha256"] });
             adopt(out); proposal = null; void store.refresh();
             toast(out.message?.text ?? "No correction outcome was returned; inspect the project and history.", { kind: out.message?.kind === "success" ? "ok" : "error" });
           });

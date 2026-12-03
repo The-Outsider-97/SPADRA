@@ -4,16 +4,18 @@ import { h } from "../../../tools/web/src/dom.js";
 import { promptDialog, toast } from "../../../tools/web/src/ui.js";
 import { addLayerDialog, hatchDialog, mirrorKeepDialog, numberPrompt, type HatchChoice } from "./dialogs.js";
 import { clamp } from "../../../tools/web/src/util.js";
-import {
+import { edgeSnap,
   alongFrom, angleBetween, closedLoop, distToSegment, dist, entityDistance, entityBounds, fitBox, formatDimension, gripAt, grips, gridLines, gridSpec, hatchLoops, insideBox, mid, normaliseRect, orthoConstrain,
   pointInPolygon, polygonDistance, polygonsBounds, rotateAbout, roundAngle, segments, snapPoint, UNIT_MM, textBox, wallBand, wallCentreShift, type Grip, type GridSpec, type Snap,
 } from "./geom2d.js";
 import { cssColor, withAlpha } from "./palette.js";
+import { DimensionEditor, candidateHint, cycle, markerKind, type DimCandidate } from "./dimension_ui.js";
+import { guideSegments, shiftedDimension, textAnchor } from "./geom2d.js";
 import { dimensionedReference } from "./reference_ui.js";
 import { mirrorElements } from "./transfer_ui.js";
 import { MeasureTool } from "./measure_ui.js";
 import { regulationDialog } from "./regulation_ui.js";
-import { alertColor, type AlertKind } from "./regulation_alerts.js";
+import { ALERT_STYLE, alertColor, alertFillAlpha, type AlertKind } from "./regulation_alerts.js";
 import { cornerDialog, curtainWallDialog } from "./curtainwall.js";
 import { downpipeComponentsDialog } from "./gutters.js";
 import { cutStyle, cutWeight, hatchFill, patternPath, levelLabel, markArrows, markLabel, itemContains, projectionAt, snapPolygons, visibleLevels } from "./projection.js";
@@ -91,6 +93,14 @@ export class DrawingView {
   private markSel: string | null = null;    // the section whose cut line is selected on this plan
   private lengthBox: { x: number; y: number; w: number; h: number; id: string; a: Pt; b: Pt } | null = null;      // the length of the selected wall, where it can be clicked and typed over
   private readonly wallHud: HTMLElement;
+  private readonly dimHud: HTMLElement;
+  private readonly dimEditor: DimensionEditor;
+  private dimProbe: { at: Pt; list: DimCandidate[]; index: number } | null = null;       // what a dimension point under the pointer could be tied to; Tab steps through it
+  private dimPlacing = false;                                                            // a dimension is being placed
+  private dimProbeSeq = 0;
+  private dimProbeTimer: ReturnType<typeof setTimeout> | null = null;
+  private dimPicks: Array<number | null> = [];                                              // for each point placed: the candidate chosen (null = the nearest, -1 = independent)
+  private chainPlacing = false;                                                             // a chain's references are picked: the next click places its line
   private readonly layerControls = h("div", { class: "layer-controls", attrs: { "aria-label": "Add a layer to the selected element" } });
   private readonly junctionControls = h("div", { class: "junction-controls", attrs: { "aria-label": "Wall corner connection controls" } });
   private openedJoin: { wall: string; other: string; endpoint: "start" | "end" } | null = null;
@@ -121,8 +131,22 @@ export class DrawingView {
     this.wallFields = { height, thickness, reference, offset };
     this.wallHud = h("div", { class: "wall-hud", hidden: true }, heightLabel, thicknessLabel, h("label", {}, "Reference line", reference), h("label", {}, "Offset (mm)", offset),
       h("span", { class: "muted", text: "Click each corner · Shift keeps it straight · Esc ends", attrs: { title: "The path you draw is the reference line (near face = right of the path). Shift keeps it straight. Double-click or Esc ends." } }));
+    const dimOpts = this.store.dimensionOptions;
+    const dimDirection = h("select", { attrs: { "aria-label": "Dimension direction" } },
+      h("option", { value: "aligned", text: "Aligned" }), h("option", { value: "horizontal", text: "Horizontal" }), h("option", { value: "vertical", text: "Vertical" }));
+    dimDirection.value = dimOpts.orientation;
+    dimDirection.addEventListener("change", () => { dimOpts.orientation = dimDirection.value as typeof dimOpts.orientation; this.draw(); });
+    const dimChain = h("input", { type: "checkbox", attrs: { "aria-label": "Chain of dimensions" } });
+    dimChain.checked = dimOpts.chain;
+    dimChain.addEventListener("change", () => { dimOpts.chain = dimChain.checked; this.pts = []; this.dimPicks = []; this.chainPlacing = false; this.updateHint(); this.draw(); });
+    const dimOverall = h("input", { type: "checkbox", attrs: { "aria-label": "Overall dimension of a chain" } });
+    dimOverall.checked = dimOpts.overall;
+    dimOverall.addEventListener("change", () => { dimOpts.overall = dimOverall.checked; });
+    this.dimHud = h("div", { class: "wall-hud", hidden: true }, h("label", {}, "Direction", dimDirection), h("label", {}, "Chain", dimChain), h("label", {}, "Overall", dimOverall),
+      h("span", { class: "muted", text: "Click two points, then where the line goes · Tab changes what a point attaches to · Double-click a figure to change it", attrs: { title: "A point on a wall face, corner, centre line, column or grid follows it. Tab chooses between the things under the pointer, or an independent point. Chain: click each point, double-click or Enter, then click for the line." } }));
     this.buildFormHuds();
-    this.el = h("div", { class: "canvas-wrap" }, this.canvas, this.layerControls, this.junctionControls, this.contextAnchor, this.wallHud, ...[...this.formHuds.values()].map((x) => x.el), this.hint);
+    this.el = h("div", { class: "canvas-wrap" }, this.canvas, this.layerControls, this.junctionControls, this.contextAnchor, this.wallHud, this.dimHud, ...[...this.formHuds.values()].map((x) => x.el), this.hint);
+    this.dimEditor = new DimensionEditor(this.store, this.el);
     this.measureTool = new MeasureTool({ store: this.store, el: this.el, flat: true, redraw: () => this.draw(), hit: () => null,
       project: (p) => { const f = 1000 / (UNIT_MM[this.store.unit] ?? 1); return this.toScreen([p[0] * f, p[1] * f]); } });
     new ResizeObserver(() => this.resize()).observe(this.el);
@@ -290,10 +314,32 @@ export class DrawingView {
     const snap = snapPoint(raw, this.entities().filter((en) => this.visible(en)), SNAP_PX / this.scale, this.store.snapGrid ? this.grid().snap : null,
       [...(this.data?.model ?? []).flatMap(w => w.category === "reference_polyline" || w.category === "reference_arc"
         ? w.polygon.slice(1).map((q, i) => [w.polygon[i]!, q]) : [w.polygon]), ...this.axisPolygons(), ...this.projectionPolygons(), ...this.contextPolygons()]);
+    if ((snap.kind === "grid" || snap.kind === "none") && this.pickingDimensionReference()) {
+      const on = edgeSnap(raw, ...this.dimensionReferences(), SNAP_PX / this.scale, this.store.snapGrid ? this.grid().snap : null);
+      if (on) return { world: on.point, snap: on };
+    }
     let point = snap.point;
     const last = this.pts[this.pts.length - 1] ?? this.anchor;
     if (e.shiftKey && last && (this.store.tool !== "select" || this.anchor) && this.store.tool !== "circle") { point = orthoConstrain(last, raw); return { world: point, snap: { point, kind: "none" } }; }
     return { world: point, snap };
+  }
+
+  /** True while the pointer is choosing what a dimension measures from: a point of a new one, or a witness grip being dragged (not where the line goes). */
+  private pickingDimensionReference(): boolean {
+    if (this.data?.view.kind !== "plan") return false;
+    if (this.grip) return this.grip.list[this.grip.index]?.reference === true;
+    return this.store.tool === "dimension" && !this.chainPlacing && this.pts.length < (this.store.dimensionOptions.chain ? 64 : 2);
+  }
+
+  /** What a dimension can follow in this plan: the lines of walls (faces and centre line), grids and reference lines, and the centres of columns. */
+  private dimensionReferences(): [Array<[Pt, Pt]>, Pt[]] {
+    const lines: Array<[Pt, Pt]> = [], centres: Pt[] = [];
+    for (const w of this.data?.model ?? []) {
+      if (w.category === "wall") w.polygon.forEach((p, i) => { const q = w.polygon[(i + 1) % w.polygon.length]; if (q) lines.push([p, q]); });
+      if (w.axis && (w.category === "wall" || w.category === "grid" || w.category === "reference_line")) lines.push([w.axis.a, w.axis.b]);
+      if (w.category === "column" && w.polygon.length) centres.push([w.polygon.reduce((n, p) => n + p[0], 0) / w.polygon.length, w.polygon.reduce((n, p) => n + p[1], 0) / w.polygon.length]);
+    }
+    return [lines, centres];
   }
 
   // ---------------------------------------------------------------------------------------------------------- interaction
@@ -324,6 +370,8 @@ export class DrawingView {
     });
     this.el.addEventListener("pointerleave", () => { this.cursor = null; this.snap = null; this.hover = null; this.draw(); });
     c.addEventListener("dblclick", (e) => {
+      if (this.store.tool === "dimension" && this.store.dimensionOptions.chain && this.pts.length >= 2 && !this.chainPlacing) { this.chainPlacing = true; this.updateHint(); this.draw(); return; }
+      if (this.store.tool === "select" && this.openDimensionEditor(this.toWorld(...this.local(e)))) { e.preventDefault(); return; }
       if (this.store.tool === "polyline" || this.store.tool === "reference_polyline" || this.store.tool === "floor" || this.store.tool === "roof" || this.store.tool === "room" || this.store.tool === "extrude" || this.store.tool === "void" || this.store.tool === "sweep") { void this.finish(true); return; }
       if (this.store.tool === "wall") { void this.finish(false); return; }
       if (this.store.tool === "curtainwallrun") { void this.finish(this.pts.length >= 2); return; }
@@ -390,6 +438,7 @@ export class DrawingView {
     }
     const { world, snap } = this.pointFor(e);
     this.cursor = world; this.snap = snap;
+    if (this.store.tool === "dimension" && !this.chainPlacing && this.pts.length < (this.store.dimensionOptions.chain ? 64 : 2)) this.probeDimension(world);
     if (this.store.tool === "measure") this.measureTool.flatHover(this.metres(world));
     if (this.store.tool !== "select") this.canvas.style.setProperty("cursor", "crosshair");        // a drawing tool shows where it will act
     if (this.edit) {
@@ -401,6 +450,8 @@ export class DrawingView {
       const grip = this.grip.list[this.grip.index] as Grip;
       const from = grip.at, now = grip.constrain?.(world) ?? world;
       this.grip = { ...this.grip, now, moved: this.grip.moved || dist(this.toScreen(from), this.toScreen(now)) > DRAG_PX };
+      const reference = this.draggedReference();
+      if (reference) this.probeDimension(reference);
     } else if (this.drag) {
       const moved = dist(this.toScreen(this.drag.start), this.toScreen(world)) > DRAG_PX;
       this.drag = { ...this.drag, now: world, moved: this.drag.moved || moved };
@@ -439,7 +490,7 @@ export class DrawingView {
     }
     if (this.grip) {
       const { id, list, index, now, moved } = this.grip;
-      this.grip = null;
+      this.grip = null; this.dimProbe = null;
       const grip = list[index] as Grip;
       if (moved && (!grip.constrain || dist(now, grip.at) > 1e-9)) await this.store.run("draw.set_geometry", { drawing: view, id, geometry: grip.geometry(now) });
       else this.draw();
@@ -507,10 +558,17 @@ export class DrawingView {
         if (!last) { this.pts = [p]; break; }
         if (await this.store.run("draw.circle", { drawing: view, center: last, radius: dist(last, p) })) this.pts = [];
         break;
-      case "dimension":
-        // Only Enter commits: another pointer-up must never finalize a dimension.
-        if (this.pts.length < 2) this.pts = [...this.pts, p];
+      case "dimension": {
+        const chain = this.store.dimensionOptions.chain;
+        if (this.chainPlacing || (!chain && this.pts.length >= 2)) { await this.placeDimension(view, p); break; }       // the third click (or the one after a chain's last point) places the line
+        const here = this.dimProbe && dist(this.dimProbe.at, p) < 1e-6 ? this.dimProbe : null;
+        const chosen = here ? here.list[here.index] : undefined;
+        this.pts = [...this.pts, p];
+        this.dimPicks = [...this.dimPicks, chosen && (chosen.index === -1 || (here && here.index > 0)) ? chosen.index : null];      // only what the person chose is sent; the rest is the server's nearest
+        this.dimProbe = null;
+        this.updateHint();
         break;
+      }
       case "text": {
         const value = await promptDialog({ title: "Add text", label: "Text", confirmLabel: "Place", maxLength: 500 });
         if (value) await this.store.run("draw.text", { drawing: view, position: p, text: value, height: 250 / MM_PER[this.store.unit] });
@@ -903,6 +961,7 @@ export class DrawingView {
     // pending target; never allow a later unrelated polyline to attach there.
     if (!commit && this.store.tool === "polyline") this.store.cancelPendingOpeningSketch();
     const view = this.data?.view.id;
+    this.dimPicks = []; this.chainPlacing = false; this.dimProbe = null;
     if (commit && this.store.tool === "reference_polyline") {
       if (this.pts.length < 2) { toast("Pick at least two reference vertices.", { kind: "info" }); return; }
       if (!await this.store.run("model.add_reference_polyline", { points: this.pts, level: this.data?.view.level_id })) return;
@@ -1027,6 +1086,11 @@ export class DrawingView {
       await this.store.run("view.flip_section", { id: this.markSel });
       this.draw(); return;
     }
+    if (e.key === "Tab" && this.store.tool === "dimension" && this.dimProbe && this.dimProbe.list.length > 1) {       // step through what this point could be tied to
+      e.preventDefault();
+      this.dimProbe = { ...this.dimProbe, index: cycle(this.dimProbe.index, this.dimProbe.list.length) };
+      this.draw(); return;
+    }
     if (e.key === "Escape") { if (this.edit) { this.edit = null; this.anchor = null; this.draw(); } else if (this.grip) { this.grip = null; this.draw(); } else if (this.pts.length || this.target || this.tagOf) await this.finish(false); else this.store.setTool("select"); return; }
     if (e.key === "Enter" && this.pts.length === 1 && this.data?.view.kind === "plan" &&
         (this.store.tool === "reference_line" || this.store.tool === "reference_arc")) {
@@ -1039,18 +1103,13 @@ export class DrawingView {
     }
     if (e.key === "Enter" && this.store.tool === "dimension") {
       e.preventDefault();
-      if (this.pts.length === 2 && this.cursor && this.data) {
-        const [a, b] = this.pts as [Pt, Pt];
-        const p = this.cursor;
-        const offset = Math.abs((b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]));
-        if (offset < 1e-9) { toast("Move the cursor away from the measured line before confirming.", { kind: "info" }); return; }
-        if (await this.store.run("draw.dimension", { drawing: this.data.view.id, p1: a, p2: b, dimline_point: p })) this.pts = [];
-        this.updateHint(); this.draw();
-      }
+      const chain = this.store.dimensionOptions.chain;
+      if (chain && this.pts.length >= 2 && !this.chainPlacing) { this.chainPlacing = true; this.updateHint(); this.draw(); return; }      // the references are picked: now where the line goes
+      if (this.pts.length >= 2 && this.cursor && this.data) await this.placeDimension(this.data.view.id, this.cursor);
       return;
     }
     if (e.key === "Backspace" && this.store.tool === "dimension" && this.pts.length) {
-      e.preventDefault(); this.pts.pop(); this.updateHint(); this.draw(); return;
+      e.preventDefault(); this.pts.pop(); this.dimPicks.pop(); this.chainPlacing = false; this.updateHint(); this.draw(); return;
     }
     if (e.key === "Enter" && this.store.tool === "curtainwallrun") { e.preventDefault(); await this.finish(this.pts.length >= 2); return; }
     if (e.key === "Enter" && (this.store.tool === "polyline" || this.store.tool === "reference_polyline" || this.store.tool === "floor" || this.store.tool === "roof" || this.store.tool === "room" || this.store.tool === "extrude" || this.store.tool === "void" || this.store.tool === "sweep")) { await this.finish(true); return; }
@@ -1256,6 +1315,7 @@ export class DrawingView {
       const state = picked ? "selected" : e.id === this.hover ? "hover" : "normal";
       this.paintEntity(e, state === "selected" ? k.select : state === "hover" ? k.hover : k.ink, state === "selected" ? 2.5 : 1.5);
     }
+    this.paintDimensionMarks(k, sel);
     this.paintRegulationLegend(k);
     this.paintSectionMarks(k);
     this.paintGrips(k);
@@ -1263,6 +1323,7 @@ export class DrawingView {
     this.syncLayerControls();
     this.syncJunctionControls();
     this.paintPreview(k);
+    this.paintDimensionProbe(k);
     this.paintRelations();
     this.measureTool.setActive(this.store.tool === "measure");
     this.measureTool.paint(ctx, getComputedStyle(document.documentElement).getPropertyValue("--font-ui") || "sans-serif", k.select, k.paper, k.ink);
@@ -1278,8 +1339,8 @@ export class DrawingView {
     ctx.restore();
   }
 
-  /** Other levels' geometry inside the view depth, in halftone: a light tint and thin lines under everything the plan owns. It is drawn from
-   *  ``data.context``, a list that no hit test, selection, grip or edit ever reads, so it cannot be picked or changed from here. */
+  /** Yellow translucent regions on the plan for elements with a non-compliant finding. A display overlay only: it is not a model object, it follows the element's
+   *  own outline and is drawn under the drawing entities so it never covers a dimension, a text or a door symbol. */
   private paintPlanRegulations(): void {
     if (this.data?.projection) return;
     const alerts = this.store.regulationHighlights, ctx = this.ctx, seen = new Set<string>();
@@ -1289,7 +1350,7 @@ export class DrawingView {
       seen.add(w.id);
       ctx.save(); ctx.beginPath(); this.tracePolygon(w.polygon);
       for (const hole of w.holes ?? []) this.tracePolygon(hole);
-      ctx.fillStyle = withAlpha(alertColor(kind), 0.24); ctx.fill("evenodd");
+      ctx.fillStyle = withAlpha(alertColor(kind), alertFillAlpha()); ctx.fill("evenodd");
       ctx.strokeStyle = alertColor(kind); ctx.lineWidth = 2; ctx.setLineDash(kind === "screening" ? [5,3] : []); ctx.stroke();
       ctx.restore();
     }
@@ -1300,11 +1361,11 @@ export class DrawingView {
     const alerts = this.store.regulationHighlights;
     const kinds = new Set(visible.map(w => alerts.get(w.id)));
     const ctx = this.ctx;
-    const labels: Array<[AlertKind, string]> = [["verified_rule", "Rule-checked flag"], ["screening", "Unverified screening flag"]];
+    const labels: Array<[AlertKind, string]> = [["verified_rule", ALERT_STYLE.labels.verified_rule], ["screening", ALERT_STYLE.labels.screening]];
     ctx.save(); ctx.font = "12px sans-serif"; ctx.textBaseline = "top"; ctx.textAlign = "left";
     let y = 12;
     for (const [kind,label] of labels) if (kinds.has(kind)) {
-      const line = label + " · click to inspect; Ctrl+click to select";
+      const line = `${label} · ${ALERT_STYLE.hint}`;
       ctx.fillStyle = k.paper; ctx.fillRect(10,y,ctx.measureText(line).width+18,18);
       ctx.fillStyle = alertColor(kind); ctx.fillRect(13,y+4,8,8);
       ctx.fillStyle = k.ink; ctx.fillText(line,25,y+2); y += 20;
@@ -1312,6 +1373,8 @@ export class DrawingView {
     ctx.restore();
   }
 
+  /** Other levels' geometry inside the view depth, in halftone: a light tint and thin lines under everything the plan owns. It is drawn from
+   *  ``data.context``, a list that no hit test, selection, grip or edit ever reads, so it cannot be picked or changed from here. */
   private paintContext(k: Colors): void {
     const items = this.data?.context;
     if (!items?.length) return;
@@ -1490,6 +1553,8 @@ export class DrawingView {
 
   /** The wall options strip shows while the wall tool is active, with the values the 3D view's wall tool uses too. */
   private syncWallHud(): void {
+    const dimensioning = this.store.tool === "dimension";
+    if (this.dimHud.hidden === dimensioning) this.dimHud.hidden = !dimensioning;
     for (const [tool, hud] of this.formHuds) {
       const on = this.store.tool === tool;
       if (hud.el.hidden === on) { hud.el.hidden = !on; if (on) hud.sync(); }
@@ -1652,7 +1717,7 @@ export class DrawingView {
       ctx.beginPath(); for (const t of item.tris) { screen(t); ctx.closePath(); }
       ctx.fillStyle = k.paper; ctx.fill("nonzero");                                  // opaque: this is what hides the elements behind it
       const alert = this.store.regulationHighlights.get(item.id);
-      if (alert) { ctx.fillStyle = withAlpha(alertColor(alert), 0.24); ctx.fill("nonzero"); }
+      if (alert) { ctx.fillStyle = withAlpha(alertColor(alert), alertFillAlpha()); ctx.fill("nonzero"); }
       if (picked || hot) { ctx.fillStyle = withAlpha(picked ? k.select : k.hover, picked ? 0.22 : 0.12); ctx.fill("nonzero"); }
       ctx.beginPath();
       for (const e of item.edges) { const [ax, ay] = this.toScreen([e[0] ?? 0, e[1] ?? 0]), [bx, by] = this.toScreen([e[2] ?? 0, e[3] ?? 0]); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); }
@@ -1684,7 +1749,7 @@ export class DrawingView {
       for (const loop of item.cut) { loop.forEach((p, i) => { const [x, y] = this.toScreen(p); if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y); }); ctx.closePath(); }
       ctx.fillStyle = withAlpha(picked ? k.select : k.ink, cutWeight(item.category) * hatchFill(item.cut_hatch)); ctx.fill("evenodd");
       const cutAlert = this.store.regulationHighlights.get(item.id);
-      if (cutAlert) { ctx.fillStyle = withAlpha(alertColor(cutAlert), 0.24); ctx.fill("evenodd"); }
+      if (cutAlert) { ctx.fillStyle = withAlpha(alertColor(cutAlert), alertFillAlpha()); ctx.fill("evenodd"); }
       ctx.lineWidth = picked ? 2.5 : 1.8; ctx.strokeStyle = picked ? k.select : k.ink; ctx.stroke();
       if (item.cut_hatch) this.paintCutHatch(item.cut, item.cut_hatch, picked ? k.select : k.ink);
     }
@@ -1901,6 +1966,11 @@ export class DrawingView {
     }
     if (w.category === "grid") { this.paintGrid2(w, color, selected, k); return; }
     if (w.category === "curtainwall") { this.paintCurtainWall(w, color, selected, k); return; }
+    if (w.category === "generic" && w.parts?.length) {                                                     // a mesh object (from Modeller): each solid piece outlined
+      ctx.setLineDash([]); ctx.beginPath();
+      for (const ring of w.parts) { ring.forEach((p, i) => { const [x, y] = this.toScreen(p); if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y); }); ctx.closePath(); }
+      ctx.fillStyle = withAlpha(color, selected ? 0.4 : 0.22); ctx.fill(); ctx.stroke(); return;
+    }
     if (w.category === "generic") { trace(); ctx.setLineDash([]); ctx.fillStyle = withAlpha(color, selected ? 0.4 : 0.22); ctx.fill(); ctx.stroke(); return; }
     if (w.category === "gutter") { trace(); ctx.setLineDash([]); ctx.fillStyle = withAlpha(color, selected ? 0.45 : 0.25); ctx.fill(); ctx.stroke(); return; }
     if (w.category === "roof_window") {                                                                     // the opening in the roof, crossed as a window in the roof plane is
@@ -2161,6 +2231,10 @@ export class DrawingView {
         const preview = grip.preview?.(this.grip.now) ?? { ...e, geometry: { ...e.geometry, ...grip.geometry(this.grip.now) } };
         ctx.save(); ctx.setLineDash([6, 4]);
         this.paintEntity(preview, k.select, 1.5);
+        const chain = e.kind === "dimension" ? e.dim?.chain : null, shift = grip.delta?.(this.grip.now);
+        if (chain && shift !== undefined) {                                             // the whole chain's line moves with the one that is dragged
+          for (const other of this.entities()) if (other.id !== e.id && other.kind === "dimension" && other.dim?.chain === chain) this.paintEntity(shiftedDimension(other, shift), k.select, 1.5);
+        }
         ctx.restore();
       }
     }
@@ -2172,25 +2246,134 @@ export class DrawingView {
   }
 
   private paintDimensionText(e: Entity, color: string): void {
-    const g = e.geometry;
-    const p1 = g["p1"], p2 = g["p2"], at = g["dimline_point"];
-    if (!Array.isArray(p1) || !Array.isArray(p2) || !Array.isArray(at)) return;
-    const a = p1 as Pt, b = p2 as Pt;
-    const dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy) || 1;
-    const nx = -dy / len, ny = dx / len;
-    const off = (at[0] - a[0]) * nx + (at[1] - a[1]) * ny;                       // signed distance of the dimension line from the measured points
-    const m: Pt = [mid(a, b)[0] + nx * off, mid(a, b)[1] + ny * off];
-    const [sx, sy] = this.toScreen(m);
+    const mark = textAnchor(e.geometry);
+    if (!mark) return;
+    const [sx, sy] = this.toScreen(mark.at);
     const ctx = this.ctx;
     ctx.save();
     ctx.translate(sx, sy);
-    let angle = -Math.atan2(dy, dx);
+    let angle = -mark.angle;
     if (angle > Math.PI / 2 || angle < -Math.PI / 2) angle += Math.PI;           // keep the figure readable, never upside down
     ctx.rotate(angle);
     ctx.fillStyle = color; ctx.font = `12px ${getComputedStyle(document.documentElement).getPropertyValue("--font-ui") || "sans-serif"}`;
     ctx.textAlign = "center"; ctx.textBaseline = "bottom";
     ctx.fillText(formatDimension(e.text ?? ""), 0, -3);
     ctx.restore();
+  }
+
+  /** The dimension whose figure is under this plan point (only dimensions the server describes, so a plain drawing dimension is left alone). */
+  private dimensionTextAt(world: Pt): Entity | null {
+    const [px, py] = this.toScreen(world);
+    for (const e of this.entities()) {
+      if (e.kind !== "dimension" || !e.dim || !this.visible(e)) continue;
+      const mark = textAnchor(e.geometry);
+      if (!mark) continue;
+      const [sx, sy] = this.toScreen(mark.at);
+      const cos = Math.cos(mark.angle), sin = Math.sin(mark.angle);
+      const dx = px - sx, dy = -(py - sy);                                       // screen y runs down; the figure's own axes run along and across the dimension line
+      const along = dx * cos + dy * sin, across = -dx * sin + dy * cos;
+      const half = Math.max(24, (e.text ?? "").length * 4) + 6;
+      if (Math.abs(along) <= half && Math.abs(across - 8) <= 14) return e;
+    }
+    return null;
+  }
+
+  /** Double-click a dimension's figure to type a new value: the model changes to match. True when a dimension was there. */
+  private openDimensionEditor(world: Pt): boolean {
+    const hit = this.dimensionTextAt(world);
+    const mark = hit ? textAnchor(hit.geometry) : null;
+    if (!hit || !hit.dim || !mark || !this.data) return false;
+    const [sx, sy] = this.toScreen(mark.at);
+    this.dimEditor.show(this.data.view.id, hit.id, this.store.unit, hit.dim.value, [sx, sy], hit.dim);
+    return true;
+  }
+
+  /** Ask the server what a dimension point here could be tied to; the nearest is shown beside the pointer and Tab steps through the rest. */
+  private probeDimension(at: Pt): void {
+    const view = this.data?.view;
+    if (!view || view.kind !== "plan" || !view.level_id) { this.dimProbe = null; return; }
+    if (this.dimProbe && dist(this.dimProbe.at, at) < 1e-9) return;
+    if (this.dimProbeTimer) clearTimeout(this.dimProbeTimer);
+    const token = ++this.dimProbeSeq;
+    this.dimProbeTimer = setTimeout(() => {
+      void this.store.api.post<{ candidates: DimCandidate[] }>("/dimension/probe", { view: view.id, point: at }).then((out) => {
+        if (token !== this.dimProbeSeq || (this.store.tool !== "dimension" && !this.draggedReference())) return;   // the pointer has moved on
+        this.dimProbe = { at, list: out.candidates, index: 0 };
+        this.draw();
+      }).catch(() => { if (token === this.dimProbeSeq) this.dimProbe = null; });
+    }, 60);
+  }
+
+  /** Place the dimension (or chain) whose points have been picked, with its line through ``line``, and select it so its state shows in Properties. */
+  private async placeDimension(view: string, line: Pt): Promise<void> {
+    const o = this.store.dimensionOptions, pts = this.pts, picks = this.dimPicks;
+    if (pts.length < 2 || this.dimPlacing) return;               // the picks are cleared only once the server answers: a second click or Enter must not place them twice
+    this.dimPlacing = true;
+    let out;
+    try {
+      out = o.chain && pts.length >= 3
+        ? await this.store.run("dimension.chain", { drawing: view, points: pts, picks, dimline_point: line, orientation: o.orientation, overall: o.overall })
+        : await this.store.run("draw.dimension", { drawing: view, p1: pts[0], p2: pts[1], dimline_point: line, orientation: o.orientation, picks: picks.slice(0, 2) });
+    } finally { this.dimPlacing = false; }
+    if (!out) return;                                                           // refused: the points stay so the person can adjust and try again
+    this.pts = []; this.dimPicks = []; this.chainPlacing = false; this.dimProbe = null;
+    const result = out.result as { id?: string; segments?: string[] } | undefined;
+    const id = result?.id ?? result?.segments?.[0];
+    if (id) await this.store.select({ kind: "drawing", view, ids: [id] });
+    this.updateHint(); this.draw();
+  }
+
+  /** A dot on every reference of a dimension the server describes: filled when it follows the model, hollow when it is an independent point, crossed when its
+   *  element is gone; a padlock on a locked dimension; and, on the selected one, a flag on the reference that stays still when it is edited. */
+  private paintDimensionMarks(k: Colors, sel: Set<string>): void {
+    const ctx = this.ctx;
+    for (const e of this.entities()) {
+      const info = e.dim;
+      if (e.kind !== "dimension" || !info || !this.visible(e)) continue;
+      const points = [e.geometry["p1"], e.geometry["p2"]];
+      ctx.save(); ctx.setLineDash([]); ctx.lineWidth = 1.5;
+      info.refs.forEach((ref, i) => {
+        const q = points[i];
+        if (!Array.isArray(q)) return;
+        const [x, y] = this.toScreen(q as Pt);
+        const kind = markerKind(ref);
+        ctx.beginPath();
+        if (kind === "associative") { ctx.fillStyle = k.accent; ctx.strokeStyle = k.paper; ctx.arc(x, y, 3.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); }
+        else if (kind === "independent") { ctx.fillStyle = k.paper; ctx.strokeStyle = k.muted; ctx.arc(x, y, 3.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); }
+        else { ctx.strokeStyle = "#c0392b"; ctx.lineWidth = 2; ctx.moveTo(x - 4, y - 4); ctx.lineTo(x + 4, y + 4); ctx.moveTo(x + 4, y - 4); ctx.lineTo(x - 4, y + 4); ctx.stroke(); ctx.lineWidth = 1.5; }
+        if (sel.has(e.id) && info.stationary === i && (info.kind === "editable" || info.kind === "driving")) {      // the reference that stays still: a small flag above it
+          ctx.beginPath(); ctx.fillStyle = k.select; ctx.moveTo(x - 4, y - 12); ctx.lineTo(x + 4, y - 12); ctx.lineTo(x, y - 5); ctx.closePath(); ctx.fill();
+        }
+      });
+      const mark = info.locked || info.kind === "driving" ? textAnchor(e.geometry) : null;
+      if (mark) {
+        const [x, y] = this.toScreen(mark.at);
+        ctx.fillStyle = k.ink; ctx.strokeStyle = k.ink; ctx.lineWidth = 1.4;
+        ctx.fillRect(x + 16, y - 9, 8, 6);
+        ctx.beginPath(); ctx.arc(x + 20, y - 9, 3, Math.PI, 0); ctx.stroke();
+      }
+      ctx.restore();
+    }
+  }
+
+  /** Where a dimension's witness grip is being dragged to, or null when none is. */
+  private draggedReference(): Pt | null {
+    const g = this.grip;
+    return g?.moved && g.list[g.index]?.reference ? g.now : null;
+  }
+
+  /** While a dimension point is being placed or dragged: what it would be tied to, beside the pointer. */
+  private paintDimensionProbe(k: Colors): void {
+    const probe = this.dimProbe, dragged = this.draggedReference();
+    const at = dragged ?? (this.store.tool === "dimension" && !this.chainPlacing ? this.cursor : null);
+    const c = probe && at && dist(probe.at, at) <= 1e-6 ? probe.list[probe.index] : undefined;
+    if (!probe || !c) { this.canvas.removeAttribute("data-dim-snap"); return; }
+    const ctx = this.ctx;
+    const [x, y] = this.toScreen(c.point);
+    ctx.save(); ctx.setLineDash([]); ctx.lineWidth = 2; ctx.strokeStyle = c.associative ? k.accent : k.muted;
+    ctx.beginPath(); ctx.arc(x, y, 7, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
+    this.paintBadge(candidateHint(dragged ? [c] : probe.list, dragged ? 0 : probe.index), probe.at, k);      // a drop takes the nearest: nothing to Tab through
+    this.canvas.setAttribute("data-dim-snap", candidateHint([c], 0));
   }
 
   /** The rubber band for the active tool: what the next click would create. */
@@ -2231,28 +2414,19 @@ export class DrawingView {
     } else if (tool === "mirror") {
       this.line(first, p);
     } else if (tool === "dimension") {
-      if (this.pts.length === 1) this.line(first, p);
-      else { const b = this.pts[1] as Pt; this.line(first, b); this.line(first, p); this.line(b, p); }
+      const picking = !this.chainPlacing && this.pts.length < (this.store.dimensionOptions.chain ? 64 : 2);
+      if (picking) this.line(this.pts[this.pts.length - 1] as Pt, p);                      // the next point is being picked
     }
     ctx.stroke();
-    if (tool === "dimension") {
-      // Temporary construction line: yellow is reserved for the active
-      // measurement guide; it is not a persistent SDRW entity.
+    if (tool === "dimension" && this.pts.length >= 2 && (this.chainPlacing || !this.store.dimensionOptions.chain)) {
+      // Temporary construction line: yellow is reserved for the active measurement guide; it is not a persistent SDRW entity. It shows the dimension as it
+      // will be placed: its direction (aligned, horizontal or vertical), its witness lines and its line through the pointer.
       ctx.save();
       ctx.beginPath();
       ctx.strokeStyle = "#FFD400"; ctx.lineWidth = 2; ctx.setLineDash([8, 4]);
-      if (this.pts.length === 1) this.line(first, p);
-      else {
-        const b = this.pts[1] as Pt;
-        const dx = b[0] - first[0], dy = b[1] - first[1];
-        const len = Math.hypot(dx, dy);
-        if (len > 1e-9) {
-          const nx = -dy / len, ny = dx / len;
-          const offset = (p[0] - first[0]) * nx + (p[1] - first[1]) * ny;
-          this.line([first[0] + nx * offset, first[1] + ny * offset],
-                    [b[0] + nx * offset, b[1] + ny * offset]);
-        }
-      }
+      const o = this.store.dimensionOptions.orientation;
+      const ends: Pt[] = this.store.dimensionOptions.chain && this.pts.length >= 3 ? [first, this.pts[this.pts.length - 1] as Pt] : [first, this.pts[1] as Pt];
+      for (const [s, t] of guideSegments(ends[0] as Pt, ends[1] as Pt, p, o)) this.line(s, t);
       ctx.stroke(); ctx.restore();
     }
     const readout = this.previewReadout(first, p);
@@ -2308,6 +2482,7 @@ export class DrawingView {
     else if (snap.kind === "mid") { ctx.moveTo(x, y - 6); ctx.lineTo(x + 6, y + 5); ctx.lineTo(x - 6, y + 5); ctx.closePath(); }
     else if (snap.kind === "center") ctx.arc(x, y, 5, 0, Math.PI * 2);
     else if (snap.kind === "intersection") { ctx.moveTo(x - 5, y - 5); ctx.lineTo(x + 5, y + 5); ctx.moveTo(x + 5, y - 5); ctx.lineTo(x - 5, y + 5); }
+    else if (snap.kind === "edge") { ctx.moveTo(x - 5, y - 5); ctx.lineTo(x + 5, y - 5); ctx.lineTo(x - 5, y + 5); ctx.lineTo(x + 5, y + 5); ctx.closePath(); }      // on a line
     else { ctx.moveTo(x - 4, y); ctx.lineTo(x + 4, y); ctx.moveTo(x, y - 4); ctx.lineTo(x, y + 4); }
     ctx.stroke();
   }
@@ -2324,7 +2499,9 @@ export class DrawingView {
       polyline: n ? "Pick the next point. Enter or double-click finishes, C closes it, Esc cancels." : "Pick the first point of the polyline.",
       rectangle: n ? "Pick the opposite corner." : "Pick the first corner.",
       circle: n ? "Pick a point on the circle." : "Pick the centre.",
-      dimension: n === 0 ? "Pick the first point to measure." : n === 1 ? "Pick the second point." : "Move the yellow guide to position the dimension. Enter confirms; Backspace removes a point; Esc cancels.",
+      dimension: this.store.dimensionOptions.chain
+        ? (this.chainPlacing ? "Click where the chain's line goes." : n < 2 ? "Click each point of the chain, in order. A point on a wall, column or grid follows it. Tab switches what it attaches to." : "Click the next point; double-click or press Enter when the chain is complete, then click where its line goes.")
+        : n === 0 ? "Click the first point. On a wall face, corner or centre line it follows the wall; Tab switches what it attaches to." : n === 1 ? "Click the second point." : "Click where the dimension line goes (Enter does too). Backspace removes a point; Esc cancels.",
       text: "Click where the text starts.",
       wall: n ? "Pick the next corner of the wall chain. Shift keeps it straight. Double-click, right-click or Esc ends." : "Pick the start of the wall. Walls snap to the ends and middles of other walls.",
       rotate: !this.turnable().length ? "Select what to rotate first, then choose Rotate." : n === 0 ? "Pick the centre of rotation." : n === 1 ? "Pick a point to start the turn from." : "Pick where that direction should end up.",

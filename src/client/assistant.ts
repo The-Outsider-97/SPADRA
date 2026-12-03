@@ -5,6 +5,14 @@ import { glyph } from "../../../tools/web/src/icons.js";
 import { toast } from "../../../tools/web/src/ui.js";
 import type { Store } from "./store.js";
 
+/** What a proposal reaches beyond the elements it names (the server finds this by trying it on a copy), as one sentence; empty when nothing. */
+export function alsoAffects(proposal: { [key: string]: unknown }): string {
+  const rows = (proposal["also_affects"] ?? []) as { name: string; effect: string }[];
+  if (!rows.length) return "";
+  const shown = rows.slice(0, 6).map((r) => `${r.name} (${r.effect})`).join(", ");
+  return `This also reaches: ${shown}${rows.length > 6 ? ` and ${rows.length - 6} more` : ""}.`;
+}
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Obj = Record<string, any>;
 
@@ -185,7 +193,7 @@ export class AssistantPanel {
 
   private async decide(path: "approve" | "reject" | "cancel", p: Obj, confirm = false): Promise<void> {
     try {
-      await this.store.api.post<Obj>(`/assistant/${path}`, { proposal: p["id"], expected_revision: p["revision"], confirm_high_risk: confirm });
+      await this.store.api.post<Obj>(`/assistant/${path}`, { proposal: p["id"], expected_revision: p["revision"], confirm_high_risk: confirm, proposal_sha256: p["sha256"] });
       if (path === "approve") {
         const gone = new Set((p["steps"] as Obj[]).filter((st) => st["op"] === "model.delete").map((st) => String(st["params"]["id"])));
         const sel = this.store.selection;
@@ -217,6 +225,7 @@ export class AssistantPanel {
       ...(p["skipped"] ?? []).map((a: string) => h("p", { class: "ap-assume", text: a })),
       h("p", { class: "ap-valid", text: issues.length ? `Would introduce ${issues.length} new issue(s): ${issues.map((i) => i["message"]).join("; ")}` : `Checked by running ${p["validation"]?.["steps"] ?? 0} step(s) on a scratch copy of the project: no new issues. ${p["validation"]?.["checks"] ?? ""}` }),
       p["status_note"] ? h("p", { class: "ap-stale", text: p["status_note"] }) : null,
+      alsoAffects(p) ? h("p", { class: "ap-valid ap-also", text: alsoAffects(p) }) : null,
       p["evidence_kind"] === "optimization" ? h("p", { class: "ap-valid", text: "The agent's evidence is in Analyze → Optimization; this proposal only applies its result." }) : null,
       warn,
       live && p["requires_confirmation"] ? h("label", { class: "ap-confirm", attrs: { for: `confirm-${p["id"]}` } }, confirm, " I understand this is a high-impact change") : null,

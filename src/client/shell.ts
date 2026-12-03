@@ -693,15 +693,20 @@ export class Shell {
 
   private renderRibbon(): void {
     const names = this.menu === "Modifier" ? ["Boolean & Cutting", "Edge & Topology", "Deformation", "Transform & Pattern", "Form & Volume", "", "Links", "Groups", "Hosts"] : [];
-    const groups = this.tools().map((g, index) => h("div", { class: "group" },
-      ...[names[index] ? h("span", { class: "ribbon-group-title", text: names[index] }) : null],
-      ...g.map((d) => {
-      const pressed = d.tool !== undefined && store.tool === d.tool;
-      return h("button", {
-        class: "tool", type: "button", disabled: !d.implemented, attrs: { "aria-pressed": d.tool ? String(pressed) : undefined, title: d.implemented ? `${d.note || d.label}${this.keyHint(d)}` : `${d.label}: ${d.note ?? NOT_YET}` },
-        on: { click: () => { if (d.tool) { store.setTool(d.tool); this.drawing.reset(); } else void d.run?.(); } },
-      }, d.image ? h("img", { class: "tool-image", attrs: { src: d.image, alt: "", width: 24, height: 24 } }) : glyph(d.icon), h("span", { text: d.label }));
-    })));
+    const groups = this.tools().map((g, index) => {
+      const buttons = g.map((d) => {
+        const pressed = d.tool !== undefined && store.tool === d.tool;
+        return h("button", {
+          class: "tool", type: "button", disabled: !d.implemented, attrs: { "aria-pressed": d.tool ? String(pressed) : undefined, title: d.implemented ? `${d.note || d.label}${this.keyHint(d)}` : `${d.label}: ${d.note ?? NOT_YET}` },
+          on: { click: () => { if (d.tool) { store.setTool(d.tool); this.drawing.reset(); } else void d.run?.(); } },
+        }, d.image ? h("img", { class: "tool-image", attrs: { src: d.image, alt: "", width: 24, height: 24 } }) : glyph(d.icon), h("span", { text: d.label }));
+      });
+      const title = names[index];
+      // A named group is its title over one row of tools: the ribbon stays one row high and scrolls sideways.
+      return title
+        ? h("div", { class: "group titled", attrs: { role: "group", "aria-label": title } }, h("span", { class: "ribbon-group-title", text: title }), h("div", { class: "ribbon-group-tools" }, buttons))
+        : h("div", { class: "group" }, buttons);
+    });
     const kind = store.tab?.ref.kind;
     const is3d = kind === "3d";
     const modeSwitch = h("div", { class: "mode-switch", attrs: { role: "group", "aria-label": "View mode" } },

@@ -296,7 +296,7 @@ export function editCommand(p: Pick<Properties, "kind" | "ref">, key: string, va
     if (key.startsWith("note:")) return { op: "sheet.set_note", params: { id: ref["sheet"], note: key.slice(5), key: "text", value } };
     return { op: "sheet.set", params: { id: ref["sheet"], key, value } };
   }
-  if (p.kind === "view" && ["cut_reference", "cut_offset", "range_top", "range_bottom", "range_depth"].includes(key)) return { op: "view.set_cut_plane", params: { id: ref["view"], key, value } };
+  if (p.kind === "view" && ["cut_reference", "cut_offset", "range_top", "range_bottom", "range_depth", "range_depth_enabled"].includes(key)) return { op: "view.set_cut_plane", params: { id: ref["view"], key, value } };
   if (p.kind === "view" && key === "name") return { op: "view.rename", params: { id: ref["view"], name: value } };
   if (p.kind === "view" && (key === "custom_columns" || key === "custom_filters")) return { op: "view.set_schedule", params: { id: ref["view"], key, value } };
   if (p.kind === "view" && (key === "depth" || key === "angle")) return { op: "view.set_section", params: { id: ref["view"], [key]: value } };
@@ -304,6 +304,16 @@ export function editCommand(p: Pick<Properties, "kind" | "ref">, key: string, va
   if (p.kind === "view" && key.startsWith("hatch:")) return { op: "hatch.set", params: { material: key.slice(6), pattern: value } };
   if (p.kind === "view" && key === "looking") return value === "flip" ? { op: "view.flip_section", params: { id: ref["view"] } } : null;
   if (p.kind === "entity" && key === "tag_field") return { op: "draw.tag_field", params: { drawing: ref["drawing"], id: ref["entity"], field: value } };
+  if (p.kind === "entity" && key.startsWith("dim_")) {                  // a dimension's association: its value, behaviour, lock, which reference stays, EQ and overall
+    const [name, chain] = key.split(":");
+    const at = { drawing: ref["drawing"], id: ref["entity"] };
+    if (name === "dim_value") return { op: "dimension.set_value", params: { ...at, value } };
+    if (name === "dim_mode") return { op: "dimension.set", params: { ...at, mode: value } };
+    if (name === "dim_locked") return { op: "dimension.set", params: { ...at, locked: value === "on" } };
+    if (name === "dim_anchor") return { op: "dimension.set", params: { ...at, anchor: value === "auto" ? null : Number(value) } };
+    if (name === "dim_overall") return { op: "dimension.chain_overall", params: { drawing: ref["drawing"], chain, on: value === "on" } };
+    if (name === "dim_eq") return { op: "dimension.eq", params: { drawing: ref["drawing"], chain, on: value === "on" } };
+  }
   if (p.kind === "entity" && key === "layer") return { op: "draw.set_layer", params: { drawing: ref["drawing"], ids: [ref["entity"]], layer: value } };
   return null;
 }

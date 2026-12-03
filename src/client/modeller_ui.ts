@@ -10,6 +10,12 @@ import { oneLine, present, presentUnexpected } from "./errors.js";
 import { ModellerApi, type MdAssistant, type MdCatalog, type MdConstraints, type MdInfo, type MdModifier, type MdStack, type MdView, type V3 } from "./modeller_api.js";
 import { bodiesOf, constraintFields, describeConstraint, facesOf, fieldsFor, parseArg, readArgs, readConstraint, showArg } from "./modeller_forms.js";
 import { bodySummary, formatLength } from "./modeller_scene.js";
+import { ModellerBar } from "./modeller_bar.js";
+import { SHAPES, type CreateOp } from "./modeller_create.js";
+import { gridSpacing } from "./modeller_grid.js";
+import { glyphName, modifierIcon, modifierLabel, modifierTooltip, registerModellerIcons } from "./modeller_icons.js";
+import type { Tool } from "./modeller_interaction.js";
+import { MODE_LABEL, SUB_OPS, type EditOp, type SelectMode } from "./modeller_pick.js";
 import { ModellerViewport } from "./modeller_viewport.js";
 import { formDialog } from "./profiler_tools.js";
 import { ProfilerApi } from "./profiler_api.js";
@@ -19,7 +25,9 @@ import { store } from "./store.js";
 
 const RIBBONS = ["File", "Create", "Edit", "Modify", "Mesh", "Connect", "Analyze"] as const;
 type RibbonName = (typeof RIBBONS)[number];
-interface Btn { label: string; icon: string; run: (anchor: HTMLElement) => void | Promise<void>; enabled?: boolean; note?: string }
+interface Btn { label: string; icon: string; run: (anchor: HTMLElement) => void | Promise<void>; enabled?: boolean; note?: string; /** A tool that is on (shown pressed). */ active?: boolean }
+type SubOpSpec = (typeof SUB_OPS)["face"][number];
+const SUB_ICON: Readonly<Record<string, string>> = { merge_vertices: "check", extrude_edges: "extrude", bevel_edges: "fillet", extrude_faces: "extrude", inset_faces: "offset", subdivide_faces: "subdivision", flip_faces: "mirror", detach_faces: "copy", delete_faces: "trash" };
 
 const viewport = (): { w: number; h: number } => ({ w: window.innerWidth, h: window.innerHeight });
 const errorOf = (e: unknown): string => e instanceof ApiError ? oneLine(present(e, store.boot?.errors)) : oneLine(presentUnexpected(e, "Modeller"));
@@ -36,6 +44,8 @@ export class ModellerWorkspace {
   private geom: Geometry | null = null;
   private readonly api = new ModellerApi(store.api);
   private readonly vp = new ModellerViewport();
+  private readonly bar = new ModellerBar({ unit: () => this.view?.scene.unit ?? "mm", mode: () => this.vp.interaction.selection.mode, setMode: (m) => this.vp.setMode(m), snapStep: () => this.vp.interaction.snapStep(), changed: () => { this.vp.schedule(); } });
+  private tool: Tool = { kind: "select" }; private offStore: (() => void) | null = null;
   private readonly root = h("div", { class: "pf-root md-root", attrs: { role: "dialog", "aria-modal": "false", "aria-label": "Modeller", "data-state": "normal" } });
   private readonly tabsEl = h("div", { class: "pf-tabs", attrs: { role: "tablist", "aria-label": "Modeller ribbons" } });
   private readonly ribbonEl = h("div", { class: "pf-ribbon" });
@@ -101,6 +111,7 @@ export class ModellerWorkspace {
   }
 
   private mount(): void {
+    registerModellerIcons();
     const header = h("header", { class: "pf-header" }, h("span", { class: "pf-icon", attrs: { "aria-hidden": "true" } }, glyph("cube")), this.titleEl, h("div", { class: "grow" }),
       h("button", { class: "btn", type: "button", attrs: { title: "Send the model to the open project and keep Modeller open" }, on: { click: () => { void this.send(false); } } }, glyph("upload"), "Send to SPADRA"),
       h("button", { class: "btn primary pf-full", type: "button", attrs: { title: "Send the model to the project, then close Modeller" }, on: { click: () => { void this.send(true); } } }, glyph("upload"), "Send and close"),
@@ -114,14 +125,17 @@ export class ModellerWorkspace {
     this.geom = defaultTo(viewport()); this.applyState();
     this.sizeWatch = new ResizeObserver(() => { if (this.state === "normal" && !this.closed) { const r = this.root.getBoundingClientRect(); if (r.width > 0) this.geom = { x: r.left, y: r.top, w: r.width, h: r.height }; } }); this.sizeWatch.observe(this.root);
     window.addEventListener("resize", this.fitToScreen); window.addEventListener("keydown", this.keyHandler); window.addEventListener("beforeunload", this.unloadHandler);
+    this.vp.settings = { unit: () => this.unit(), snapOn: () => store.snapGrid, gridStep: () => gridSpacing({ fixedMm: store.gridSpacingMm }, this.unit()).step, showGrid: () => store.showGrid };
     this.vp.hooks = {
-      pick: (hit, additive) => this.pickFace(hit?.body ?? null, hit?.face ?? null, additive),
-      hover: (hit) => { const t = hit ? `${this.bodyName(hit.body)} · face ${hit.face}` : ""; if (t !== this.hover) { this.hover = t; this.renderStatus(); } },
+      selection: () => this.onSelection(), tool: (t) => { this.tool = t; this.renderRibbon(); }, status: (t) => this.say(t),
+      create: (op, name, shape) => { void this.onCreate(op, name, shape); }, move: (ops) => { void this.onMove(ops); },
+      hover: (hit) => { const t = hit ? `${this.bodyName(hit.body)} · ${MODE_LABEL[hit.kind].toLowerCase()} ${hit.id}` : ""; if (t !== this.hover) { this.hover = t; this.renderStatus(); } },
     };
+    this.offStore = store.changed.on(() => this.vp.schedule());
     this.apply(this.view, true);
     this.timer = window.setInterval(() => { if (!this.closed && this.view.status.dirty) void this.api.autosave(this.sid).catch(() => undefined); }, 60_000);
     void this.call(() => this.api.catalog(), true).then((c) => { if (c) { this.catalog = c; this.renderRibbon(); } });
-    this.say("Ready. Choose a shape under Create, or open a starting point. Drag to orbit, right-drag to pan, scroll to zoom, click a face to select it.");
+    this.say("Ready. Choose a shape under Create, then draw it in the view: press and drag the base, move and click the height. Middle-drag orbits, right-drag pans, scroll zooms, a click selects at the level chosen at the bottom, and dragging what is selected moves it.");
   }
 
   // ----------------------------------------------------------------------------------------------------------- window
@@ -150,8 +164,9 @@ export class ModellerWorkspace {
     if (this.closed || this.state === "min" || document.querySelector("dialog[open]") || !(e.target instanceof Node) || !this.root.contains(e.target)) return;
     const t = e.target as HTMLElement; if (t.tagName === "INPUT" || t.tagName === "SELECT" || t.tagName === "TEXTAREA") return;
     const mod = e.ctrlKey || e.metaKey, k = e.key.toLowerCase();
-    if (e.key === "Escape") { this.vp.selected.clear(); this.vp.schedule(); this.renderPanels(); }
-    else if (mod && k === "z") { e.preventDefault(); void (e.shiftKey ? this.redo() : this.undo()); }
+    const key = e.altKey && !mod && e.code.startsWith("Digit") ? e.code.slice(5) : e.key;
+    if ((t.tagName !== "BUTTON" || e.key === "Escape" || e.altKey) && this.vp.key(key, { shift: e.shiftKey, ctrl: mod, alt: e.altKey })) { e.preventDefault(); return; }
+    if (mod && k === "z") { e.preventDefault(); void (e.shiftKey ? this.redo() : this.undo()); }
     else if (mod && k === "y") { e.preventDefault(); void this.redo(); }
     else if (mod && k === "s") { e.preventDefault(); void this.save(false); }
     else if (e.key === "Delete") { e.preventDefault(); void this.deleteSelected(); }
@@ -164,7 +179,6 @@ export class ModellerWorkspace {
     if (v.scene) this.vp.setScene(v.scene, fit);
     const ids = new Set(this.view.scene.bodies.map((b) => b.id));
     if (this.activeBody && !ids.has(this.activeBody)) this.activeBody = null;
-    for (const key of [...this.vp.selected]) if (!ids.has(key.split("|")[0]!)) this.vp.selected.delete(key);
     this.activeBody ??= this.view.scene.bodies[0]?.id ?? null;
     this.renderTitle(); this.renderTabs(); this.renderRibbon(); this.renderStatus();
     void this.loadStack().then(() => this.renderPanels());
@@ -184,13 +198,62 @@ export class ModellerWorkspace {
     const out = await this.call(() => this.api.op(this.sid, name, args, { view: true })); if (!out) return null;
     this.applyOp(out); this.say(out.changed ? `${label}: done.` : `${label}: nothing changed.`); return out;
   }
-  private pickFace(body: string | null, face: string | null, additive: boolean): void {
-    if (!body || !face) { if (!additive) this.vp.selected.clear(); this.vp.schedule(); this.renderPanels(); return; }
-    const key = `${body}|${face}`;
-    if (!additive) { const had = this.vp.selected.has(key) && this.vp.selected.size === 1; this.vp.selected.clear(); if (!had) this.vp.selected.add(key); }
-    else if (this.vp.selected.has(key)) this.vp.selected.delete(key); else this.vp.selected.add(key);
-    if (this.activeBody !== body) { this.activeBody = body; void this.loadStack().then(() => this.renderPanels()); }
-    this.vp.schedule(); this.renderPanels(); this.renderStatus();
+  /** The selection changed (a click, a rectangle, a new level): the body edits apply to follows it, and what depends on the selection is redrawn. */
+  private onSelection(): void {
+    const sel = this.vp.interaction.selection;
+    if (sel.active && this.activeBody !== sel.active && this.view.scene.bodies.some((b) => b.id === sel.active)) { this.activeBody = sel.active; void this.loadStack().then(() => this.renderPanels()); }
+    this.renderRibbon(); this.renderPanels(); this.renderStatus();
+  }
+  private pickObject(body: string, object: string): void {
+    const sel = this.vp.interaction.selection; sel.setMode("object", this.vp.bodies); sel.apply({ body, id: object }, "replace"); this.vp.schedule();
+  }
+  /** A shape drawn with the pointer: one operation, then the new body is selected and its sizes are in Properties. */
+  private async onCreate(op: CreateOp, name: string, shape: string): Promise<void> {
+    const before = new Set(this.view.scene.bodies.map((b) => b.id)), first = before.size === 0;
+    const label = SHAPES.find((x) => x.id === shape)?.label ?? name;
+    const out = await this.op(op.op, op.args, `Create ${label}`); if (!out) return;
+    if (first) this.vp.fit();
+    const made = this.view.scene.bodies.find((b) => !before.has(b.id)); if (!made) return;
+    this.pickObject(made.id, made.object); this.activeBody = made.id; this.rightTab = "props";
+    await this.loadStack(); this.renderPanels(); this.renderRibbon(); this.renderStatus();
+    this.say(`${label} created and selected. Change its size in Properties; Ctrl+Z undoes it.`);
+  }
+  /** A drag carried the selection. Whole objects are one ``move_objects``. Vertices, edges or faces are one move per body: a body that is still parametric is made editable
+   *  first (after asking), which renumbers its vertices, so the move is not repeated on them. */
+  private async onMove(ops: EditOp[]): Promise<void> {
+    const sub = ops.filter((o) => o.op === "move_vertices");
+    if (sub.length && !(await this.ensureEditable(sub.map((o) => String(o.args["body"]))))) return;
+    for (const o of ops) if (!(await this.op(o.op, o.args, "Move"))) return;
+    this.vp.schedule();
+  }
+  /** True when every body is an editable mesh. Otherwise ask to convert; after converting the selection is cleared (the vertices may be numbered differently) and false is returned. */
+  private async ensureEditable(bodies: string[]): Promise<boolean> {
+    const need: string[] = [];
+    for (const b of new Set(bodies)) {
+      const r = await this.call(() => this.api.op<MdStack>(this.sid, "stack", { body: b }), true); if (!r) return false;
+      if (r.result.base.kind !== "mesh" || r.result.modifiers.length) need.push(b);
+    }
+    if (!need.length) return true;
+    const names = need.map((b) => `“${this.bodyName(b)}”`).join(", ");
+    const ok = await confirmDialog({ title: "Make editable", message: `${names} ${need.length === 1 ? "is" : "are"} built from parameters or modifiers. To edit vertices, edges or faces it must become an editable mesh: the shape stays the same, but its parameters and modifiers are applied and can no longer be changed (Undo brings them back). Make it editable now?`, confirmLabel: "Make editable" });
+    if (!ok) { this.say("Nothing changed. The shape stays parametric."); return false; }
+    for (const b of need) if (!(await this.op("convert_to_mesh", { body: b }, "Make editable"))) return false;
+    this.vp.interaction.selection.clear(); this.vp.schedule(); this.renderPanels(); this.renderRibbon(); this.renderStatus();
+    this.say("Made editable. Its vertices may be numbered differently now: select what you want to change again.");
+    return false;
+  }
+  /** An operation on the selected vertices, edges or faces of the active body, with the sizes it needs asked for. */
+  private async subOp(op: SubOpSpec): Promise<void> {
+    const body = this.activeBody, sel = this.vp.interaction.selection; if (!body) return;
+    const ids = [...sel.ids(body)];
+    if (sel.mode === "object" || !ids.length) { this.say(`Select ${sel.mode === "object" ? "vertices, edges or faces" : `${sel.mode}s`} first (the level buttons are at the bottom of the window).`); return; }
+    const args: Record<string, unknown> = { body, [op.key]: ids };
+    if (op.needs?.length) {
+      const f = await formDialog(op.label, op.needs.map((n) => ({ key: n.key, label: `${n.label} (${this.unit()})`, kind: "text" as const, value: n.value })), "Apply"); if (!f) return;
+      try { for (const n of op.needs) args[n.key] = parseArg("length", String(f[n.key])); } catch (e) { this.say((e as Error).message); return; }
+    }
+    if (!(await this.ensureEditable([body]))) return;
+    await this.op(op.op, args, op.label);
   }
 
   // ---------------------------------------------------------------------------------------------------------- ribbons
@@ -198,49 +261,51 @@ export class ModellerWorkspace {
   private renderTabs(): void { replace(this.tabsEl, RIBBONS.map((r) => h("button", { class: "pf-tab", type: "button", attrs: { role: "tab", "aria-selected": String(r === this.ribbon) }, text: r, on: { click: () => { this.ribbon = r; this.renderTabs(); this.renderRibbon(); } } }))); }
   private renderRibbon(): void {
     replace(this.ribbonEl, this.groups(this.ribbon).map((g) => h("div", { class: "pf-group" }, ...g.map((b) => {
-      const el: HTMLButtonElement = h("button", { class: "pf-tool", type: "button", disabled: b.enabled === false, attrs: { title: b.note ?? b.label }, on: { click: () => { void b.run(el); } } }, glyph(b.icon), h("span", { text: b.label }));
+      const el: HTMLButtonElement = h("button", { class: `pf-tool${b.active ? " on" : ""}`, type: "button", disabled: b.enabled === false, attrs: { title: b.note ?? b.label, ...(b.active !== undefined ? { "aria-pressed": String(b.active) } : {}) }, on: { click: () => { void b.run(el); } } }, glyph(b.icon), h("span", { text: b.label }));
       return el;
     }))));
   }
   private renderStatus(): void {
     const s = this.view.status, b = this.view.scene.bodies.find((x) => x.id === this.activeBody);
-    replace(this.statusEl, h("span", { text: this.hover || "—" }), h("span", { class: "grow" }), b ? h("span", { text: bodySummary(b) }) : null,
-      h("span", { text: `${s.entities.objects} objects · ${s.entities.bodies} bodies · ${s.entities.parameters} parameters · ${s.unit}` }), h("span", { text: `${this.vp.selected.size} faces selected` }));
+    this.bar.update();
+    replace(this.statusEl, h("span", { text: this.hover || this.vp.interaction.selection.describe() }), h("span", { class: "grow" }), b ? h("span", { text: bodySummary(b) }) : null,
+      h("span", { text: `${s.entities.objects} objects · ${s.entities.bodies} bodies · ${s.entities.parameters} parameters · ${s.unit}` }), h("span", { text: this.hover ? this.vp.interaction.selection.describe() : "" }), this.bar.el);
   }
   private groups(r: RibbonName): Btn[][] {
-    const s = this.view.status, body = this.activeBody, faces = body ? facesOf(body, this.vp.selected) : [];
+    const s = this.view.status, body = this.activeBody, faces = body ? facesOf(body, this.vp.selectedFaceKeys()) : [];
     const noBody = !body, needFaces = faces.length === 0;
     const baseKind = this.view.scene.bodies.find((x) => x.id === body)?.steps[0]?.kind, isNurbs = baseKind === "nurbs";
     switch (r) {
       case "File": return [[
         { label: "New", icon: "plus", run: () => this.newModel() }, { label: "Open", icon: "folder", run: () => this.openOther() }, { label: "Save", icon: "save", run: () => this.save(false) },
         { label: "Save as", icon: "download", run: () => this.save(true) }, { label: "Fit", icon: "fit", run: () => this.vp.fit() }, { label: "Close", icon: "close", run: () => this.closeWorkspace() }]];
-      case "Create": return [[...Object.entries(this.catalog?.primitives ?? {}).map(([kind, p]): Btn => ({ label: p.label, icon: kind === "sphere" || kind === "torus" ? "circle" : kind === "plane" ? "rectangle" : "cube", run: () => this.createPrimitive(kind) })),
-        ...(this.catalog ? [] : [{ label: "Loading…", icon: "refresh", enabled: false, run: () => undefined } as Btn])],
-        [{ label: "Parameter", icon: "pf-param", note: "Define a named value, or a formula over others, that any dimension can use", run: () => this.defineParam() },
-          { label: "B-rep shape", icon: "cube", note: "An exact box, cylinder, cone, sphere or torus whose faces are true surfaces; edges can be filleted or chamfered exactly", run: () => this.brepShape() },
-          { label: "B-rep extrude", icon: "extrude", note: "Extrude an outline of straight sides, with an optional round hole, into an exact solid", run: () => this.brepExtrude() },
-          { label: "B-rep revolve", icon: "refresh", note: "Turn a profile (distance from the axis, height) about the vertical axis into an exact solid", run: () => this.brepRevolve() },
-          { label: "NURBS shape", icon: "circle", note: "An exact sphere, cylinder, cone or torus made of NURBS patches", run: () => this.nurbsShape() },
-          { label: "NURBS through points", icon: "rectangle", note: "A smooth NURBS surface through a grid of points", run: () => this.nurbsThroughPoints() },
+      case "Create": {
+        const shape = (x: (typeof SHAPES)[number]): Btn => ({ label: x.label, icon: glyphName.shape(x.id), note: `${x.prompts[0] ?? x.label} Esc or a right click cancels.`, active: this.tool.kind === "create" && this.tool.shape === x.id, run: () => this.vp.setTool(this.tool.kind === "create" && this.tool.shape === x.id ? { kind: "select" } : { kind: "create", shape: x.id }) });
+        const of = (g: string): Btn[] => SHAPES.filter((x) => x.group === g).map(shape);
+        return [of("mesh"), of("brep"), of("nurbs"), [...of("polygon"),
+          { label: "By numbers", icon: "edit", note: "Make a shape by typing its sizes instead of drawing it", run: (anchor) => this.numbersMenu(anchor) },
+          { label: "Parameter", icon: "pf-param", note: "Define a named value, or a formula over others, that any dimension can use", run: () => this.defineParam() },
           { label: "Starting point", icon: "layers", note: "Add the parts of a starting point (tower, façade, shell, space frame) to this model by starting a new model from it", run: () => this.newModel() }]];
+      }
       case "Edit": return [[
         { label: "Undo", icon: "undo", enabled: s.can_undo, note: s.undo_label ? `Undo ${s.undo_label}` : "Nothing to undo", run: () => this.undo() },
         { label: "Redo", icon: "redo", enabled: s.can_redo, note: s.redo_label ? `Redo ${s.redo_label}` : "Nothing to redo", run: () => this.redo() },
-        { label: "Move", icon: "pf-move", enabled: !noBody, run: () => this.transformDialog() },
+        { label: "Move", icon: "pf-move", enabled: !noBody, active: this.tool.kind === "move", note: "Drag to move what is selected: whole objects, or vertices, edges or faces (choose the level at the bottom). With Move on, pressing on something picks it and carries it; without it, dragging something already selected does the same. Ctrl or X, Y, Z lock an axis, Esc cancels. Key: W", run: () => this.vp.setTool(this.tool.kind === "move" ? { kind: "select" } : { kind: "move" }) },
+        { label: "Position", icon: "pf-move", enabled: !noBody, note: "Type the position, rotation and scale of the whole object", run: () => this.transformDialog() },
         { label: "Duplicate", icon: "copy", enabled: !noBody, run: () => this.duplicate() },
         { label: "Delete", icon: "trash", enabled: !noBody, note: "Delete the selected body's object (refused while something else depends on it)", run: () => this.deleteSelected() }]];
       case "Modify": return this.modifierGroups(noBody);
-      case "Mesh": return [[
-        { label: "Make editable", icon: "edit", enabled: !noBody, note: "Turn the body into an editable mesh (its modifiers are applied and cleared)", run: () => this.simple("convert_to_mesh", { body }, "Make editable") },
-        { label: "Extrude faces", icon: "extrude", enabled: needFaces === false, note: needFaces ? "Select faces in the view first" : "", run: () => this.meshOp("extrude_faces", "Extrude faces", [{ key: "distance", label: `Distance (${this.unit()})`, kind: "text", value: "100" }], faces) },
-        { label: "Inset faces", icon: "offset", enabled: needFaces === false, run: () => this.meshOp("inset_faces", "Inset faces", [{ key: "distance", label: `Distance (${this.unit()})`, kind: "text", value: "50" }], faces) },
-        { label: "Bevel edges", icon: "fillet", note: "Chamfer, bevel or round the sharp edges (of the selected faces, or all of them). Works on an editable mesh; on a body with modifiers use Modify → Edges", enabled: !noBody, run: () => this.bevelEdges(faces, baseKind === "brep") },
-        { label: "Move NURBS point", icon: "pf-move", note: isNurbs ? "Move a control point or change its weight" : "Select a NURBS surface first", enabled: isNurbs, run: () => this.nurbsMovePoint() },
-        { label: "Refine NURBS", icon: "subdivision", note: isNurbs ? "Add control points without changing the shape" : "Select a NURBS surface first", enabled: isNurbs, run: () => this.nurbsRefine() },
-        { label: "Subdivide", icon: "subdivision", enabled: needFaces === false, run: () => this.simple("subdivide_faces", { body, faces }, "Subdivide faces") },
-        { label: "Flip faces", icon: "mirror", enabled: needFaces === false, run: () => this.simple("flip_faces", { body, faces }, "Flip faces") },
-        { label: "Delete faces", icon: "trash", enabled: needFaces === false, run: () => this.simple("delete_faces", { body, faces }, "Delete faces") }]];
+      case "Mesh": {
+        const sel = this.vp.interaction.selection, level: SelectMode = sel.mode, have = !!body && level !== "object" && sel.ids(body).size > 0;
+        const subs = level === "object" ? [] : SUB_OPS[level];
+        return [[
+          { label: "Make editable", icon: "edit", enabled: !noBody, note: "Turn the body into an editable mesh (its modifiers are applied and cleared)", run: () => this.simple("convert_to_mesh", { body }, "Make editable") },
+          ...subs.map((o): Btn => ({ label: o.label, icon: SUB_ICON[o.op] ?? "edit", enabled: have, note: have ? `${o.note ?? o.label}. Works on the selected ${level}s.` : `Select ${level}s first (level buttons are at the bottom)`, run: () => this.subOp(o) })),
+          ...(level === "object" ? [{ label: "Choose a level", icon: glyphName.selection("face"), enabled: false, note: "Choose Vertex, Edge or Face at the bottom of the window to edit parts of a mesh", run: () => undefined } as Btn] : []),
+          { label: "Bevel edges", icon: "fillet", note: "Chamfer, bevel or round the sharp edges (of the selected faces, or all of them). Works on an editable mesh; on a body with modifiers use Modify → Edges", enabled: !noBody, run: () => this.bevelEdges(faces, baseKind === "brep") },
+          { label: "Move NURBS point", icon: "pf-move", note: isNurbs ? "Move a control point or change its weight" : "Select a NURBS surface first", enabled: isNurbs, run: () => this.nurbsMovePoint() },
+          { label: "Refine NURBS", icon: "subdivision", note: isNurbs ? "Add control points without changing the shape" : "Select a NURBS surface first", enabled: isNurbs, run: () => this.nurbsRefine() }]];
+      }
       case "Connect": return [[
         { label: "Send to SPADRA", icon: "upload", enabled: this.info.project.open, note: this.info.project.open ? "Create or update an object in the open project" : "Open a project first", run: () => this.send(false) },
         { label: "Check upload", icon: "check", enabled: this.info.project.open, note: "What sending would do, without doing it", run: () => this.checkUpload() },
@@ -259,7 +324,7 @@ export class ModellerWorkspace {
     for (const m of this.catalog?.modifiers ?? []) { if (!cats.has(m.category)) cats.set(m.category, []); cats.get(m.category)!.push({ kind: m.kind, label: m.label, args: m.args, doc: m.doc }); }
     if (!cats.size) return [[{ label: "Loading…", icon: "refresh", enabled: false, run: () => undefined }]];
     return [[...cats.entries()].map(([cat, list]): Btn => ({ label: cat, icon: "layers", enabled: !noBody, note: `${list.length} modifiers`,
-      run: (anchor) => openMenu(anchor, list.map((m): MenuEntry => ({ label: m.label, run: () => { void this.addModifier(m.kind, m.label, m.args); } })), { label: cat }) }))];
+      run: (anchor) => openMenu(anchor, list.map((m): MenuEntry => { const ic = modifierIcon(m.kind); return { label: m.label, title: modifierTooltip(m.label, m.doc), ...(ic ? { icon: ic } : {}), run: () => { void this.addModifier(m.kind, m.label, m.args); } }; }), { label: cat }) }))];
   }
 
   // ---------------------------------------------------------------------------------------------------------- actions
@@ -391,6 +456,14 @@ export class ModellerWorkspace {
     try { for (const fld of fields) args[fld.key] = parseArg("length", String(f[fld.key])); } catch (e) { this.say((e as Error).message); return; }
     await this.op(op, args, label);
   }
+  /** The typed-numbers way to make a shape: kept for exact sizes and for people who cannot use a pointer. */
+  private numbersMenu(anchor: HTMLElement): void {
+    const prim = Object.entries(this.catalog?.primitives ?? {}).map(([kind, p]): MenuEntry => ({ label: p.label, icon: glyphName.shape(kind), run: () => { void this.createPrimitive(kind); } }));
+    openMenu(anchor, [...prim, "separator",
+      { label: "B-rep shape…", icon: glyphName.shape("brep:box"), run: () => { void this.brepShape(); } }, { label: "B-rep extrude…", icon: glyphName.shape("brep:extrude"), run: () => { void this.brepExtrude(); } },
+      { label: "B-rep revolve…", icon: glyphName.shape("brep:revolve"), run: () => { void this.brepRevolve(); } }, { label: "NURBS shape…", icon: glyphName.shape("nurbs:sphere"), run: () => { void this.nurbsShape(); } },
+      { label: "NURBS through points…", icon: glyphName.shape("nurbs:points"), run: () => { void this.nurbsThroughPoints(); } }], { label: "Create by numbers" });
+  }
   private async createPrimitive(kind: string): Promise<void> {
     const spec = this.catalog?.primitives[kind]; if (!spec) return;
     const f = await formDialog(`Create ${spec.label}`, [{ key: "__name", label: "Name", kind: "text", value: spec.label }, ...fieldsFor(spec.args)], "Create"); if (!f) return;
@@ -400,7 +473,7 @@ export class ModellerWorkspace {
     const body = this.activeBody; if (!body) return;
     const fields = fieldsFor(specs); let args: Record<string, unknown> = {};
     if (fields.length) { const f = await formDialog(label, fields, "Add"); if (!f) return; try { args = readArgs(specs, f); } catch (e) { this.say((e as Error).message); return; } }
-    const faces = facesOf(body, this.vp.selected);
+    const faces = facesOf(body, this.vp.selectedFaceKeys());
     if (specs.some((s) => s.type === "faces") && faces.length) args["faces"] = faces;
     await this.op("add_modifier", { body, kind, args }, label);
     this.rightTab = "stack"; this.renderPanels();
@@ -453,7 +526,7 @@ export class ModellerWorkspace {
       else if (!(await confirmDialog({ title: "Close without saving", message: "Close Modeller and lose the unsaved changes?", confirmLabel: "Close without saving", danger: true }))) return;
     }
     await this.call(() => this.api.close(this.sid, true), true);
-    this.closed = true; window.clearInterval(this.timer); this.sizeWatch?.disconnect();
+    this.closed = true; window.clearInterval(this.timer); this.sizeWatch?.disconnect(); this.bar.dispose(); this.offStore?.();
     window.removeEventListener("keydown", this.keyHandler); window.removeEventListener("beforeunload", this.unloadHandler); window.removeEventListener("resize", this.fitToScreen);
     this.root.remove(); if (ModellerWorkspace.current === this) ModellerWorkspace.current = null;
   }
@@ -464,6 +537,7 @@ export class ModellerWorkspace {
     if (!r.ok) { toast(r.reason ?? "The model cannot be sent.", { kind: "error", timeoutMs: 12000 }); this.say(`${r.reason ?? "The model cannot be sent."}${r.problems?.length ? " " + r.problems.join(" ") : ""}`); return; }
     this.say(`Ready to send: ${r.pieces?.length ?? 0} piece${r.pieces?.length === 1 ? "" : "s"}.${r.warnings?.length ? " " + r.warnings.join(" ") : ""}`);
   }
+  private sending = false;
   private async send(close: boolean): Promise<void> {
     if (!this.info.project.open) { toast("Open a project in SPADRA first; sending needs one.", { kind: "info" }); return; }
     const f = await formDialog("Send to SPADRA", [
@@ -471,11 +545,17 @@ export class ModellerWorkspace {
       { key: "name", label: "Object name", kind: "text", value: this.view.status.name },
       { key: "at", label: `Where (x, y, z in the project's unit)`, kind: "text", value: "0, 0, 0" }], "Send"); if (!f) return;
     let at: unknown; try { at = parseArg("vec3l", String(f["at"])); } catch (e) { this.say((e as Error).message); return; }
-    const r = await this.call(() => this.api.send(this.sid, { mode: String(f["mode"]), name: String(f["name"]), at: at as V3, close, expected_revision: undefined }));
+    if (this.sending) { toast("Still sending the model. Wait for it to finish.", { kind: "info" }); return; }
+    this.sending = true; toast("Sending the model to SPADRA…", { kind: "info", timeoutMs: 4000 }); this.say("Sending to SPADRA…");
+    let r: Awaited<ReturnType<ModellerApi["send"]>> | null;
+    try { r = await this.call(() => this.api.send(this.sid, { mode: String(f["mode"]), name: String(f["name"]), at: at as V3, close, expected_revision: undefined })); } finally { this.sending = false; }
     if (!r) return;
+    await store.refresh();                                                    // the project view shows the new objects now, as it does after a Profiler upload
     for (const w of r.warnings) toast(w, { kind: "info", timeoutMs: 9000 });
-    toast(r.closed ? "Sent to SPADRA. Modeller closed." : "Sent to SPADRA.", { kind: "info" }); this.say("Sent to SPADRA.");
-    if (r.closed) { this.closed = true; window.clearInterval(this.timer); window.removeEventListener("keydown", this.keyHandler); window.removeEventListener("beforeunload", this.unloadHandler); window.removeEventListener("resize", this.fitToScreen); this.root.remove(); if (ModellerWorkspace.current === this) ModellerWorkspace.current = null; }
+    const n = r.result.ids?.length ?? 1, where = String(f["at"]).trim();
+    const done = `Sent to SPADRA: ${n} object${n === 1 ? "" : "s"} placed at ${where} (the project's unit). They are in the project tree.`;
+    toast(r.closed ? `${done} Modeller closed.` : done, { kind: "ok", timeoutMs: 7000 }); this.say(done);
+    if (r.closed) { this.closed = true; window.clearInterval(this.timer); this.bar.dispose(); this.offStore?.(); window.removeEventListener("keydown", this.keyHandler); window.removeEventListener("beforeunload", this.unloadHandler); window.removeEventListener("resize", this.fitToScreen); this.root.remove(); if (ModellerWorkspace.current === this) ModellerWorkspace.current = null; }
     else if (r.close_blocked) toast(`Modeller stays open: ${r.close_blocked}.`, { kind: "info" });
   }
   private async fromProfiler(): Promise<void> {
@@ -537,7 +617,7 @@ export class ModellerWorkspace {
       const b = o.bodies[0]; const bad = (this.view.diagnostics.bodies[b ?? ""]?.issues ?? []).some((i) => i.severity === "error");
       return h("div", { class: `pf-row${b && b === this.activeBody ? " on" : ""}` },
         h("button", { class: "iconbtn", type: "button", attrs: { "aria-label": `${o.visible ? "Hide" : "Show"} ${o.name}`, title: o.visible ? "Hide" : "Show" }, on: { click: () => { void this.op("set_object", { object: o.id, visible: !o.visible }, o.visible ? "Hide" : "Show"); } } }, glyph(o.visible ? "pf-eye" : "pf-eye-off")),
-        h("button", { class: "pf-name", type: "button", text: o.name, on: { click: () => { if (b) { this.activeBody = b; this.vp.selected.clear(); this.vp.schedule(); void this.loadStack().then(() => this.renderPanels()); this.renderStatus(); } } } }),
+        h("button", { class: "pf-name", type: "button", text: o.name, on: { click: () => { if (b) { this.activeBody = b; this.pickObject(b, o.id); void this.loadStack().then(() => this.renderPanels()); this.renderStatus(); } } } }),
         bad ? h("span", { class: "chip warn", text: "invalid" }) : null, h("small", { class: "muted", text: o.category }));
     }));
   }
@@ -552,14 +632,20 @@ export class ModellerWorkspace {
   private propsPanel(): HTMLElement {
     const b = this.view.scene.bodies.find((x) => x.id === this.activeBody);
     if (!b) return h("div", { class: "pf-panel-body" }, h("p", { class: "note", text: "Select an object to see its properties." }));
-    const o = this.view.scene.objects.find((x) => x.id === b.object); const r = b.report; const faces = facesOf(b.id, this.vp.selected);
+    const o = this.view.scene.objects.find((x) => x.id === b.object); const r = b.report; const faces = facesOf(b.id, this.vp.selectedFaceKeys());
     const row = (k: string, v: string): HTMLElement => h("div", { class: "pf-kv" }, h("span", { class: "muted", text: k }), h("span", { text: v }));
     const dims = this.stack?.base.args ?? {}; const spec = this.catalog?.primitives[this.stack?.base.kind ?? ""]?.args ?? [];
     return h("div", { class: "pf-panel-body" }, h("strong", { text: b.name }), row("Kind", this.stack?.base.kind ?? "—"), row("Result", bodySummary(b)),
       r?.volume != null && r.class === "closed_solid" ? row("Volume", `${+r.volume.toPrecision(6)} ${this.unit()}³`) : null, r?.area != null ? row("Surface area", `${+r.area.toPrecision(6)} ${this.unit()}²`) : null,
-      o ? row("Position", o.transform.pos.map((n) => formatLength(n, this.unit())).join(", ")) : null, row("Selected faces", faces.length ? faces.slice(0, 6).join(", ") + (faces.length > 6 ? ` … (${faces.length})` : "") : "none"),
+      o ? row("Position", o.transform.pos.map((n) => formatLength(n, this.unit())).join(", ")) : null, this.measured(b.id), row("Selected faces", faces.length ? faces.slice(0, 6).join(", ") + (faces.length > 6 ? ` … (${faces.length})` : "") : "none"),
       spec.length ? h("div", {}, h("strong", { text: "Dimensions" }), ...spec.map((s) => h("div", { class: "pf-kv" }, h("span", { class: "muted", text: s.name.replace(/_/g, " ") }),
         h("button", { class: "pf-value", type: "button", text: showArg(s.type, dims[s.name] ?? s.default), on: { click: () => { void this.editDimension(b.id, s.name, s.type, dims[s.name] ?? s.default); } } })))) : null);
+  }
+  /** The size the body measures now (its bounding box), for shapes whose sizes are not parameters (B-rep, NURBS, edited meshes). */
+  private measured(body: string): HTMLElement | null {
+    const bb = this.vp.bodies.find((x) => x.id === body)?.bounds; if (!bb) return null;
+    const u = this.unit(), f = (i: number): string => formatLength(bb[1][i]! - bb[0][i]!, u);
+    return h("div", { class: "pf-kv", attrs: { title: "Measured from the shape: width along x, depth along y, height along z" } }, h("span", { class: "muted", text: "Size (x × y × z)" }), h("span", { text: `${f(0)} × ${f(1)} × ${f(2)}` }));
   }
   private async editDimension(body: string, name: string, type: string, current: unknown): Promise<void> {
     const f = await formDialog(`Change ${name.replace(/_/g, " ")}`, [{ key: "v", label: "Value or formula", kind: "text", value: showArg(type, current), note: "A number, or a formula that uses parameters, such as Width / 2" }], "Apply"); if (!f) return;
@@ -578,10 +664,16 @@ export class ModellerWorkspace {
     const btn = (label: string, icon: string, run: () => void, disabled = false): HTMLButtonElement => h("button", { class: "iconbtn", type: "button", disabled, attrs: { "aria-label": `${label} ${m.name}`, title: label }, on: { click: run } }, glyph(icon));
     return h("div", { class: `pf-row${state?.status === "error" ? " bad" : ""}` },
       btn(m.enabled ? "Turn off" : "Turn on", m.enabled ? "pf-eye" : "pf-eye-off", () => { void this.op("edit_modifier", { modifier: m.id, enabled: !m.enabled }, "Toggle modifier"); }),
-      h("button", { class: "pf-name", type: "button", text: m.name, attrs: { title: spec?.doc ?? m.kind }, disabled: !spec?.args.length, on: { click: () => { void this.editModifier(m, spec?.args ?? []); } } }),
+      this.modifierBadge(m, spec),
+      h("button", { class: "pf-name", type: "button", text: m.name, attrs: { title: modifierTooltip(spec?.label ?? m.name, spec?.doc) }, disabled: !spec?.args.length, on: { click: () => { void this.editModifier(m, spec?.args ?? []); } } }),
       state?.status === "error" ? h("span", { class: "chip warn", text: "error" }) : h("small", { class: "muted", text: state ? `${state.faces} faces` : "" }),
       btn("Move up", "chevron-up", () => { void this.op("move_modifier", { modifier: m.id, index: i - 1 }, "Move modifier"); }, i === 0), btn("Move down", "chevron-down", () => { void this.op("move_modifier", { modifier: m.id, index: i + 1 }, "Move modifier"); }, i === n - 1),
       btn("Remove", "trash", () => { void this.op("remove_modifier", { modifier: m.id }, "Remove modifier"); }));
+  }
+  /** The modifier's own icon (the one the Modify menu shows), with its name for a screen reader; nothing when the server has a modifier this build has no icon for. */
+  private modifierBadge(m: MdModifier, spec: MdCatalog["modifiers"][number] | undefined): HTMLElement | null {
+    const ic = modifierIcon(m.kind, m.args as Record<string, unknown>); if (!ic) return null;
+    return h("span", { class: "md-modicon", attrs: { role: "img", "aria-label": modifierLabel(m.kind, spec?.label ?? m.name, m.args as Record<string, unknown>), title: modifierTooltip(spec?.label ?? m.name, spec?.doc) } }, glyph(ic));
   }
   private async editModifier(m: MdModifier, specs: MdCatalog["modifiers"][number]["args"]): Promise<void> {
     const f = await formDialog(`Edit ${m.name}`, fieldsFor(specs, m.args), "Apply"); if (!f) return;

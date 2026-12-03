@@ -123,7 +123,8 @@ def register(router) -> None:
             if proposal is None or (proposal.get("post_check") or {}).get("kind") != "regulation":
                 raise NotFound("There is no such regulation proposal")
             expected = integer(body["expected_revision"], "expected_revision", 0, 2**31) if body.get("expected_revision") is not None else None
-            msg = app.commits.approve(pid, expected_revision=expected, confirm_high_risk=boolean(body.get("confirm_high_risk", False), "confirm_high_risk"))
+            msg = app.commits.approve(pid, expected_revision=expected, confirm_high_risk=boolean(body.get("confirm_high_risk", False), "confirm_high_risk"),
+                                      proposal_sha256=text(body.get("proposal_sha256"), "proposal_sha256", 64))
             out = bundle(app, project, fresh=True)
             if msg.get("kind") == "success":
                 _record_check(app, project, out["report"])

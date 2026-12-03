@@ -4,7 +4,13 @@
 import { cameraMatrices, HOME_VIEW, rayThrough, rayTriangle, transform, type Camera, type Mat4, type Pt3, type Ray } from "./math3d.js";
 import type { MdBody, MdObject, MdScene } from "./modeller_api.js";
 
-export interface PlacedBody { id: string; object: string; name: string; visible: boolean; world: Float64Array; indices: Uint32Array; triFaces: Uint32Array; faceIds: string[]; edges: Uint32Array; bounds: [Pt3, Pt3] | null; objectVisible: boolean }
+export interface PlacedBody { id: string; object: string; name: string; visible: boolean; world: Float64Array; indices: Uint32Array; triFaces: Uint32Array; faceIds: string[]; vertexIds: string[]; matrix: readonly number[]; edges: Uint32Array; bounds: [Pt3, Pt3] | null; objectVisible: boolean; colour?: [number, number, number] | null }
+
+/** ``#rrggbb`` (as a material's colour arrives from the server) as 0..1 red, green and blue; anything else is null so the viewer falls back to its own palette. */
+export function parseHexColour(text: string | null | undefined): [number, number, number] | null {
+  if (typeof text !== "string" || !/^#[0-9a-fA-F]{6}$/.test(text)) return null;
+  return [parseInt(text.slice(1, 3), 16) / 255, parseInt(text.slice(3, 5), 16) / 255, parseInt(text.slice(5, 7), 16) / 255];
+}
 
 /** Apply a row-major 4x4 (as the server flattens it) to a point. */
 export function applyRowMajor(m: readonly number[], p: Pt3): Pt3 {
@@ -26,8 +32,8 @@ export function placeBodies(scene: MdScene): PlacedBody[] {
       world[i] = p[0]; world[i + 1] = p[1]; world[i + 2] = p[2];
       lo = [Math.min(lo[0], p[0]), Math.min(lo[1], p[1]), Math.min(lo[2], p[2])]; hi = [Math.max(hi[0], p[0]), Math.max(hi[1], p[1]), Math.max(hi[2], p[2])];
     }
-    out.push({ id: b.id, object: b.object, name: b.name, visible: b.visible, world, indices: Uint32Array.from(b.indices ?? []), triFaces: Uint32Array.from(b.tri_faces ?? []), faceIds: b.face_ids ?? [],
-      edges: Uint32Array.from(b.edges ?? []), bounds: pos.length ? [lo, hi] : null, objectVisible: o?.visible ?? true });
+    out.push({ id: b.id, object: b.object, name: b.name, visible: b.visible, world, indices: Uint32Array.from(b.indices ?? []), triFaces: Uint32Array.from(b.tri_faces ?? []), faceIds: b.face_ids ?? [], vertexIds: b.vertex_ids ?? [], matrix: o?.matrix ?? [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+      edges: Uint32Array.from(b.edges ?? []), bounds: pos.length ? [lo, hi] : null, objectVisible: o?.visible ?? true, colour: parseHexColour(o?.colour) });
   }
   return out;
 }
