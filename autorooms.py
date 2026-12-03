@@ -285,12 +285,8 @@ def _on_edge(poly: Sequence[Pt], q: Pt) -> bool:
 
 # ----------------------------------------------------------------------------------------------------------------------- reconcile
 def _walls_on(project: Any, level_id: str) -> list[tuple[str, Pt, Pt, float]]:
-    out = []
-    for oid in E.element_ids(project):
-        meta = E.meta_of(project, oid)
-        if E.m(meta, "category") == "wall" and E.m(meta, "level") == level_id:
-            out.append((oid, tuple(E.m(meta, "start")), tuple(E.m(meta, "end")), float(E.m(meta, "thickness"))))
-    return out
+    return [(oid, tuple(E.m(meta, "start")), tuple(E.m(meta, "end")), float(E.m(meta, "thickness")))
+            for oid, meta in E.select_meta(project, lambda meta: E.m(meta, "category") == "wall" and E.m(meta, "level") == level_id)]
 
 
 def signature(walls: Sequence[tuple[str, Pt, Pt, float]]) -> str:

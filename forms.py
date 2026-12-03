@@ -403,6 +403,8 @@ def _reconcile_boolean_voids(project: Any, vs: Sequence[Mapping[str, Any]]) -> i
         target, operands = m.get("target") or {}, m.get("operands") or []
         if m.get("kind") == "sgeo.boolean" and "subelement" not in target and len(operands) == 1:
             boolean_on.setdefault(target.get("item_id"), []).append(m)
+    if not active and not boolean_on and not E.select_meta(project, lambda meta: E.m(meta, "void_boolean_modifiers")):
+        return 0                                                                 # nothing cuts and nothing says it is cut: no element needs reading
     for oid in E.element_ids(project):
         cat = E.category(project, oid)
         if cat in CU.NEVER_HIT or E.m(E.meta_of(project, oid), "void_mode") or not project.model.get(oid).get("geometry"):

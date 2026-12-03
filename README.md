@@ -314,7 +314,7 @@ pattern-based assistant whose proposals go through the same validated, undoable 
 
 ## Smart dimensions and regulation assistance
 
-Single aligned SDRW dimensions have a perpendicular line-placement grip. Regulation screening uses existing versioned rule data, with revision-fenced 2D and 3D alerts, evidence grades, explicit correction previews, approval-bound report fingerprints and rollback if verification or precommit audit recording fails. See the [user guide](docs/USER_GUIDE.md#building-regulation-screening-and-correction) and [dataset documentation](data/regulations/README.md). Only installed Dutch new-build door-passage checks have executable rule data; the installed manifest is unverified. Shared SDRW chain/witness-line support and full application integration verification remain open.
+Aligned and linear SDRW dimensions, including chains, have a perpendicular-only line grip; chain members move together. Regulation screening uses existing versioned rule data, with revision-fenced 2D and 3D alerts, evidence grades, explicit correction previews, approval-bound report fingerprints and rollback if verification or precommit audit recording fails. See the [user guide](docs/USER_GUIDE.md#building-regulation-screening-and-correction) and [dataset documentation](data/regulations/README.md). Only installed Dutch new-build door-passage checks have executable rule data; the installed manifest is unverified. Independent witness-line grips and reset need an SDRW schema change in the shared SLAI kernel and are not implemented. Approaching-limit and unresolved overlays are not drawn. The 2D and 3D overlays have not been checked in a browser.
 
 ## Not implemented or not verified
 
@@ -328,6 +328,10 @@ Single aligned SDRW dimensions have a perpendicular line-placement grip. Regulat
   sections above and `docs/SPADRA_completion_report.md` for what each does not do.
 
 * Links, groups, measurements, property transfer, Mirror Element and snapshots: see the limits in [docs/RELATIONSHIPS_MEASURE_TRANSFER.md](docs/RELATIONSHIPS_MEASURE_TRANSFER.md).
+
+## Associative dimensions and view depth
+
+Dimensions follow the wall faces, axes and corners they were placed on, can change the model when you type a new value, and can be locked, chained, made equal (EQ) and reported on. A plan view's view depth can be switched on or off. See [docs/DIMENSIONS_ASSOCIATIVE_REPORT_02122026.md](docs/DIMENSIONS_ASSOCIATIVE_REPORT_02122026.md) for what was built, how to use it and what is not done.
 
 ## Specifications, reconstruction and impact previews
 

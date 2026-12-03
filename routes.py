@@ -809,6 +809,40 @@ def measure_now(app: SpadraApp, req: Request) -> Any:
                           origin=body.get("origin"))
 
 
+# ------------------------------------------------------------------------------------------------------------ associative dimensions
+@router.route("POST", "/api/dimension/probe")
+def dimension_probe(app: SpadraApp, req: Request) -> Any:
+    """Everything a dimension point here could be tied to (face, corner, centre line, centre...), nearest first, ending with the independent point. Changes nothing."""
+    from . import dimension_links as DL
+    body = req.json()
+    with app.lock:
+        project = app.require()
+        point = body.get("point")
+        if not isinstance(point, list) or len(point) != 2 or not all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in point):
+            raise BadRequest("point is [x, y]")
+        return {"candidates": DL.candidates(project, text(body.get("view"), "view", 80), point, body.get("tolerance_mm"))}
+
+
+@router.route("POST", "/api/dimension/plan")
+def dimension_plan(app: SpadraApp, req: Request) -> Any:
+    """What editing a dimension to this value would move (and which reference stays), or why it cannot. Changes nothing."""
+    from . import dimension_links as DL
+    body = req.json()
+    with app.lock:
+        value = body.get("value")
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise BadRequest("value must be a number")
+        return DL.plan_value(app.require(), text(body.get("view"), "view", 80), text(body.get("id"), "id", 80), value, body.get("side"))
+
+
+@router.route("GET", "/api/dimension/analyze")
+def dimension_analyze(app: SpadraApp, req: Request) -> Any:
+    """Every dimension that is invalid, independent, redundant, overconstrained, circular or in conflict. Changes nothing."""
+    from . import dimension_links as DL
+    with app.lock:
+        return {"findings": DL.analyze(app.require())}
+
+
 @router.route("POST", "/api/measure/snap")
 def measure_snap(app: SpadraApp, req: Request) -> Any:
     """What the pointer can snap to on an element: its nearest vertex, edge and face."""
@@ -911,7 +945,8 @@ def assistant_approve(app: SpadraApp, req: Request) -> Any:
     expected = integer(body["expected_revision"], "expected_revision", 0, 2**31) if body.get("expected_revision") is not None else None
     with app.lock:
         message = app.commits.approve(text(body.get("proposal"), "proposal", 80), expected_revision=expected,
-                                      confirm_high_risk=boolean(body.get("confirm_high_risk", False), "confirm_high_risk"))
+                                      confirm_high_risk=boolean(body.get("confirm_high_risk", False), "confirm_high_risk"),
+                                      proposal_sha256=text(body.get("proposal_sha256"), "proposal_sha256", 64))
         return {"message": message, "project": app.require().summary()}
 
 

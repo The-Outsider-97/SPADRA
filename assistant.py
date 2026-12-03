@@ -25,6 +25,9 @@ Messages and proposals are kept in memory for the open project (they are a worki
 """
 from __future__ import annotations
 
+import copy
+import hashlib
+import json
 import math
 import re
 import threading
@@ -106,6 +109,33 @@ def _to_unit(value: float, unit: str, target: str) -> float:
     if target not in ("m", "mm"):
         raise BadRequest(f"A value in {unit} cannot be entered for a parameter in {target}")
     return value / _FACTOR[target]
+
+
+# What a person approves: everything in a proposal that says what will be done, to what and on which grounds. Its status and outcome are not part of it.
+BOUND_FIELDS = ("id", "task", "project", "revision", "targets", "operation", "steps", "units", "title", "explanation", "risk", "requires_confirmation",
+                "preconditions", "validation", "changes", "footprint", "also_affects", "assumptions", "skipped", "evidence", "evidence_kind", "post_check")
+
+
+def proposal_digest(proposal: Mapping[str, Any]) -> str:
+    """SHA-256 of what the person reviews. Approval is bound to it: a proposal whose content differs from what was approved is not run."""
+    body = json.dumps({k: proposal.get(k) for k in BOUND_FIELDS}, sort_keys=True, default=str, separators=(",", ":"))
+    return hashlib.sha256(body.encode("utf-8")).hexdigest()
+
+
+def _contents(project: Any) -> dict[str, str]:
+    """Every model object and drawing entity as canonical text, keyed ``<document>/<id>``, to see what a set of steps really reached."""
+    out: dict[str, str] = {}
+    documents = [("model", project.model, "objects"), *((vid, doc, "entities") for vid, doc in project.drawings.items())]
+    for where, doc, key in documents:
+        for item in doc.model.as_dict()[key]:
+            out[f"{where}/{item['id']}"] = json.dumps(item, sort_keys=True, default=str)
+    return out
+
+
+def _footprint(before: Mapping[str, str], after: Mapping[str, str]) -> dict[str, Any]:
+    """The existing objects a change altered or removed, and how many it created (new ids are random, so only their number can be compared)."""
+    return {"changed": sorted(k for k in before.keys() & after.keys() if before[k] != after[k]),
+            "removed": sorted(before.keys() - after.keys()), "created": len(after.keys() - before.keys())}
 
 
 class Assistant:
@@ -407,7 +437,9 @@ class Assistant:
                     "preconditions": [f"The project is still at revision {project.revision}", "Every step passes the project's own validation when it runs"],
                     "validation": preview["validation"], "changes": preview["changes"], "assumptions": list(assumptions), "skipped": list(skipped),
                     "status": "pending", "created": time.time(), "evidence": evidence, "evidence_kind": evidence_kind,
-                    "post_check": dict(post_check) if post_check else None}
+                    "footprint": preview["footprint"], "also_affects": preview["also_affects"], "post_check": dict(post_check) if post_check else None}
+        proposal = copy.deepcopy(proposal)                          # nothing the caller still holds can alter what the person is asked to approve
+        proposal["sha256"] = proposal_digest(proposal)
         self.proposals[proposal["id"]] = proposal
         self._record(project, "made", proposal, actor=PB.proposal_actor(intent))
         return self._post(project, request, "proposal", f"{title}. Nothing has been changed yet; review the proposal and approve or reject it.", context, mark, proposal=proposal)
@@ -423,6 +455,7 @@ class Assistant:
 
     def _dry_run(self, project: Any, steps: list[dict[str, Any]], targets: Sequence[str]) -> dict[str, Any]:
         scratch = project.scratch()
+        start = _contents(scratch)
         before_ids = set(scratch.model.query_ids())
         before_props = {}
         for oid in dict.fromkeys(targets):
@@ -434,7 +467,7 @@ class Assistant:
         notes: list[dict[str, Any]] = []
         for n, step in enumerate(steps, 1):
             try:
-                res = scratch.execute(step["op"], step["params"])
+                res = scratch.execute(step["op"], copy.deepcopy(step["params"]))
             except AppError as exc:
                 raise BadRequest(f"Step {n} ({step['op']}) would be refused by the project: {exc.message}", hint=getattr(exc, "hint", None)) from exc
             scratch.undo_stack.clear()  # previews never undo completed steps
@@ -466,7 +499,16 @@ class Assistant:
             obj = scratch.model.get(oid)
             changes.append({"element": oid, "name": obj["name"], "label": "New element", "before": None, "after": E.m(obj["metadata"], "category", "element"), "unit": ""})
         after_issues = [i for i in scratch.check()["issues"] if (i["ref"], i["message"]) not in baseline]
-        return {"changes": changes, "validation": {"dry_run": "every step ran on a scratch copy without error", "steps": len(steps), "new_issues": after_issues,
+        end = _contents(scratch)
+        footprint = _footprint(start, end)
+        listed = set(targets)
+        also = []                                                    # model objects the steps reach beyond the ones they name: shown to the person before approval
+        for effect in ("changed", "removed"):
+            for key in footprint[effect]:
+                where, oid = key.split("/", 1)
+                if where == "model" and oid not in listed:
+                    also.append({"element": oid, "name": json.loads(start[key]).get("name") or oid, "effect": effect})
+        return {"footprint": footprint, "also_affects": also, "changes": changes, "validation": {"dry_run": "every step ran on a scratch copy without error", "steps": len(steps), "new_issues": after_issues,
                                                    "checks": "reference, parameter and document-validity checks only (not an engineering or code check)"}}
 
     # --------------------------------------------------------------------------------------------------------------- mutations
@@ -678,12 +720,16 @@ class Assistant:
                     n += 1
             return n
 
-    def consent(self, project: Any, pid: str, *, actor: str, expected_revision: int | None = None, confirm_high_risk: bool = False) -> dict[str, Any]:
+    def consent(self, project: Any, pid: str, *, actor: str, expected_revision: int | None = None, confirm_high_risk: bool = False,
+                proposal_sha256: str | None = None) -> dict[str, Any]:
         """The person's agreement to one proposal, recorded on it. This is the only way a proposal becomes executable, and nothing here changes the
-        project. Refuses a proposal that is stale, already decided, for another revision than the person reviewed, or high-risk without confirmation."""
+        project. Refuses a proposal that is stale, already decided, for another revision or other content than the person reviewed, or high-risk without
+        confirmation. The consent is bound to the proposal's digest, which ``run`` checks again."""
         with self._lock:
             p = self._get(project, pid)
-            if p["status"] == "stale":
+            if p["status"] == "stale":                                   # someone tried to approve it all the same: keep a record that it was refused
+                self._record(project, "refused", p, actor=PB.SYSTEM, payload={"applied_then_undone": 0, "error": p.get("status_note", "stale")[:300]},
+                             causes=[PB.proposal_event_id(project, p, "made")])
                 raise Conflict(p["status_note"], hint="Ask again so the proposal is made for the current project")
             if p["status"] != "pending":
                 raise Conflict(f"This proposal is already {p['status']}")
@@ -692,18 +738,45 @@ class Assistant:
             if project.revision != p["revision"]:
                 p["status"] = "stale"
                 raise Conflict(f"The project changed (now revision {project.revision}); this proposal was made for revision {p['revision']}", hint="Ask again")
+            self._require_unaltered(project, p)
+            if proposal_sha256 is not None and proposal_sha256 != p["sha256"]:
+                raise Conflict("What you approved is not this proposal", hint="Review the proposal again and approve the one shown")
             if p["requires_confirmation"] and not confirm_high_risk:
                 raise Conflict("This is a high-risk change and needs your explicit confirmation", hint="Approve again with the confirmation ticked",
                                details={"requires_confirmation": True, "risk": p["risk"]})
-            p["consent"] = {"actor": actor, "at": time.time()}
-            self._record(project, "approved", p, actor=PB.HUMAN, payload={"approval_channel": str(actor)[:60], "confirmed_high_risk": bool(confirm_high_risk)},
+            p["consent"] = {"actor": actor, "at": time.time(), "proposal_sha256": p["sha256"], "revision": p["revision"], "targets": list(p["targets"])}
+            self._record(project, "approved", p, actor=PB.HUMAN, payload={"approval_channel": str(actor)[:60], "confirmed_high_risk": bool(confirm_high_risk),
+                                                                          "reviewed_by_client": proposal_sha256 is not None},
                          causes=[PB.proposal_event_id(project, p, "made")])
             AS.learn_proposal(project, p, "approved")
             return p
 
-    def approve(self, project: Any, pid: str, *, expected_revision: int | None = None, confirm_high_risk: bool = False, actor: str = "direct") -> dict[str, Any]:
+    def _require_unaltered(self, project: Any, p: dict[str, Any]) -> None:
+        """A proposal is exactly what was made, and what was consented to, or it is withdrawn."""
+        approved = (p.get("consent") or {}).get("proposal_sha256", p.get("sha256"))
+        if proposal_digest(p) == p.get("sha256") == approved:
+            return
+        p["status"] = "failed"
+        p["status_note"] = "The proposal was altered after it was made, so it will not be run"
+        self._record(project, "failed", p, actor=PB.SYSTEM, payload={"applied_then_undone": 0, "error": p["status_note"]},
+                     causes=[PB.proposal_event_id(project, p, "made")])
+        raise Conflict(p["status_note"], hint="Ask again so that a new proposal is made")
+
+    def refused(self, project: Any, pid: str, reason: str) -> None:
+        """An approved proposal the commit refused before anything ran: it can never be committed under the same key, so it is closed and the reason kept."""
+        with self._lock:
+            p = self._get(project, pid)
+            if p["status"] != "pending":
+                return
+            p["status"] = "stale"
+            p["status_note"] = f"Not applied: {reason}. Ask again for a new proposal."
+            self._record(project, "refused", p, actor=PB.SYSTEM, payload={"applied_then_undone": 0, "error": str(reason)[:300]},
+                         causes=[PB.proposal_event_id(project, p, "made"), PB.proposal_event_id(project, p, "approved")])
+
+    def approve(self, project: Any, pid: str, *, expected_revision: int | None = None, confirm_high_risk: bool = False, actor: str = "direct",
+                proposal_sha256: str | None = None) -> dict[str, Any]:
         """Consent and run in one step (what the interface does through the commit host, see ``commits.py``)."""
-        self.consent(project, pid, actor=actor, expected_revision=expected_revision, confirm_high_risk=confirm_high_risk)
+        self.consent(project, pid, actor=actor, expected_revision=expected_revision, confirm_high_risk=confirm_high_risk, proposal_sha256=proposal_sha256)
         return self.run(project, pid)
 
     def run(self, project: Any, pid: str) -> dict[str, Any]:
@@ -717,6 +790,7 @@ class Assistant:
             if project.revision != p["revision"]:
                 p["status"] = "stale"
                 raise Conflict(f"The project changed (now revision {project.revision}); this proposal was made for revision {p['revision']}", hint="Ask again")
+            self._require_unaltered(project, p)
             kind = (p.get("post_check") or {}).get("kind")
             if kind == "regulation":                                  # a regulation correction is never applied without its record: the history must be writable now
                 recorder = getattr(project, "provenance", None)
@@ -731,12 +805,18 @@ class Assistant:
             individual_undo = p["task"] == "alternatives" and len(p["steps"]) <= project.undo_depth
             verification = []
             broken = []
+            start = _contents(project)
             try:
                 with project.command_group(p["title"], individual_undo=individual_undo), PB.context(actor=PB.HUMAN, origin=f"proposal:{p['id']}", causes=chain, note=f"approved by the person; proposed by {p.get('task')}"):
                     for step in p["steps"]:
-                        out = project.execute(step["op"], step["params"], expected_revision=project.revision)
+                        out = project.execute(step["op"], copy.deepcopy(step["params"]), expected_revision=project.revision)
                         applied += 1
                         results.append(out.get("result"))
+                    reached = _footprint(start, _contents(project))
+                    if reached != p["footprint"]:
+                        raise Conflict("The change reached other elements than the preview showed "
+                                       f"({len(reached['changed'])} changed, {len(reached['removed'])} removed, {reached['created']} created; "
+                                       f"previewed {len(p['footprint']['changed'])}, {len(p['footprint']['removed'])}, {p['footprint']['created']})")
                     verification = self._verify(project, p, results)
                     if kind:
                         extra = self._post_check(project, p)
@@ -750,7 +830,7 @@ class Assistant:
                         eid = PB.proposal_event_id(project, p, "validated")
                         audit = recorder.record(project, "regulation.correction.validated", actor=PB.SYSTEM,
                                                 subject={"elements": p["targets"], "proposal": p["id"]},
-                                                payload={"proposal": p["id"], "evidence": p["evidence"],
+                                                payload={"proposal": p["id"], "proposal_sha256": p["sha256"], "footprint": p["footprint"], "evidence": p["evidence"],
                                                          "verification": verification, "phase": "before_commit"},
                                                 event_id=eid)
                         if not audit or audit.get("event_id") != eid or not recorder.ready(project):
@@ -767,7 +847,8 @@ class Assistant:
             p["undo_steps"] = applied if individual_undo else 1
             p["result"] = {"applied": applied, "revision": project.revision, "results": results, "verification": verification}
             ok = all(v["ok"] for v in verification)
-            self._record(project, "executed", p, actor=PB.HUMAN, payload={"applied": applied, "revision_after": project.revision, "verified": bool(ok and verification)}, causes=chain)
+            self._record(project, "executed", p, actor=PB.HUMAN, payload={"applied": applied, "revision_after": project.revision, "verified": bool(ok and verification),
+                         "verification": [{"label": v["label"], "ok": bool(v["ok"])} for v in verification][:100], "footprint_matched_preview": True}, causes=chain)
             body = (f"{p['title']}: applied in {applied} step{'s' if applied != 1 else ''}; revision {project.revision}. "
                     + ("Verified by reading the result back from the project." if ok and verification else "Some figures did not read back as expected." if verification
                        else "The result was not independently read back; check it in the views.")

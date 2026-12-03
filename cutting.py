@@ -315,12 +315,13 @@ def touches(project: Any, oid: str, v: Mapping[str, Any]) -> bool:
         # by their targets without relying on coincident surface triangles.
         try:
             import trimesh
+            from src.utils.spatial_formats.sgeo.modifier_ops import manifold_boolean
             a_v, a_f = base_world_mesh(project, oid)
             b_v, b_f = base_world_mesh(project, v["id"])
             a = trimesh.Trimesh(vertices=a_v, faces=a_f, process=False)
             b = trimesh.Trimesh(vertices=b_v, faces=b_f, process=False)
-            overlap = trimesh.boolean.intersection([a, b], engine="manifold")
-            return bool(overlap is not None and not overlap.is_empty and overlap.volume > TOL ** 3)
+            overlap = manifold_boolean(a, b, "intersection")
+            return bool(not overlap.is_empty and overlap.volume > TOL ** 3)
         except (ImportError, ValueError, RuntimeError):
             # Keep a conservative candidate so the normal modifier evaluator
             # can explain a missing backend or malformed Boolean explicitly.

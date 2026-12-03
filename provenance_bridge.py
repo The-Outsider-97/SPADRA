@@ -115,7 +115,7 @@ def record_proposal(project: Any, stage: str, proposal: Mapping[str, Any], *, ac
         return None
     steps = proposal.get("steps") or []
     body = {"proposal": proposal["id"], "title": str(proposal.get("title", ""))[:200], "risk": proposal.get("risk"), "base_revision": proposal.get("revision"),
-            "operations": [s.get("op") for s in steps][:200], "steps_sha256": _digest(steps), "evidence_kind": proposal.get("evidence_kind"),
+            "operations": [s.get("op") for s in steps][:200], "proposal_sha256": proposal.get("sha256"), "steps_sha256": _digest(steps), "evidence_kind": proposal.get("evidence_kind"),
             "evidence_sha256": _digest(proposal.get("evidence")) if proposal.get("evidence") is not None else None, **dict(payload or {})}
     if proposal.get("evidence_kind") == "regulation.finding" and isinstance(proposal.get("evidence"), Mapping):
         evidence = proposal["evidence"]

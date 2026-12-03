@@ -9,7 +9,15 @@ A plan has five numbers, all stored on its view (metres, so nothing here knows t
 ``range_top``      the **top** of the primary range, above the cut plane
 ``range_bottom``   the **bottom** of the primary range, from the plan's own level (usually a little below it)
 ``range_depth``    the **view depth**: the lowest visible elevation, from the plan's own level (negative: below it)
+``depth_enabled``  whether the view depth is **on** (``range_depth_enabled`` on the view; absent means on, so older projects look as they did)
 =================  ==============================================================================================================
+
+With the view depth **off** the plan does not look down into the levels below: the lowest elevation it looks at is the bottom of its primary range
+(the effective depth *is* the bottom), and geometry of *another* level that does not rise above this plan's own level is not drawn at all, not even as
+halftone context. Geometry of another level that does stand up through the plan's level (a tall wall of the storey below) is still seen where it lies in the
+range, and cut where the cut plane passes through it, exactly as in 3D; elements of the plan's own level are unaffected. The stored ``range_depth`` is kept
+untouched and returns, unchanged, when the depth is turned on again; while it is off it is not part of the validity rule (a bottom lowered past it is not
+an error), and turning it on is refused, with the reason, if the stored depth no longer reaches as far down as the bottom.
 
 Absolute elevations follow: ``cut = reference + cut_offset``; ``top = cut + range_top``; ``bottom = level + range_bottom``;
 ``depth = level + range_depth``; and a valid range satisfies ``depth <= bottom <= cut <= top``. They are computed here on every call from the
@@ -69,6 +77,7 @@ class ViewRange:
     top_offset: float = DEFAULT_RANGE_TOP          # above the cut plane
     bottom_offset: float = DEFAULT_RANGE_BOTTOM    # from the plan's level
     depth_offset: float = DEFAULT_RANGE_DEPTH      # from the plan's level
+    depth_enabled: bool = True                     # False: the plan looks no deeper than its bottom (the stored depth is kept, not used)
 
     @property
     def cut_z(self) -> float:
@@ -83,8 +92,14 @@ class ViewRange:
         return self.level_z + self.bottom_offset
 
     @property
-    def depth_z(self) -> float:
+    def stored_depth_z(self) -> float:
+        """The view depth as stored, whether or not it is on."""
         return self.level_z + self.depth_offset
+
+    @property
+    def depth_z(self) -> float:
+        """The lowest elevation the plan looks at: the stored view depth when it is on, the bottom of the range when it is off."""
+        return self.stored_depth_z if self.depth_enabled else self.bottom_z
 
     def problem(self) -> str | None:
         """The first relation that is broken, as a sentence for the person, or None when the range is valid."""
@@ -96,7 +111,7 @@ class ViewRange:
         if self.cut_z < self.bottom_z - EXTENT_TOLERANCE:
             return (f"The view height puts the cut plane at {_mm(self.cut_z)} (absolute), which is {_mm(self.bottom_z - self.cut_z)} below the bottom of the view range "
                     f"({_mm(self.bottom_z)}). Raise the view height or lower the bottom.")
-        if self.depth_z > self.bottom_z + EXTENT_TOLERANCE:
+        if self.depth_enabled and self.stored_depth_z > self.bottom_z + EXTENT_TOLERANCE:
             return (f"The view depth ({_mm(self.level_z - self.depth_z)} below the level) is shallower than the bottom of the view range "
                     f"({_mm(self.level_z - self.bottom_z)} below the level): the depth must reach at least as far down as the bottom.")
         return None
@@ -114,18 +129,24 @@ class ViewRange:
             return HIDDEN
         if low + EXTENT_TOLERANCE < self.cut_z < high - EXTENT_TOLERANCE:
             return CUT
-        return PROJECTED if on_level else CONTEXT
+        if on_level:
+            return PROJECTED
+        if not self.depth_enabled and high <= self.level_z + EXTENT_TOLERANCE:
+            return HIDDEN                                    # view depth off: another level that does not rise above this plan's level is not looked at
+        return CONTEXT
 
     def describe(self, *, reference_level: str = "", level: str = "") -> dict[str, Any]:
         """What a status bar or a dialog needs, in metres: each boundary as the offset it is edited as and as the absolute elevation it is.
 
         ``height`` is the view height (the cut plane above its reference level) and ``depth`` the view depth as a distance below the plan's level (positive),
-        the two numbers the status bar edits; ``bottom`` is likewise a distance below the level (negative when the bottom is above it)."""
+        the two numbers the status bar edits; ``bottom`` is likewise a distance below the level (negative when the bottom is above it). With the view depth
+        off, ``depth`` is still the stored distance (what returns when it is turned on), ``depth_z`` is the elevation actually used (the bottom) and
+        ``depth_enabled`` is False."""
         return {
             "level": level, "reference_level": reference_level or level, "level_z": self.level_z, "reference_z": self.reference_z,
             "height": self.cut_offset, "top_above_cut": self.top_offset, "bottom_offset": self.bottom_offset, "depth_offset": self.depth_offset,
-            "depth": -self.depth_offset, "bottom": -self.bottom_offset,
-            "cut_z": self.cut_z, "top_z": self.top_z, "bottom_z": self.bottom_z, "depth_z": self.depth_z,
+            "depth": -self.depth_offset, "bottom": -self.bottom_offset, "depth_enabled": self.depth_enabled,
+            "cut_z": self.cut_z, "top_z": self.top_z, "bottom_z": self.bottom_z, "depth_z": self.depth_z, "stored_depth_z": self.stored_depth_z,
             "valid": self.problem() is None,
         }
 
@@ -141,7 +162,8 @@ def from_view(view: Mapping[str, Any], *, level_z: float, reference_z: float | N
         return value if math.isfinite(value) else default
     return ViewRange(level_z=float(level_z), reference_z=float(level_z if reference_z is None else reference_z),
                      cut_offset=number("cut_offset", DEFAULT_CUT_OFFSET), top_offset=number("range_top", DEFAULT_RANGE_TOP),
-                     bottom_offset=number("range_bottom", DEFAULT_RANGE_BOTTOM), depth_offset=number("range_depth", DEFAULT_RANGE_DEPTH))
+                     bottom_offset=number("range_bottom", DEFAULT_RANGE_BOTTOM), depth_offset=number("range_depth", DEFAULT_RANGE_DEPTH),
+                     depth_enabled=view.get("range_depth_enabled", True) is not False)
 
 
 def with_change(current: ViewRange, key: str, value: float) -> ViewRange:
@@ -153,7 +175,24 @@ def with_change(current: ViewRange, key: str, value: float) -> ViewRange:
         raise ViewRangeError("A view range value must be a finite number.")
     values = {name: getattr(current, name) for name in ("cut_offset", "top_offset", "bottom_offset", "depth_offset")}
     values[fields[key]] = float(value)
-    return ViewRange(current.level_z, current.reference_z, **values).validate()
+    return ViewRange(current.level_z, current.reference_z, depth_enabled=current.depth_enabled, **values).validate()
+
+
+def parse_switch(value: Any) -> bool:
+    """An on/off setting as sent by a button (``True``/``False``) or by a choice list (``"on"``/``"off"``)."""
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str) and value.strip().lower() in ("on", "true", "yes", "1"):
+        return True
+    if isinstance(value, str) and value.strip().lower() in ("off", "false", "no", "0"):
+        return False
+    raise ViewRangeError("The view depth is switched on or off: send on or off.")
+
+
+def with_depth_enabled(current: ViewRange, enabled: bool) -> ViewRange:
+    """``current`` with the view depth switched on or off. Turning it on checks the whole range against the stored depth; turning it off cannot fail."""
+    return ViewRange(current.level_z, current.reference_z, current.cut_offset, current.top_offset, current.bottom_offset, current.depth_offset,
+                     depth_enabled=bool(enabled)).validate()
 
 
 # ------------------------------------------------------------------------------------------------------------------------------------- extents

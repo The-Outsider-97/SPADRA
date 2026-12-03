@@ -70,15 +70,17 @@ class SpadraCommits:
         self.outbox.close()
 
     # ------------------------------------------------------------------------------------------------------------- approval
-    def approve(self, pid: str, *, expected_revision: int | None, confirm_high_risk: bool) -> dict[str, Any]:
+    def approve(self, pid: str, *, expected_revision: int | None, confirm_high_risk: bool, proposal_sha256: str | None = None) -> dict[str, Any]:
         """The person approves a proposal: record consent, then commit through the outbox. Returns the message that reports the outcome."""
         with self.app.lock:
             project = self.app.require()
-            proposal = ASSISTANT.consent(project, pid, actor=ACTOR, expected_revision=expected_revision, confirm_high_risk=confirm_high_risk)
+            proposal = ASSISTANT.consent(project, pid, actor=ACTOR, expected_revision=expected_revision, confirm_high_risk=confirm_high_risk,
+                                         proposal_sha256=proposal_sha256)
             project_id = project.manifest["id"]
             request = planning_types().HostCommitRequest(project_id=project_id, artifact_id=ARTIFACT, expected_revision=str(proposal["revision"]),
                                                          proposal_ref=pid, idempotency_key=f"spadra:{project_id}:{pid}")
             record = self.outbox.commit(request, actor=ACTOR)
             if record["status"] == "confirmed" or proposal["status"] == "failed":
                 return ASSISTANT.outcome(project, pid)
+            ASSISTANT.refused(project, pid, record["receipt"]["reason"])           # the decision is final for this proposal, so its card must not stay "waiting"
             raise Conflict(record["receipt"]["reason"], hint="Ask again so the proposal is made for the current project")

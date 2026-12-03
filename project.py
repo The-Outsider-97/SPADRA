@@ -523,6 +523,8 @@ class Project:
             if model_edit:
                 from . import parametric_properties as PP
                 PP.recompute_all(self)                                      # formulas follow geometry changes in the same undoable transaction
+                if DL.enforce(self):                                        # locked dimensions and equal spacing are held after every change (or the command is refused)
+                    PP.recompute_all(self)
             if key.startswith("drawing:"):
                 E.refresh_opening_profiles_for_drawing(self, key.split(":", 1)[1],
                                                        MM_PER[self.manifest["unit"]] / 1000.0)
@@ -752,12 +754,16 @@ class Project:
     def drawing_data(self, view_id: str) -> dict[str, Any]:
         doc = self.drawing(view_id)
         entities = []
+        view_now = self.view(view_id)
+        dim_frames = DL._frames(self, view_id) if view_now["kind"] == "plan" and view_now.get("level_id") else None
         for eid in all_ids(doc):
             e = doc.get(eid)
             item: dict[str, Any] = {"id": e["id"], "kind": e["kind"], "layer": e["layer"], "geometry": e["geometry"]}
             if e["kind"] == "dimension":
                 item["primitives"] = doc.dimension_primitives(eid)
                 item["text"] = doc.dimension_text(eid)
+                if dim_frames is not None:
+                    item["dim"] = DL.describe(self, view_id, eid, dim_frames)    # what it is tied to, whether it drives the model, which side stays, why not
             elif e["kind"] == "hatch":
                 item["strokes"] = hatch_strokes(e["geometry"])
             entities.append(item)
@@ -809,12 +815,13 @@ class Project:
         reference = view.get("cut_reference_level") or view["level_id"]
         cut_elevation = self.level(reference)["elevation"] + float(view.get("cut_offset", 1.5))
         base_elevation = self.level(view["level_id"])["elevation"]
+        view_range = VR.from_view(view, level_z=base_elevation, reference_z=self.level(reference)["elevation"])
         context: list[dict[str, Any]] = []
         items = E.plan_items(self, view["level_id"], 1000.0 / MM_PER[self.manifest["unit"]], cut_elevation=cut_elevation, show_opening=bool(view.get("show_opening_direction", True)),
                              show_hatching=bool(view.get("show_material_hatching", True)),
                              top_elevation=cut_elevation + float(view.get("range_top", 1.5)),
                              bottom_elevation=base_elevation + float(view.get("range_bottom", -0.2)),
-                             depth_elevation=base_elevation + float(view.get("range_depth", -1.0)), context=context)
+                             depth_elevation=view_range.depth_z, context=context, depth_enabled=view_range.depth_enabled)      # depth_z is the bottom when the depth is off
         if not view.get("show_references", True):
             items = [item for item in items if item["category"] not in ("reference_line", "reference_arc", "reference_polyline")]
         return items, context
@@ -1435,6 +1442,10 @@ def _entity_properties(project: Project, view_id: str, eid: str) -> dict[str, An
             rows.append({"label": "Area", "type": "readonly", "value": f"{m['area']:,.0f} {unit}²"})
     layers = [{"value": l["name"], "label": l["name"]} for l in doc.layers()]
     groups: list[dict[str, Any]] = [{"title": "Geometry", "rows": rows}]
+    if e["kind"] == "dimension":
+        tied = DL.property_group(project, view_id, eid)
+        if tied:
+            groups.insert(0, tied)
     tagged = (e.get("metadata") or {}).get(AN.KEY_OF)
     if tagged:                                                  # a tag is its element's data on the drawing: follow it back, or change what it shows
         alive = E.alive(project, tagged)
@@ -1499,9 +1510,13 @@ def _view_properties(project: Project, vid: str) -> dict[str, Any]:
         groups.append({"title": "View range", "rows": [
             {"key": "range_top", "label": "Top (above cut plane)", "type": "number", "unit": "mm", "value": float(view.get("range_top", 1.5)) * 1000},
             {"key": "range_bottom", "label": "Bottom (from plan level)", "type": "number", "unit": "mm", "value": float(view.get("range_bottom", -0.2)) * 1000},
-            {"key": "range_depth", "label": "View depth (from plan level)", "type": "number", "unit": "mm", "value": float(view.get("range_depth", -1.0)) * 1000},
-            absolute("Top, absolute", rng.top_z), absolute("Bottom, absolute", rng.bottom_z), absolute("View depth, absolute", rng.depth_z),
-            {"label": "Rule", "type": "readonly", "value": "view depth ≤ bottom ≤ cut plane ≤ top"}]})
+            {"key": "range_depth_enabled", "label": "View depth", "type": "choice", "value": "on" if rng.depth_enabled else "off",
+             "choices": [{"value": "on", "label": "On (look down to the view depth)"}, {"value": "off", "label": "Off (look no deeper than the bottom)"}]},
+            {"key": "range_depth", "label": "View depth value (from plan level)" if rng.depth_enabled else "View depth value (kept, not used while off)", "type": "number", "unit": "mm",
+             "value": float(view.get("range_depth", -1.0)) * 1000},
+            absolute("Top, absolute", rng.top_z), absolute("Bottom, absolute", rng.bottom_z),
+            absolute("Lowest elevation shown" if not rng.depth_enabled else "View depth, absolute", rng.depth_z),
+            {"label": "Rule", "type": "readonly", "value": "view depth ≤ bottom ≤ cut plane ≤ top" if rng.depth_enabled else "bottom ≤ cut plane ≤ top (view depth is off)"}]})
         groups.append({"title": "Lower levels", "rows": [
             {"key": "snap_context", "label": "Snap to lower-level geometry", "type": "choice", "value": "shown" if view.get("snap_to_context", False) else "hidden",
              "choices": [{"value": "shown", "label": "On (read-only reference)"}, {"value": "hidden", "label": "Off"}]},
@@ -1690,9 +1705,102 @@ class _Commands:
         a, b, at = _point(p.get("p1"), "p1"), _point(p.get("p2"), "p2"), _point(p.get("dimline_point"), "dimline_point")
         if a == b:
             raise BadRequest("A dimension needs two different points")
-        eid = doc.add_dimension_aligned(a, b, at, **_layer_opts(doc, p))
+        orientation = p.get("orientation", "aligned")
+        if orientation not in ("aligned", "horizontal", "vertical"):
+            raise BadRequest("A dimension is 'aligned', 'horizontal' or 'vertical'")
+        if orientation == "aligned":
+            eid = doc.add_dimension_aligned(a, b, at, **_layer_opts(doc, p))
+        else:
+            if abs((b[0] - a[0]) if orientation == "horizontal" else (b[1] - a[1])) < 1e-9:
+                raise BadRequest(f"These two points are at the same place {'across' if orientation == 'horizontal' else 'up and down'}: there is nothing to measure that way",
+                                 hint="Choose 'aligned' or the other direction")
+            eid = doc.add_dimension_linear(a, b, at, angle=0.0 if orientation == "horizontal" else math.pi / 2, **_layer_opts(doc, p))
+        picks = p.get("picks") or []
+        if not isinstance(picks, list) or len(picks) > 2:
+            raise BadRequest("picks is a list of up to two choices (a candidate's index, or -1 for an independent point)")
+        DL.place(project, p["drawing"], eid, picks)                     # what the person chose to attach each point to (cycling, or independent)
         DL.bind(project)                                                # a point placed on a wall face is linked to that face
+        if p.get("mode") not in (None, "editable"):
+            DL.set_flags(project, p["drawing"], eid, mode=p.get("mode"))
         return {"id": eid}
+
+    @staticmethod
+    @command(_model_target("Change dimension"))
+    def dimension__set_value(project: Project, p: dict[str, Any]) -> dict[str, Any]:
+        """Type a new value for a dimension: the model changes so the dimension reads it (the owning element is moved, stretched or made thicker)."""
+        vid = text(p.get("drawing"), "drawing", 80)
+        project.drawing(vid)
+        return DL.drive(project, vid, text(p.get("id"), "id", 80), number(p.get("value"), "value", 1e-9, 1e12), integer(p.get("side"), "side", 0, 1, nullable=True))
+
+    @staticmethod
+    @command(_drawing_target("Dimension settings"))
+    def dimension__set(project: Project, p: dict[str, Any]) -> dict[str, Any]:
+        """A dimension's mode (reference / editable), its lock, and which reference stays still when it is edited."""
+        kwargs: dict[str, Any] = {}
+        if "mode" in p:
+            kwargs["mode"] = p["mode"]
+        if "locked" in p:
+            kwargs["locked"] = p["locked"]
+        if "anchor" in p:
+            kwargs["anchor"] = p["anchor"]
+        return DL.set_flags(project, p["drawing"], text(p.get("id"), "id", 80), **kwargs)
+
+    @staticmethod
+    @command(_drawing_target("Change dimension reference"))
+    def dimension__reassociate(project: Project, p: dict[str, Any]) -> dict[str, Any]:
+        """Tie one reference of a dimension to another element (or free it): the way back for a reference whose element was deleted."""
+        point = _point(p["point"], "point") if p.get("point") is not None else None
+        return DL.reassociate(project, p["drawing"], text(p.get("id"), "id", 80), p.get("side"), point, p.get("pick"))
+
+    @staticmethod
+    @command(_drawing_target("Add dimension chain"))
+    def dimension__chain(project: Project, p: dict[str, Any]) -> dict[str, Any]:
+        """A continuous chain of dimensions through the picked references, optionally with an overall dimension."""
+        pts = p.get("points")
+        if not isinstance(pts, list) or not 3 <= len(pts) <= 64:
+            raise BadRequest("A chain needs 3 to 64 points")
+        picks = p.get("picks") or []
+        if not isinstance(picks, list):
+            raise BadRequest("picks is a list")
+        out = DL.create_chain(project, p["drawing"], [list(_point(q, "point")) for q in pts], list(_point(p.get("dimline_point"), "dimline_point")),
+                              p.get("orientation", "aligned"), bool(p.get("overall", False)), picks, _layer_opts(project.drawing(p["drawing"]), p))
+        DL.finish(project)
+        return out
+
+    @staticmethod
+    @command(_drawing_target("Add to dimension chain"))
+    def dimension__chain_add(project: Project, p: dict[str, Any]) -> dict[str, Any]:
+        out = DL.chain_add(project, p["drawing"], text(p.get("chain"), "chain", 80), list(_point(p.get("point"), "point")), p.get("pick"))
+        DL.finish(project)
+        return out
+
+    @staticmethod
+    @command(_drawing_target("Remove from dimension chain"))
+    def dimension__chain_remove(project: Project, p: dict[str, Any]) -> dict[str, Any]:
+        out = DL.chain_remove(project, p["drawing"], text(p.get("chain"), "chain", 80), p.get("ref"))
+        DL.finish(project)
+        return out
+
+    @staticmethod
+    @command(_drawing_target("Chain overall dimension"))
+    def dimension__chain_overall(project: Project, p: dict[str, Any]) -> dict[str, Any]:
+        out = DL.chain_overall(project, p["drawing"], text(p.get("chain"), "chain", 80), boolean(p.get("on"), "on"))
+        DL.finish(project)
+        return out
+
+    @staticmethod
+    @command(_model_target("Equal spacing"))
+    def dimension__eq(project: Project, p: dict[str, Any]) -> dict[str, Any]:
+        """Hold a chain's dimensions equal (EQ): the end references stay, those between are spaced equally."""
+        vid = text(p.get("drawing"), "drawing", 80)
+        project.drawing(vid)
+        return DL.set_eq(project, vid, text(p.get("chain"), "chain", 80), boolean(p.get("on"), "on"), boolean(p.get("show", True), "show"))
+
+    @staticmethod
+    @command(_drawing_target("Move dimension line"))
+    def dimension__move(project: Project, p: dict[str, Any]) -> dict[str, Any]:
+        """Move a dimension's line (a chain's together) without changing what it measures."""
+        return {"moved": DL.move_line(project, p["drawing"], text(p.get("id"), "id", 80), _finite(p.get("dx"), "dx"), _finite(p.get("dy"), "dy"))}
 
     @staticmethod
     @command(_drawing_target("Add text"))
@@ -1920,13 +2028,14 @@ class _Commands:
             g["radius"] = number(raw.get("radius"), "radius", 1e-9, MAX_COORD)
         elif kind == "text":
             g["position"] = list(_point(raw.get("position"), "position"))
-        elif kind == "dimension" and g.get("dim_type") == "aligned":
+        elif kind == "dimension" and g.get("dim_type") in ("aligned", "linear"):
             for key in ("p1", "p2", "dimline_point"):
                 g[key] = list(_point(raw.get(key), key))
         else:
             raise BadRequest(f"A {kind} has no handles to edit")
         doc.update(e["id"], geometry=g)
         if kind == "dimension":
+            DL.propagate(project, p["drawing"], e["id"], e["geometry"])  # a chain's neighbouring segments follow a reference dragged between them
             DL.bind(project)                                            # a dimension point dropped on a wall face is linked to it; one dragged away is let go
         return {"id": e["id"]}
 
@@ -3637,9 +3746,19 @@ class _Commands:
         view = project.view(text(p.get("id"), "id", 80))
         if view["kind"] != "plan":
             raise BadRequest("Only a floor plan has a plan cut plane")
-        key = choice_of(p.get("key"), ("cut_reference", "cut_offset", "range_top", "range_bottom", "range_depth"), "key")
+        key = choice_of(p.get("key"), ("cut_reference", "cut_offset", "range_top", "range_bottom", "range_depth", "range_depth_enabled"), "key")
         level_z = project.level(view["level_id"])["elevation"]
-        if key == "cut_reference":
+        if key == "range_depth_enabled":
+            ref_z = project.level(view.get("cut_reference_level") or view["level_id"])["elevation"]
+            try:
+                current = VR.with_depth_enabled(VR.from_view(view, level_z=level_z, reference_z=ref_z), VR.parse_switch(p.get("value")))
+            except VR.ViewRangeError as error:
+                raise BadRequest(str(error), hint="Lower the view depth value (or raise the bottom) first, then turn the view depth on") from None
+            if current.depth_enabled:
+                view.pop("range_depth_enabled", None)                       # on is the default: a view that has it on stores nothing, exactly as before
+            else:
+                view["range_depth_enabled"] = False
+        elif key == "cut_reference":
             reference = text(p.get("value"), "reference level", 80)
             project.level(reference)
             view["cut_reference_level"] = reference

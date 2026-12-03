@@ -285,8 +285,10 @@ def update(project: Any, p: Mapping[str, Any]) -> dict[str, Any]:
         del fam["parameters"][name]
     _check_generates(fam)
     from src.utils.spatial_formats.sgeo.families import resolve_parameters
-    for oid in instances(project, fam["id"]):                       # name the element that would break, which SGEO's own message does not
-        obj = project.model.get(oid)
+    ids = instances(project, fam["id"])
+    records = E.peek(project, ids)
+    for oid in ids:                                                 # name the element that would break, which SGEO's own message does not
+        obj = records[oid]
         try:
             resolve_parameters(fam, obj.get("parameters", {}))
         except Exception as exc:
@@ -318,11 +320,16 @@ def height_of(fam: Mapping[str, Any], resolved: Mapping[str, Any]) -> float:
     return float(resolved["height"]) if shape in ("box", "cylinder") else 2.0 * float(resolved["radius"])
 
 
-def _placement(project: Any, oid: str) -> list[float]:
-    """Where the element stands: SGEO generated the solid around the origin, so it is put at its point, on its level, above its base offset."""
-    obj = project.model.get(oid)
-    meta, fam = obj["metadata"], family(project, obj["family_id"])
-    z = E.level_elevation(project, E.m(meta, "level")) + float(E.m(meta, "base_offset", 0.0)) + height_of(fam, values(project, oid)) / 2.0
+def _placement(project: Any, oid: str, known: tuple[Mapping[str, Any], Mapping[str, Any]] | None = None) -> list[float]:
+    """Where the element stands: SGEO generated the solid around the origin, so it is put at its point, on its level, above its base offset.
+    ``known`` is the element's record and its family, read only, when the caller has already looked up many of them at once."""
+    if known is None:
+        obj = project.model.get(oid)
+        known = obj, family(project, obj["family_id"])
+    obj, fam = known
+    meta = obj["metadata"]
+    resolved = {k: getattr(v, "value", v) for k, v in SG.resolve_parameters(fam, obj.get("parameters", {}), obj.get("family_type")).items()}
+    z = E.level_elevation(project, E.m(meta, "level")) + float(E.m(meta, "base_offset", 0.0)) + height_of(fam, resolved) / 2.0
     x, y = E.m(meta, "point")
     return [float(v) for v in E._rot(float(E.m(meta, "rotation", 0.0)), x, y, z)]
 
@@ -332,7 +339,7 @@ def regenerate(project: Any, oid: str) -> None:
     project.model.set_transform(oid, _placement(project, oid))
 
 
-BATCH = 500                      # SGEO accepts up to 1000 operations in one transaction
+BATCH = 1000                     # the most operations SGEO accepts in one transaction
 
 
 def regenerate_many(project: Any, oids: Sequence[str]) -> None:
@@ -340,7 +347,8 @@ def regenerate_many(project: Any, oids: Sequence[str]) -> None:
     validations of N instances; a batch costs one. All the placements are worked out first, so a failure while working them out changes nothing; the caller's command
     rolls the model back if a later batch is refused."""
     oids = list(oids)
-    moves = [{"op": "transform", "id": oid, "value": _placement(project, oid)} for oid in oids]
+    records, fams = E.peek(project, oids), {f["id"]: f for f in families(project)}              # read once: element by element is quadratic
+    moves = [{"op": "transform", "id": oid, "value": _placement(project, oid, (records[oid], fams[records[oid]["family_id"]]))} for oid in oids]
     for start in range(0, len(moves), BATCH):
         project.model.apply(moves[start:start + BATCH])
 
