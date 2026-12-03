@@ -38,6 +38,7 @@ transactional pipeline, whoever makes it (you, a script, the assistant).
 
 * **Tower**: twisted tower with Width, Height, Floors and Twist parameters.
 * **Façade**: a doubly curved panelled façade (bend across, twist about the vertical axis) with Columns, Rows, BendAcross, Twist, Gap, PanelThickness, MaxPanel and MaxWarp.
+* **Sunflower**: a whole plant from one `Height` parameter (default 1 m, any model unit): thicker stem, more petals, more leaves and a larger head as it grows, and the highest petal tip stays at Height. The source is `modeller/examples/sunflower.py`, which also shows how to place parts parametrically when object transforms are plain numbers.
 * **Shell** and **Space frame**: a curved shell, and struts and nodes over a surface.
 
 ## The assistant
@@ -48,7 +49,65 @@ the result and its check before approving. Approving a proposal made for an olde
 step, and records it in the model's provenance as coming from the assistant. For the façade request the number of columns is chosen as the smallest count at
 which no panel is wider than the limit; if the model cannot meet the limit, the proposal says so and is not applied.
 
+## Working in the view
+
+**Drawing a shape.** Choose a shape under Create (Box, Sphere, … B-rep and NURBS shapes, Polygon). The view then asks for what it needs next, in a panel at its
+bottom left: a box is drawn by pressing and dragging its base (or click, move, click), then moving up or down and clicking for the height; a sphere, by dragging out
+the radius; a cylinder, the radius then the height; a polygon, by clicking its corners and closing it with the first corner or Enter. While you draw, the shape is
+previewed with dimension labels, the pointer snaps to the grid (Grid snap in the bottom bar), and **one** operation is sent when the last click is made, so one Undo
+removes the whole shape. The new body is selected and its sizes are in Properties. Esc, a right click, or choosing the shape again cancels; Backspace takes a step
+back. Typing a size in the prompt box and pressing Enter sets the current stage exactly. **Create → By numbers** keeps the typed-numbers way of making a shape.
+
+The shape is drawn on the plane the view looks straight at (Top: the ground; Front: the front plane at the work plane's depth), or on the ground in a free view.
+Sphere, torus and polyhedron are centred on the first click; box, cylinder, cone, capsule and tube stand on the plane. A downward height flips the shape.
+
+**Views.** The view bar (top left) offers Top, Bottom, Left, Right, Front, Back and Home, a Perspective / Orthographic switch, Fit and X-ray, and the view cube
+(top right) turns the view to a face. They are the same component and the same camera mathematics as SPADRA's 3D view (`view_presets.ts`, `view_cube.ts`,
+`math3d.ts`): Top shows +X right and +Y up, Front +X right and +Z up, and switching projection keeps the apparent size at the target.
+
+**Display modes.** *Display:* in the view bar offers SPADRA's five modes (Wireframe, Lined, Realistic, Colored, Gray) with the controls each one uses (edge
+thickness, shadows, sun), from the same registry (`visual_shading.ts`) and the same `renderPlan` that the 3D view's shaders follow. Modeller draws with a software
+rasterizer (`modeller_raster.ts`), so it does not need WebGL. The choice is remembered in the browser (`spadra.modeller.visual`), separately from the 3D view's
+per-project setting.
+
+**The bottom bar.** `Object | Vertex | Edge | Face` chooses what a click or a rectangle selects (Alt+0, Alt+1, Alt+2, Alt+3). Then **Grid snap**, **Grid = 100.0 mm**
+and **Grid**. These are SPADRA's own controls on SPADRA's own stored state (`snapGrid`, `gridSpacingMm`, `showGrid`), so a change here is a change there. Snap and
+visibility are independent: the pointer can snap to a hidden grid and a visible grid can be ignored. The readout is the increment the pointer snaps to; zoomed far out
+the lines and the snap step up together (×2, ×5, ×10 …) so they stay usable.
+
+**Selecting parts.** Faces and edges are the polygon's, not the render triangles': a quad is one face, and the diagonal that triangulating it adds is not an edge.
+A vertex, edge or face hidden behind a nearer surface cannot be picked, in a click or in a rectangle, unless **X-ray** is on. Shift adds, Ctrl toggles, a click on
+nothing clears. Changing level carries the selection across, as Blender does: going up (vertex → edge → face) keeps only complete elements, going down keeps every part.
+
+**Editing parts.** With vertices, edges or faces selected, the **Mesh** ribbon offers the operations for that level (vertices: merge; edges: extrude, bevel; faces:
+extrude, inset, subdivide, flip, detach, delete).
+
+**Moving.** What is selected moves with the pointer at every level: whole objects (level *Object*), or vertices, edges and faces. Drag something that is already
+selected, or arm **Edit → Move** (key **W**) and press on anything: it is picked and carried. The move happens on the plane the view looks at and snaps to the grid
+(an object by whole grid steps from where it was picked up, a vertex, edge or face onto the grid itself). **Ctrl**, or **X**, **Y**, **Z** while dragging, locks one
+axis, and **Esc** puts everything back. Objects move with one `move_objects` operation, so several objects are one undo step, a locked object refuses the whole move,
+and an object whose parent is also picked is not moved twice. Vertices, edges and faces use `move_vertices`, one per body. A body that is still parametric is first
+**made editable** after you confirm (its parameters and modifiers are applied; Undo brings them back), and the selection is then cleared because the vertices may be
+numbered differently. Moving a whole object does not need that, because it changes only where the object sits.
+
+**World colour.** The viewport opens in a dark world (as 3ds Max does); the **Dark world / Light world** button at the top of the viewport switches, and the choice is
+remembered in the browser (`spadra.modeller.world`). The palettes (background, grid, axes, edges, tags, rectangle selection) are in `modeller_world.ts`; the view cube
+keeps its own light face so its letters stay readable in both.
+
+**In SPADRA.** A shape sent from the Modeller is a project element like any other and can be moved in the 3D view (select it, drag its ✥ handle; see the user guide). The
+distance is remembered with the element (`modeller_offset`), so sending the model again updates the shape *and keeps it where it was moved to*.
+
+**Modifier icons.** Every modifier has its own icon (`modeller_icons.ts`): the Modify menus, the stack rows and the tooltips all use the one mapping, Boolean has one
+per operation, and a test fails if a modifier has none, shares one, or would fall back to the generic "info" glyph.
+
 ## Not implemented or not verified
+
+* **Not run in a browser.** The pointer logic, picking, snapping, creation maths and the rasterizer have unit tests (`tests_ts/modeller_*.test.ts`), including
+  pointer events driving a real `Interaction` to the operation that reaches the model. The DOM layer (`modeller_viewport.ts`, `modeller_bar.ts`, `modeller_ui.ts`),
+  its styling and the feel of the interaction have **only been type-checked**; no browser or Playwright run was possible where this was written.
+* Moving vertices, edges or faces is one operation per body, not one undo step for several bodies (whole objects are one step). A rectangle selection while X-ray is off uses a depth map with a small tolerance, so
+  a vertex exactly on a silhouette may be missed. Objects are not dragged with the pointer yet (use Edit → Position).
+
 
 * **Constraints and dimensions** are edited in the **Constraints** tab of the right panel (add, change a value, enable or disable, delete, measure-only dimensions, degrees of freedom). The solver's own limits are unchanged: it is iterative and reports failure rather than guessing.
 * **Mesh bevel, chamfer and fillet** act on the sampled mesh, so on a curved surface a fillet is as smooth as the sampling. They refuse: a size that would fold the faces over (too wide for the shorter neighbouring face), an edge on the boundary of an open surface, faces that meet at a very small angle, and some mixes of concave and convex corners (the message says which). The round profile is a circular arc only (no conic or custom profiles).

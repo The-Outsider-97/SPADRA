@@ -76,6 +76,11 @@ def _space_frame(S: Session, v: dict) -> None:
     S.run("add_modifier", {"body": r["body"], "kind": "space_frame", "args": {"strut": "Strut", "node": "Node"}})
 
 
+def _sunflower(S: Session, v: dict) -> None:
+    from .examples import sunflower
+    sunflower.populate(S, float(v.get("height_mm", 1000.0)))
+
+
 TEMPLATES: dict[str, dict[str, Any]] = {
     "blank": {"label": "Blank model", "detail": "An empty model to build in.", "build": _blank},
     "tower": {"label": "Twisted tower", "detail": "A tapered, twisting tower driven by Width, Height, Twist and TopScale.", "build": _tower},
@@ -83,6 +88,7 @@ TEMPLATES: dict[str, dict[str, Any]] = {
     "slab": {"label": "Slab", "detail": "A rectangular slab driven by Length, Width and Thickness.", "build": _slab},
     "facade": {"label": "Curved façade", "detail": "A curved, twisted façade of separate panels: Columns, Rows, BendAcross, Twist, joint gap, thickness and a largest panel size that is enforced.", "build": _facade},
     "shell": {"label": "Curved shell", "detail": "A curved, twisted shell of constant thickness driven by Span, Depth, Rise, Twist and Thickness.", "build": _shell},
+    "sunflower": {"label": "Sunflower", "detail": "A whole sunflower driven by Height alone: a taller plant gets a thicker stem, more petals and leaves and a bigger head, and its top stays at Height.", "build": _sunflower},
     "space_frame": {"label": "Space frame", "detail": "Nodes and struts over a curved grid, driven by Span, Depth, Rise, Strut and Node.", "build": _space_frame},
 }
 

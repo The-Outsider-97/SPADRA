@@ -18,6 +18,8 @@ Use **Save** to write changes. **Save As** creates a separate project. Before sw
 4. To create a one-metre rotating guide, set **Length** to **1000** and **Angle** to **90**. The start stays fixed and the end turns towards positive Y. Set **Inclination** to raise or lower the end.
 5. Open the 3D view to inspect the resulting position. Save and reopen the project to keep the geometry. Undo and redo use the project command history.
 
+**Moving an element in the 3D view.** Select one element (a shape sent from the Modeller, a wall, a floor, a roof, a column or beam, a stair, a foundation or a curtain wall) and drag the **✥** handle that appears under it. It moves along the ground and snaps to the status bar's grid; hold **Shift** to move it up or down instead. A dashed box shows where it will land, releasing is one undoable move, and **Esc** drops it. Elements that cannot move on their own (a gutter, an array, a door or window, which has its own height handle) say why.
+
 Two coincident endpoints are rejected. A line drawn directly in a section or elevation uses that view's plane. In a 3D view, pick points on model geometry or the ground. The application shows construction geometry as an editing overlay.
 
 In a level plan, you can also pick the start and press **Enter** to specify length, angle and inclination. For an arc, pressing **Enter** after picking the centre accepts the default one-metre radius and 90° sweep.
@@ -93,15 +95,31 @@ The conversation holds 200 messages. Pending proposals stay available for review
 
 Open **SLAI agents** to see which integrations can run in this installation. The list also includes agents discovered in the installed factory without an application adapter. History uses the application's own provenance directory. On a temporary ledger write failure, the event waits in memory for its project's ledger to become writable. Pending events can be lost if the process terminates.
 
-## Dimension presentation
+## Dimensions that follow the model
 
-Select a single aligned drawing dimension and drag its square line grip to either side. The drag is constrained perpendicular to the dimension alignment. It changes only the line offset, not the measured points or elements. The dashed guide previews placement; release commits through the drawing command. Tangential/no-op drags and Escape do not commit a change. Native continuous chains, independent witness-line grips/reset, generalized associative references, driving dimensions and 3D dimension presentation are not yet verified or fully implemented. Do not rely on them for production drawings.
+1. Annotate › Dimension. Click the first point, click the second, click where the line should go. Press **Tab** before a click to try another reference under the cursor.
+2. A filled dot at an end means it follows the model (a wall face, axis, end or corner); a hollow dot means it is just a point.
+3. To change the value, double-click the figure, type the new value and press Enter. The line under the box says what will move; if it cannot, it says why and nothing changes.
+4. Select a dimension and open Properties › Associations to lock it, make it Reference only, choose which reference stays still, or (in a chain) show the overall dimension or hold the segments equal (EQ).
+5. Choose **Chain** in the bar above the drawing to place a run of dimensions that share points; press Enter or double-click to finish.
+
+If a command would break a lock, it is refused as a whole and the message names the dimension.
+
+## View depth on or off
+
+Select a plan view, then Properties › View › **View depth**. On looks down to the depth you set; off looks no deeper than the bottom of the view range. Your depth value is kept, so switching it back on restores it.
+
+## Moving a dimension line
+
+Select a dimension (a single one, or any dimension in a chain) and drag the square handle on its line. The line only slides sideways, at right angles to what it measures, so the measured points and the value never change. A dashed preview shows where it will land; release to place it, or press Esc to cancel. In a chain, all the dimensions move together so the run stays in one straight line, and undo puts them back in one step.
+
+Not available yet: dragging a witness (extension) line on its own, and resetting it. That needs a change to the shared SLAI drawing format, which has no place to store it; it was not done here. Driving dimensions and dimensions in 3D are also not verified.
 
 ## Building-regulation screening and correction
 
 Open **Analyze → Regulations**. Enable assistance, choose jurisdiction, construction status, building/use function and reference date, then save. The warning margin marks proximity to a limit; it does not change the legal limit. Disable assistance to remove regulation alerts. Current dataset coverage is restricted to the installed Dutch new-build door-passage checks. The clear-opening facts are estimates from opening and frame parameters; door hardware, floor thresholds and detailed room/route applicability are not fully represented. Aruba and US entries are source references, not operational rule datasets.
 
-Yellow translucent regions in plans/sections/elevations and boxes in 3D mark rule-checked non-compliant findings. Amber denotes an unverified screening finding. Overlays use approximately 24% fill opacity in 2D and 22% in 3D, do not create model objects and are excluded from clean 3D captures. Click an alert to inspect the element's rule, source, value, limit, headroom, assumptions and context; use Ctrl+click for ordinary selection. Approaching limits and insufficient evidence remain in the findings list and are not rendered as confirmed violations. Reports refresh after project changes and manual checks; stale revision highlights are suppressed. A finding is not a compliance certificate.
+Yellow translucent regions in plans/sections/elevations and boxes in 3D mark rule-checked non-compliant findings. Amber denotes an unverified screening finding. Overlays use the same 25% fill opacity in 2D and 3D, do not create model objects and are excluded from clean 3D captures. Click an alert to inspect the element's rule, source, value, limit, headroom, assumptions and context; hold Shift, Ctrl or Alt while clicking to select the element as usual. Approaching limits and insufficient evidence remain in the findings list and are not rendered as confirmed violations. Reports refresh after project changes and manual checks; stale revision highlights are suppressed. A finding is not a compliance certificate.
 
 For supported door width/height corrections, inspect the finding, choose **Preview a correction**, review the changes and side effects, then explicitly press **Apply** or cancel. Unverified datasets require the existing explicit opt-in; a failed verification or truncated report blocks corrections regardless of opt-in. The preview runs on a scratch copy; a missing or unresolved target, worsening of other findings or new model-check errors refuses the proposal. Approval is bound to the preview's exact rule evidence and model errors. SPADRA reevaluates inside the undoable command group and requires a durable validation record before retaining the change. A successful correction can be reverted with one Undo. The history shows system-proposed rule evidence and human approval, validation before commit, and the final applied/failed outcome. If history is unavailable, correction is blocked; inspect **Analyze → History**. These checks cover only installed rules and available model facts, not all engineering or legal obligations.
 
@@ -115,8 +133,9 @@ Open **Plug-ins → Modeller**. Choose **New** and a starting point (blank, towe
 2. **Parameter** defines a named value or formula. Change it later and everything that uses it updates. A formula that loops back on itself, or a value outside its limits, is refused with the reason.
 3. **Modify** a body: choose a category and a modifier (bend, twist, array, subdivision, panelize, …). Modifiers are listed in the **Stack** tab, where you can change, reorder, disable or remove them. Click a value to edit it.
 4. **Make editable** turns a body into a mesh whose faces you can select and extrude, inset, subdivide, flip or delete. This applies its modifiers and clears them.
-5. **Check** lists problems (open edges, self-intersections, panels wider than a limit). An edit that would add a new error is refused; the reason is shown.
-6. **Undo/Redo** step through operations. A refused or failed operation leaves the model exactly as it was.
+5. **Move** what you have selected with the pointer: whole objects, or vertices, edges and faces (pick the level at the bottom; **W** arms the Move tool). **Ctrl** or **X/Y/Z** lock one axis, **Esc** cancels. The viewport is dark by default; the **Dark world / Light world** button switches.
+6. **Check** lists problems (open edges, self-intersections, panels wider than a limit). An edit that would add a new error is refused; the reason is shown.
+7. **Undo/Redo** step through operations. A refused or failed operation leaves the model exactly as it was.
 
 **Profiler.** *From Profiler* extrudes or revolves a region of an open Profiler drawing. *Refresh profile* updates that body after you change the drawing. *Section to Profiler* cuts the selected body with a plane and opens the outline in Profiler.
 

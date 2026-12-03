@@ -8,7 +8,7 @@ from . import geom as G
 from . import nurbs as NB
 from .errors import ModellerError
 from .model import Model, finite
-from .ops import _args_for, _req, _vec, val
+from .ops import _args_for, _placement, _req, _vec, val
 from .modifiers import BASES
 from .session import Session, op
 
@@ -54,7 +54,7 @@ def create_nurbs(m: Model, a: dict, S: Session):
     else:
         raise ModellerError("unknown method %r (use primitive, control_net, revolve, extrude, interpolate or skin)" % method)
     given = {k: a[k] for k in ("u_samples", "v_samples") if a.get(k) is not None}
-    oid = a.get("object") or m.add_object(str(a.get("name") or "NURBS surface"), parent=a.get("parent"), transform=({"pos": _vec(a, "position")} if a.get("position") else None))
+    oid = a.get("object") or m.add_object(str(a.get("name") or "NURBS surface"), parent=a.get("parent"), transform=(_placement(a) or None))
     bid = m.add_body(oid, {"kind": "nurbs", "surface": surf.to_dict(), "args": _args_for(BASES["nurbs"]["args"], given)}, name=str(a.get("body_name") or "NURBS surface"))
     NB.tessellate(surf, int(given.get("u_samples", 24)), int(given.get("v_samples", 24)))          # refuses a sampling that is too large before anything is stored
     out = {"object": oid, "body": bid, "control_points": [surf.nu, surf.nv], "degree": [surf.degree_u, surf.degree_v], "domain": [list(surf.domain_u), list(surf.domain_v)]}

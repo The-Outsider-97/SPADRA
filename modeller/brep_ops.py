@@ -7,7 +7,7 @@ from . import geom as G
 from .errors import ModellerError
 from .model import Model, finite
 from .modifiers import BASES
-from .ops import _args_for, _req, _vec
+from .ops import _args_for, _placement, _req, _vec
 from .session import Session, op
 
 SHAPES = ("box", "cylinder", "cone", "sphere", "torus")
@@ -52,7 +52,7 @@ def create_brep(m: Model, a: dict, S: Session):
     if not rep["ok"]:
         raise ModellerError("that solid is not valid: %s" % "; ".join(rep["errors"][:3]))
     given = {"segments": a["segments"]} if a.get("segments") is not None else {}
-    oid = a.get("object") or m.add_object(str(a.get("name") or "B-rep solid"), parent=a.get("parent"), transform=({"pos": _vec(a, "position")} if a.get("position") else None))
+    oid = a.get("object") or m.add_object(str(a.get("name") or "B-rep solid"), parent=a.get("parent"), transform=(_placement(a) or None))
     BR.to_mesh(br, int(given.get("segments", 48)))                             # refuses a bad sampling before anything is stored
     bid = m.add_body(oid, {"kind": "brep", "brep": br.to_dict(), "args": _args_for(BASES["brep"]["args"], given)}, name=str(a.get("body_name") or "B-rep solid"))
     return {"object": oid, "body": bid, "faces": len(br.f), "edges": len(br.e), "vertices": rep["vertices"], "euler": rep["euler"], "genus": rep["genus"]}

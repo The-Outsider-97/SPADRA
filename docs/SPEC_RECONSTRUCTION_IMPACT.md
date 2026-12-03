@@ -50,7 +50,7 @@ Measured in the build workspace (no trimesh, shapely, ezdxf, ifcopenshell or tor
 
 ## Limits (evidence-based)
 
-* **Kernel refusals with a valid exact answer.** With trimesh installed, the mesh kernel refused 6 of 30 oblique splits of a box with "degenerate or overflowing mesh triangle" (planes `[2,-1,1]` at origin `[0.6,0,0]` and `[0,1,1]` at `[-0.3,0,0]` / `[0.2,0,0]`), although the exact clip exists. These are counted as `refusals_kernel_limit` in `evaluate_impact`, not hidden and not fixed (the kernel is shared SLAI code).
+* **Earlier kernel refusals (resolved).** An earlier measurement had the mesh kernel refusing 6 of 30 oblique splits of a box with "degenerate or overflowing mesh triangle". Oblique cuts of an analytic box now use the exact plane clip. Re-measured on 3 December 2026 with trimesh 5.2.2 and manifold3d installed (Linux, Python 3.12): 129 modifier operations, 122 measured by the kernel with all 122 predictions within tolerance, 30/30 oblique box splits measured, 7 refusals all predicted empty, 0 kernel-limit and 0 unexplained refusals, 40/40 oracle checks agreeing. The table above is the older measurement from a workspace without the mesh kernel. Re-run with `python -m applications.SPADRA.tests.evaluate_impact`.
 * Tesseract is a separate program: on Windows install it (`winget install UB-Mannheim.Tesseract-OCR`); SPADRA finds the default install folder or `TESSERACT_CMD`.
 * Fixtures are **synthetic, clean** drawings; no real-world scan was evaluated.
 * Tesseract returns nothing under heavy grain (σ=25 + blur) or at very low resolution; reconstruction then reports it rather than guessing. 2 of 35 printed dimensions were missed.

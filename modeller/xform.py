@@ -28,6 +28,32 @@ def from_trs(pos: Sequence[float], rot_deg: Sequence[float], scale: Sequence[flo
     return M
 
 
+def euler_from_axes(u: Sequence[float], n: Sequence[float]) -> list[float]:
+    """The rotation (degrees about x, then y, then z, as ``from_trs`` applies it) that carries the local x axis onto ``u`` and the local z axis onto ``n``.
+
+    This is how a shape drawn on a construction plane is oriented: ``u`` runs along the plane's first axis and ``n`` is its normal. Both are normalised and must be
+    perpendicular (a ``ValueError`` says so otherwise)."""
+    def unit(v: Sequence[float], what: str) -> list[float]:
+        if len(v) != 3 or not all(isinstance(c, (int, float)) and math.isfinite(c) for c in v):
+            raise ValueError("%s must be three finite numbers" % what)
+        l = math.sqrt(sum(c * c for c in v))
+        if l < 1e-12:
+            raise ValueError("%s cannot be zero" % what)
+        return [c / l for c in v]
+    uu, nn = unit(u, "the plane's first axis"), unit(n, "the plane's normal")
+    if abs(sum(uu[i] * nn[i] for i in range(3))) > 1e-6:
+        raise ValueError("the plane's axis and normal must be perpendicular")
+    vv = [nn[1] * uu[2] - nn[2] * uu[1], nn[2] * uu[0] - nn[0] * uu[2], nn[0] * uu[1] - nn[1] * uu[0]]          # n x u
+    r = [[uu[0], vv[0], nn[0]], [uu[1], vv[1], nn[1]], [uu[2], vv[2], nn[2]]]                                     # columns are the images of x, y, z
+    sy = -r[2][0]
+    ry = math.asin(max(-1.0, min(1.0, sy)))
+    if abs(math.cos(ry)) > 1e-9:
+        rx, rz = math.atan2(r[2][1], r[2][2]), math.atan2(r[1][0], r[0][0])
+    else:                                                                                                          # looking straight along y: fold the twist into x
+        rx, rz = math.atan2(-r[1][2], r[1][1]), 0.0
+    return [round(math.degrees(a), 9) + 0.0 for a in (rx, ry, rz)]
+
+
 def of_object(obj: dict) -> Matrix:
     t = obj["transform"]
     return from_trs(t["pos"], t["rot"], t["scale"])

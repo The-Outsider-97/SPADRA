@@ -189,7 +189,16 @@ def lattice(mesh: PolyMesh, divisions: Sequence[int], offsets: Sequence[dict]) -
 
 
 # ---------------------------------------------------------------------------------------------------------------- copies
+def _free_suffix(dst: PolyMesh, src: PolyMesh, suffix: str) -> str:
+    """The suffix for a copy's ids, widened until none of them is already taken. Without this, an array of an array reuses ids ("v#1" is both the radial copy
+    of "v" and the linear copy of "v"), and the second array silently overwrites the first array's copies."""
+    while any(k + suffix in dst.v for k in src.v) or any(f + suffix in dst.f for f in src.f):
+        suffix = "~" + suffix
+    return suffix
+
+
 def _copy_into(dst: PolyMesh, src: PolyMesh, suffix: str, fn: Callable[[Vec], Vec], flip: bool = False) -> None:
+    suffix = _free_suffix(dst, src, suffix)
     for k, p in src.v.items():
         dst.vertex(k + suffix, fn(p))
     for fid, loop in src.f.items():

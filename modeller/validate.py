@@ -14,7 +14,7 @@ from typing import Any
 from . import geom as G
 from .geom import PolyMesh
 
-SELF_INTERSECTION_LIMIT = 6000          # triangles; above this the check is reported as skipped, not silently passed
+SELF_INTERSECTION_LIMIT = 40000         # triangles; above this the check is reported as skipped, not silently passed (about 0.5 s per 10,000 triangles)
 
 
 def _tri_tri(p: tuple, q: tuple, eps: float) -> bool:
@@ -39,7 +39,10 @@ def _tri_tri(p: tuple, q: tuple, eps: float) -> bool:
             inside = True
             for k in range(3):
                 edge = G.sub(a[(k + 1) % 3], a[k])
-                if G.dot(G.cross(edge, G.sub(x, a[k])), n) < -eps * nl:
+                el = G.length(edge)
+                # signed distance of x from this edge line, in the plane of the triangle: a length, like eps (the old test compared an area with eps, so the
+                # same geometry read as "touching" more easily the larger the model unit was, and metre models reported crossings that millimetre ones did not)
+                if el > 1e-300 and G.dot(G.cross(edge, G.sub(x, a[k])), n) / (nl * el) < -eps:
                     inside = False
                     break
             if inside:

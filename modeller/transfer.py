@@ -31,6 +31,7 @@ from .session import Session
 
 LINK_KEY = "modeller"
 GROUP_KEY = "modeller_group"
+OFFSET_KEY = "modeller_offset"                       # how far, in metres, the person has moved this object away from where the Modeller put it
 LINK_VERSION = 1
 MODES = ("static", "embedded", "linked")
 OK_CLASSES = ("closed_solid",)
@@ -130,7 +131,8 @@ def prepare(S: Session, options: Mapping[str, Any] | None = None) -> dict[str, A
                 warnings.append("%s is a tessellated approximation of a smooth shape (%s)" % (b["name"], rep["representation"].replace("_", " ")))
             pieces.append({"body": bid, "name": b["name"], "object": b["object"], "object_name": obj["name"], "category": obj["category"], "class": cls,
                            "vertices": _placed(t, to_m, at, rotation, unit_to_m), "faces": [list(f) for f in t["triangles"]], "volume": rep.get("volume"),
-                           "material": b.get("material") or obj.get("material")})
+                           "material": b.get("material") or obj.get("material"),
+                           "colour": ((d.get("materials") or {}).get(b.get("material") or obj.get("material") or "") or {}).get("colour")})
         if problems:
             raise ModellerError("not ready to send: " + " | ".join(problems), details={"problems": problems})
         if not pieces:
@@ -152,6 +154,49 @@ def prepare(S: Session, options: Mapping[str, Any] | None = None) -> dict[str, A
                 "material": o.get("material"), "level": o.get("level")}
 
 
+# --------------------------------------------------------------------------------------------------------------- plan outline
+def _hull(points: list[tuple[float, float]]) -> list[list[float]]:
+    """The convex outline of some points (Andrew's monotone chain), counter-clockwise, as [x, y] pairs."""
+    pts = sorted(set(points))
+    if len(pts) < 3:
+        return [list(p) for p in pts]
+
+    def half(seq: list[tuple[float, float]]) -> list[tuple[float, float]]:
+        out: list[tuple[float, float]] = []
+        for p in seq:
+            while len(out) >= 2 and (out[-1][0] - out[-2][0]) * (p[1] - out[-2][1]) - (out[-1][1] - out[-2][1]) * (p[0] - out[-2][0]) <= 0:
+                out.pop()
+            out.append(p)
+        return out
+    lower, upper = half(pts), half(pts[::-1])
+    return [list(p) for p in lower[:-1] + upper[:-1]]
+
+
+def plan_outline(vertices: list[Any], faces: list[Any], factor: float) -> tuple[list[list[float]], list[list[list[float]]]]:
+    """How a Modeller object looks on a plan: ``(outline, parts)``. ``parts`` is one convex outline for every separate solid piece of the mesh (each petal, each
+    leaf), which is what is painted; ``outline`` is the convex outline of the whole, which is what is picked. Coordinates are scaled by ``factor``."""
+    parent = list(range(len(vertices)))
+
+    def find(i: int) -> int:
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+    for f in faces:
+        a = find(int(f[0]))
+        for k in f[1:3]:
+            b = find(int(k))
+            if a != b:
+                parent[b] = a
+    groups: dict[int, list[tuple[float, float]]] = {}
+    used = {int(i) for f in faces for i in f[:3]}
+    for i in used:
+        groups.setdefault(find(i), []).append((vertices[i][0] * factor, vertices[i][1] * factor))
+    parts = [h for h in (_hull(g) for g in groups.values()) if len(h) >= 3]
+    whole = _hull([p for g in groups.values() for p in g])
+    return whole, parts
+
+
 # --------------------------------------------------------------------------------------------------------------- project side
 def _level(project, requested: str | None) -> str:
     if requested:
@@ -166,8 +211,11 @@ def _attach_piece(project, oid: str, payload: Mapping[str, Any], piece: Mapping[
     from .. import elements as E
     link = dict(payload["link"])
     link.update({"group": group, "object": piece["object"], "body": piece["body"], "geometry_digest": payload["linked_geometry_digest"]})
-    E._attach(project, oid, {"category": "generic", "type": "Modeller", "level": _level(project, payload.get("level")),
-                             "material": piece.get("material") or payload.get("material") or "Concrete", LINK_KEY: link, GROUP_KEY: group})
+    values = {"category": "generic", "type": "Modeller", "level": _level(project, payload.get("level")),
+              "material": piece.get("material") or payload.get("material") or "Concrete", LINK_KEY: link, GROUP_KEY: group}
+    if piece.get("colour"):
+        values["color"] = str(piece["colour"]).lower()          # the colour the model gave this body's material, so the project draws it that colour
+    E._attach(project, oid, values)
 
 
 def create(project, payload: Mapping[str, Any]) -> dict[str, Any]:
@@ -186,6 +234,25 @@ def create(project, payload: Mapping[str, Any]) -> dict[str, Any]:
         raise ModellerError("SPADRA refused the model: %s" % exc.message, details={"refused_by": "spadra"})
     out["id"] = out["ids"][0]
     return out
+
+
+def is_modeller_object(meta: Mapping[str, Any]) -> bool:
+    from .. import elements as E
+    return isinstance(E.m(meta, LINK_KEY), Mapping)
+
+
+def offset_of(meta: Mapping[str, Any]) -> list[float]:
+    from .. import elements as E
+    off = E.m(meta, OFFSET_KEY)
+    return [float(v) for v in off] if isinstance(off, (list, tuple)) and len(off) == 3 else [0.0, 0.0, 0.0]
+
+
+def move(project, oid: str, dx: float, dy: float, dz: float) -> None:
+    """Move a sent object in SPADRA. The offset is remembered, so sending the model again puts the new shape where the person moved it to."""
+    from .. import elements as E
+    off = offset_of(E.meta_of(project, oid))
+    project.model.move(oid, dx, dy, dz)
+    E._attach(project, oid, {OFFSET_KEY: [off[0] + dx, off[1] + dy, off[2] + dz]})
 
 
 def group_ids(project, group: str) -> list[str]:
@@ -221,7 +288,8 @@ def update(project, oid: str, payload: Mapping[str, Any]) -> dict[str, Any]:
             else:
                 out["updated"].append(target)
             _attach_piece(project, target, payload, piece, group)
-            E._set_mesh(project, target, (piece["vertices"], piece["faces"]))
+            ox, oy, oz = offset_of(E.meta_of(project, target))
+            E._set_mesh(project, target, ([(v[0] + ox, v[1] + oy, v[2] + oz) for v in piece["vertices"]], piece["faces"]))
     except BadRequest as exc:
         raise ModellerError("SPADRA refused the model: %s" % exc.message, details={"refused_by": "spadra"})
     for body, mid in by_body.items():

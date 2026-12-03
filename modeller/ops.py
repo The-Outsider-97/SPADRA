@@ -17,6 +17,7 @@ from . import geom as G
 from . import modifiers as M
 from . import params as PM
 from . import render as RN
+from . import xform as X
 from .errors import ModellerError, ModellerNotFound
 from .model import Model, is_expr, finite
 from .session import Session, op
@@ -49,6 +50,31 @@ def _req(a: dict, k: str):
     if k not in a or a[k] is None:
         raise ModellerError("'%s' is required" % k)
     return a[k]
+
+
+def _placement(a: dict) -> dict:
+    """The object transform a creation request asks for: a ``position`` and ``rotation`` (degrees about x, y, z), or a construction-plane ``frame``
+    {origin, u, n} (the plane's first axis and its normal): the shape is placed at ``origin`` with its x along ``u`` and its z along ``n``."""
+    t: dict = {}
+    fr = a.get("frame")
+    if fr is not None:
+        if a.get("position") is not None or a.get("rotation") is not None:
+            raise ModellerError("give either a 'frame' or a 'position' and 'rotation', not both")
+        if not isinstance(fr, dict):
+            raise ModellerError("'frame' is {origin, u, n}: the plane's origin, its first axis and its normal")
+        try:
+            t["pos"] = _vec(fr, "origin")
+            t["rot"] = X.euler_from_axes(_vec(fr, "u"), _vec(fr, "n"))
+        except (TypeError, ValueError) as e:
+            raise ModellerError("the construction plane is not valid: %s" % e)
+        if t["pos"] is None:
+            raise ModellerError("a frame needs an origin")
+        return t
+    if a.get("position") is not None:
+        t["pos"] = _vec(a, "position")
+    if a.get("rotation") is not None:
+        t["rot"] = _vec(a, "rotation")
+    return t
 
 
 LITERAL_TYPES = ("choice", "text", "faces", "ids", "points", "body", "offsets")
@@ -89,10 +115,8 @@ def create_primitive(m: Model, a: dict, S: Session):
     kind = _req(a, "kind")
     args = _body_args(kind, a.get("args"))
     oid = a.get("object")
-    t = {}
     if oid is None:
-        if a.get("position") is not None:
-            t["pos"] = _vec(a, "position")
+        t = _placement(a)
         oid = m.add_object(str(a.get("name") or G.PRIMITIVES[kind]["label"]), parent=a.get("parent"), transform=t, category=a.get("category") or "generic")
     else:
         m.object(oid)
@@ -183,6 +207,63 @@ def set_transform(m: Model, a: dict, S: Session):
         d = _vec(a, "delta")
         t["pos"] = [t["pos"][i] + d[i] for i in range(3)]
     return {"object": o["id"]}
+
+
+@op("move_objects", "Move objects")
+def move_objects(m: Model, a: dict, S: Session):
+    """Move whole objects by one displacement given in world coordinates: what dragging them with the pointer sends. All of them move or none does (a locked object
+    refuses the lot, naming it), and the move is one undo step. An object whose parent is also in the list follows the parent, so it is not moved twice; an object
+    inside a turned or scaled parent is moved by the displacement as that parent sees it."""
+    ids = a.get("objects")
+    if not isinstance(ids, (list, tuple)) or not ids or not all(isinstance(i, str) for i in ids):
+        raise ModellerError("'objects' must list at least one object id")
+    delta = _vec(a, "delta")
+    if delta is None:
+        raise ModellerError("'delta' is required: the world displacement [x, y, z]")
+    chosen = list(dict.fromkeys(ids))
+    objects = [m.object(i) for i in chosen]
+    if not a.get("force"):
+        locked = [o for o in objects if o["locked"]]
+        if locked:
+            names = ", ".join(o["name"] for o in locked)
+            raise ModellerError("%s %s locked: unlock %s first" % (names, "is" if len(locked) == 1 else "are", "it" if len(locked) == 1 else "them"),
+                                details={"locked": [o["id"] for o in locked]})
+    picked, moved = set(chosen), 0
+    for o in objects:
+        up, follows = o["parent"], False
+        while up is not None:                                                  # an ancestor that is moved too carries this object along
+            if up in picked:
+                follows = True
+                break
+            up = m.d["objects"][up]["parent"]
+        if follows:
+            continue
+        local = list(delta)
+        if o["parent"] is not None:                                            # the displacement as the parent's own axes see it (a direction: no translation)
+            try:
+                inv = X.invert_affine(X.world(m.d["objects"], o["parent"]))
+            except ValueError as exc:
+                raise ModellerError("%s sits in a parent that is scaled flat, so a move cannot be carried into it" % o["name"]) from exc
+            local = [sum(inv[i][j] * delta[j] for j in range(3)) for i in range(3)]
+        pos = o["transform"]["pos"]
+        o["transform"]["pos"] = [pos[i] + local[i] for i in range(3)]
+        moved += 1
+    return {"moved": moved, "objects": chosen}
+
+
+@op("define_material", "Define material")
+def define_material(m: Model, a: dict, S: Session):
+    """Name a material and give it a display colour (``#rrggbb``). Objects point at a material by name (``set_object``); the viewer paints them in its colour."""
+    name = str(_req(a, "name")).strip()
+    colour = str(_req(a, "colour")).strip()
+    if not name or len(name) > 80:
+        raise ModellerError("a material needs a name of 1 to 80 characters")
+    if len(colour) != 7 or colour[0] != "#" or any(c not in "0123456789abcdefABCDEF" for c in colour[1:]):
+        raise ModellerError("a colour is written #rrggbb, for example #F4B400")
+    if name not in m.d["materials"] and len(m.d["materials"]) >= 200:
+        raise ModellerError("a model holds at most 200 materials")
+    m.d["materials"][name] = {"colour": colour.upper()}
+    return {"material": name}
 
 
 @op("set_object", "Edit object")

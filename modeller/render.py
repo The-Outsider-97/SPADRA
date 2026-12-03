@@ -43,6 +43,6 @@ def scene(model: Model, state, *, detail: bool = True) -> dict[str, Any]:
     objs = []
     for oid, o in d["objects"].items():
         objs.append({"id": oid, "name": o["name"], "parent": o["parent"], "visible": o["visible"], "locked": o["locked"], "category": o["category"], "material": o["material"],
-                     "bodies": list(o["bodies"]), "matrix": X.flat(X.world(d["objects"], oid)), "transform": o["transform"], "group": o.get("group"), "profile_source": (o.get("meta") or {}).get("profile_source")})
+                     "colour": (d["materials"].get(o["material"]) or {}).get("colour") if o["material"] else None, "bodies": list(o["bodies"]), "matrix": X.flat(X.world(d["objects"], oid)), "transform": o["transform"], "group": o.get("group"), "profile_source": (o.get("meta") or {}).get("profile_source")})
     bodies = [body_payload(model, bid, res, state.reports.get(bid), detail=detail) for bid, res in state.bodies.items()]
     return {"revision": d["revision"], "name": d["name"], "unit": d["unit"], "objects": objs, "bodies": bodies, "view": d["view"]}
