@@ -144,8 +144,17 @@ export function viewerDirection(cam) {
     const wrap = (a) => ((((a + 180) % 360) + 360) % 360) - 180;
     return { azimuth: Math.round(wrap((cam.yaw * 180) / Math.PI - 90) * 100) / 100, elevation: Math.round(Math.max(-89, Math.min(89, (cam.pitch * 180) / Math.PI)) * 100) / 100 };
 }
+/** The screen's "up" direction for the camera. It is +Z everywhere except exactly overhead or underneath (pitch of ±90°), where +Z is parallel to the view direction
+ *  and cannot say which way is up: there "up" is the way the camera is turned (looking straight down, the direction it faces; straight up, the opposite), which is
+ *  what the camera showed an instant before. A Top view at yaw 0 therefore has +X to the right and +Y up the screen, a Bottom view +X right and -Y up. */
+export function cameraUp(cam) {
+    if (Math.abs(Math.cos(cam.pitch)) > 1e-6)
+        return [0, 0, 1];
+    const s = Math.sin(cam.yaw), c = Math.cos(cam.yaw), down = cam.pitch > 0 ? 1 : -1;
+    return [-s * down, c * down, 0];
+}
 export function cameraMatrices(cam, width, height, extent) {
-    const view = lookAt(cameraEye(cam), cam.target, [0, 0, 1]);
+    const view = lookAt(cameraEye(cam), cam.target, cameraUp(cam));
     const aspect = width / Math.max(1, height);
     const far = Math.max(cam.distance + extent * 4, 10);
     const projection = cam.ortho

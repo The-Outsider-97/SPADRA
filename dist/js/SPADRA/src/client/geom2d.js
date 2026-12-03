@@ -308,6 +308,38 @@ export function snapPoint(p, entities, tolerance, gridStep, polygons = []) {
         return { point: snapToGrid(p, gridStep), kind: "grid" };
     return { point: p, kind: "none" };
 }
+/** The nearest point a dimension can measure from along these lines (wall faces, centre lines, grids) or at these centres (columns), within `tolerance`; null when
+ *  there is none. A dimension may start anywhere along a face, not only at its corners and middle. On a line parallel to an axis the free coordinate still keeps to
+ *  the grid, inside the line's own ends. */
+export function edgeSnap(p, segments, centres, tolerance, gridStep) {
+    let best = null, bestD = tolerance;
+    for (const c of centres)
+        if (dist(p, c) <= tolerance)
+            return { point: c, kind: "center" };
+    for (const [a, b] of segments) {
+        const dx = b[0] - a[0], dy = b[1] - a[1], length2 = dx * dx + dy * dy;
+        if (!(length2 > 0))
+            continue;
+        const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / length2));
+        const q = [a[0] + t * dx, a[1] + t * dy], d = dist(p, q);
+        if (d <= bestD) {
+            best = { point: q, a, b };
+            bestD = d;
+        }
+    }
+    if (!best)
+        return null;
+    const { a, b } = best;
+    let [x, y] = best.point;
+    if (gridStep && gridStep > 0) {
+        const keep = (v, lo, hi) => Math.max(Math.min(lo, hi), Math.min(Math.max(lo, hi), Math.round(v / gridStep) * gridStep));
+        if (Math.abs(a[0] - b[0]) < 1e-9)
+            y = keep(y, a[1], b[1]);
+        else if (Math.abs(a[1] - b[1]) < 1e-9)
+            x = keep(x, a[0], b[0]);
+    }
+    return { point: [x, y], kind: "edge" };
+}
 /** Fit a world box into a viewport: scale (pixels per unit) and the world point that sits at the viewport centre. */
 export function fitBox(lo, hi, width, height, margin = 48) {
     const w = Math.max(hi[0] - lo[0], 1e-9), h = Math.max(hi[1] - lo[1], 1e-9);
@@ -344,37 +376,57 @@ export function polygonDistance(p, poly) {
     }
     return best;
 }
-/** An aligned dimension's line grip changes its signed offset, never its measurement anchors. */
-function alignedDimensionGrips(e) {
-    const g = e.geometry, a = g["p1"], b = g["p2"], at = g["dimline_point"];
-    if (g["dim_type"] !== "aligned" || !isPt(a) || !isPt(b) || !isPt(at) || ![...a, ...b, ...at].every(Number.isFinite))
-        return [];
-    const dx = b[0] - a[0], dy = b[1] - a[1], length = Math.hypot(dx, dy);
-    if (!Number.isFinite(length) || length <= 1e-9)
-        return [];
-    const n = [-dy / length, dx / length];
-    const dot = (p, origin) => (p[0] - origin[0]) * n[0] + (p[1] - origin[1]) * n[1];
-    const shift = (p, d) => [p[0] + n[0] * d, p[1] + n[1] * d];
-    const offset = dot(at, a), handle = shift(mid(a, b), offset);
-    if (!Number.isFinite(offset) || !handle.every(Number.isFinite))
-        return [];
+/** Where a dimension's measuring direction and its perpendicular point, from its own geometry: an aligned one runs along p1 to p2, a linear one along its angle.
+ *  Null when the dimension has no usable direction (the two points coincide, or a value is not finite). */
+export function dimensionFrame(g) {
+    const a = g["p1"], b = g["p2"];
+    let d;
+    if (g["dim_type"] === "linear") {
+        const th = Number(g["angle"] ?? 0);
+        if (!Number.isFinite(th))
+            return null;
+        d = [Math.abs(Math.cos(th)) < 1e-12 ? 0 : Math.cos(th), Math.abs(Math.sin(th)) < 1e-12 ? 0 : Math.sin(th)];
+    }
+    else if (g["dim_type"] === "aligned" && isPt(a) && isPt(b)) {
+        const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+        if (!Number.isFinite(len) || len <= 1e-9)
+            return null;
+        d = [(b[0] - a[0]) / len, (b[1] - a[1]) / len];
+    }
+    else
+        return null;
+    return { d, n: [-d[1], d[0]] };
+}
+/** A dimension moved along its perpendicular by `delta`, for the dashed preview: the two witness lines and the dimension line, from the unchanged references.
+ *  The measured points and the value are not touched; the server redraws the real dimension when the move is committed. */
+export function shiftedDimension(e, delta) {
+    const g = e.geometry, a = g["p1"], b = g["p2"], at = g["dimline_point"], frame = dimensionFrame(g);
+    if (!frame || !isPt(a) || !isPt(b) || !isPt(at) || !Number.isFinite(delta))
+        return e;
+    const n = frame.n, along = (p) => p[0] * n[0] + p[1] * n[1];
+    const line = along(at) + delta;
+    const foot = (p) => [p[0] + n[0] * (line - along(p)), p[1] + n[1] * (line - along(p))];
+    const first = foot(a), last = foot(b);
+    return { ...e, geometry: { ...g, dimline_point: [at[0] + n[0] * delta, at[1] + n[1] * delta] }, primitives: [
+            { kind: "line", start: a, end: first }, { kind: "line", start: first, end: last }, { kind: "line", start: b, end: last },
+        ] };
+}
+/** The handle on a dimension line. It moves only along the dimension's own perpendicular (to either side), whatever the pointer does, and it changes only
+ *  where the line sits: the measured points, and so the value, are passed back unchanged. Null when the dimension has no usable direction. */
+function dimensionLineGrip(e) {
+    const g = e.geometry, a = g["p1"], b = g["p2"], at = g["dimline_point"], frame = dimensionFrame(g), mark = textAnchor(g);
+    if (!frame || !mark || !isPt(a) || !isPt(b) || !isPt(at) || ![...a, ...b, ...at, ...mark.at].every(Number.isFinite))
+        return null;
+    const n = frame.n, handle = mark.at;
     const delta = (p) => {
-        const d = dot(p, handle);
-        return Number.isFinite(d) && shift(at, d).every(Number.isFinite) && shift(handle, d).every(Number.isFinite) ? d : 0;
+        const d = (p[0] - handle[0]) * n[0] + (p[1] - handle[1]) * n[1];
+        return Number.isFinite(d) ? d : 0; // a pointer position that is not a number leaves the line where it is
     };
-    const geometry = (p) => ({ p1: a, p2: b, dimline_point: shift(at, delta(p)) });
-    return [{ at: handle, constrain: (p) => shift(handle, delta(p)), geometry,
-            preview: (p) => {
-                const d = offset + delta(p), first = shift(a, d), last = shift(b, d);
-                // A dashed placement guide; the authoritative SDRW primitives are regenerated on commit.
-                return { ...e, geometry: { ...g, ...geometry(p) }, primitives: [
-                        { kind: "line", start: a, end: first }, { kind: "line", start: first, end: last }, { kind: "line", start: b, end: last },
-                    ] };
-            } }];
+    const shift = (p, d) => [p[0] + n[0] * d, p[1] + n[1] * d];
+    return { at: handle, delta, constrain: (p) => shift(handle, delta(p)), geometry: (p) => ({ p1: a, p2: b, dimline_point: shift(at, delta(p)) }),
+        preview: (p) => shiftedDimension(e, delta(p)) };
 }
 export function grips(e) {
-    if (e.kind === "dimension")
-        return alignedDimensionGrips(e);
     const g = e.geometry;
     if (e.kind === "line" && isPt(g["start"]) && isPt(g["end"])) {
         const s = g["start"], t = g["end"];
@@ -391,6 +443,14 @@ export function grips(e) {
     }
     if (e.kind === "text" && isPt(g["position"]))
         return [{ at: g["position"], geometry: (p) => ({ position: p }) }];
+    if (e.kind === "dimension" && (g["dim_type"] === "aligned" || g["dim_type"] === "linear") && isPt(g["p1"]) && isPt(g["p2"]) && isPt(g["dimline_point"])) {
+        const p1 = g["p1"], p2 = g["p2"], line = g["dimline_point"]; // the two references (dropping one on a face ties it to that face) and the line (perpendicular only)
+        const list = [{ at: p1, geometry: (p) => ({ p1: p, p2, dimline_point: line }), reference: true }, { at: p2, geometry: (p) => ({ p1, p2: p, dimline_point: line }), reference: true }];
+        const lineGrip = dimensionLineGrip(e);
+        if (lineGrip)
+            list.push(lineGrip);
+        return list;
+    }
     return [];
 }
 /** The nearest grip within `tolerance` of a point, or -1. */
@@ -442,4 +502,41 @@ export function wallCentreShift(reference, offset, thickness) {
 export function alongFrom(a, b, length) {
     const len = dist(a, b) || 1;
     return [a[0] + ((b[0] - a[0]) / len) * length, a[1] + ((b[1] - a[1]) / len) * length];
+}
+// ---------------------------------------------------------------------------------------------------- associative dimensions
+const dotPt = (a, d) => a[0] * d[0] + a[1] * d[1];
+/** Where a dimension's figure sits (middle of its dimension line) and the angle it reads at, from the dimension's own geometry. Null when the geometry is not a
+ *  linear or aligned dimension. The angle is in world (counter-clockwise) radians along the dimension line. */
+export function textAnchor(g) {
+    const p1 = g["p1"], p2 = g["p2"], line = g["dimline_point"];
+    if (!Array.isArray(p1) || !Array.isArray(p2) || !Array.isArray(line))
+        return null;
+    const a = p1, b = p2, at = line;
+    if (g["dim_type"] === "linear") {
+        const th = Number(g["angle"] ?? 0);
+        const d = [Math.abs(Math.cos(th)) < 1e-12 ? 0 : Math.cos(th), Math.abs(Math.sin(th)) < 1e-12 ? 0 : Math.sin(th)];
+        const along = (dotPt(a, d) + dotPt(b, d)) / 2 - dotPt(at, d); // from where the line was placed to the middle of the measured stretch
+        return { at: [at[0] + d[0] * along, at[1] + d[1] * along], angle: th };
+    }
+    const dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy) || 1;
+    const nx = -dy / len, ny = dx / len;
+    const off = (at[0] - a[0]) * nx + (at[1] - a[1]) * ny;
+    return { at: [(a[0] + b[0]) / 2 + nx * off, (a[1] + b[1]) / 2 + ny * off], angle: Math.atan2(dy, dx) };
+}
+/** The dimension line and witness lines of a dimension still being placed: the two points, where the line goes, and which direction it measures. */
+export function guideSegments(a, b, line, orientation) {
+    if (orientation === "aligned") {
+        const dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy);
+        if (len < 1e-12)
+            return [];
+        const nx = -dy / len, ny = dx / len, off = (line[0] - a[0]) * nx + (line[1] - a[1]) * ny;
+        const a2 = [a[0] + nx * off, a[1] + ny * off], b2 = [b[0] + nx * off, b[1] + ny * off];
+        return [[a, a2], [b, b2], [a2, b2]];
+    }
+    if (orientation === "horizontal") {
+        const a2 = [a[0], line[1]], b2 = [b[0], line[1]];
+        return [[a, a2], [b, b2], [a2, b2]];
+    }
+    const a2 = [line[0], a[1]], b2 = [line[0], b[1]];
+    return [[a, a2], [b, b2], [a2, b2]];
 }

@@ -136,7 +136,7 @@ export function openMenu(anchor, entries, options = {}) {
             menu.appendChild(h("div", { class: "menu-sep", attrs: { role: "separator" } }));
             continue;
         }
-        const button = h("button", { class: `menu-item${entry.danger ? " danger" : ""}`, type: "button", disabled: entry.disabled === true, attrs: { role: "menuitem", tabindex: "-1" },
+        const button = h("button", { class: `menu-item${entry.danger ? " danger" : ""}`, type: "button", disabled: entry.disabled === true, attrs: { role: "menuitem", tabindex: "-1", ...(entry.title ? { title: entry.title } : {}) },
             on: { click: () => { close(); entry.run(); } } }, entry.icon ? glyph(entry.icon) : null, h("span", { text: entry.label }));
         items.push(button);
         menu.appendChild(button);

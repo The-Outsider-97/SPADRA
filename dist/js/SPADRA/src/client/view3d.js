@@ -7,14 +7,17 @@ import { cameraEye, cameraMatrices, centreOf, cross, featureEdges, HOME_VIEW, lo
 import { cssColor, rgba, hexRgb01, withAlpha } from "./palette.js";
 import { niceStep, snapToGrid, wallCentreShift } from "./geom2d.js";
 import { addLayerDialog } from "./dialogs.js";
+import { canMove, groundOffset, isStill, liftOffset, moveLabel } from "./element_move.js";
 import { downpipeComponentsDialog } from "./gutters.js";
 import { dragAngle, leafPoint, partOfFace } from "./assembly.js";
 import { MeasureTool } from "./measure_ui.js";
 import { regulationDialog } from "./regulation_ui.js";
-import { alertBox, alertDistance, alertColor } from "./regulation_alerts.js";
+import { ALERT_STYLE, alertBox, alertDistance, alertColor, alertFillAlpha } from "./regulation_alerts.js";
 import { meshArrays } from "./snapshot_render.js";
 import { VisualControls } from "./visual_ui.js";
 import { edgeOffsetFactor, EdgeRenderer, GlUnavailable, placeholderShadowTexture, ShadowPass } from "./visual_gl.js";
+import { cubeHit, paintViewCube } from "./view_cube.js";
+import { standardViews } from "./view_presets.js";
 import { edgePixels, FLAT_SHADOW_KEEP, MESH_FS, MESH_VS, MODE_LABEL, renderPlan } from "./visual_shading.js";
 const MM_PER = { mm: 1, cm: 10, m: 1000 };
 const MATERIAL_COLOR = {
@@ -61,12 +64,15 @@ export class ModelView {
     lineProgram = null;
     gridBuffer = null;
     axisBuffer = null; // the world X and Y axes on the ground: two lines, X then Y
-     alertBuffer = null;
-     alertSerial = -1;
-     alertMap = null;
-     alertBoxes = [];
+    alertBuffer = null;
+    alertSerial = -1;
+    alertMap = null;
+    alertBoxes = [];
     gridCount = 0;
     drawables = [];
+    /** The element being carried by its ✥ handle and how far, drawn as a dashed box until it is let go; ``cancelMove`` is set only during such a drag (Esc). */
+    moving = null;
+    cancelMove = null;
     bounds = null;
     sceneRevision = -1;
     /** Counts every time the drawn geometry is replaced (also for an animation frame, whose revision does not change): a shadow map is valid for one serial. */
@@ -276,8 +282,12 @@ export class ModelView {
             cancelAnimationFrame(this.frame);
             this.frame = 0;
         }
-        if (this.alertBuffer) { gl.deleteBuffer(this.alertBuffer); this.alertBuffer = null; }
-        this.alertBoxes = []; this.alertMap = null;
+        if (this.alertBuffer) {
+            gl.deleteBuffer(this.alertBuffer);
+            this.alertBuffer = null;
+        }
+        this.alertBoxes = [];
+        this.alertMap = null;
         this.disposeDrawables();
         this.shadow?.dispose();
         this.shadow = null;
@@ -438,13 +448,7 @@ export class ModelView {
             zoomAt(this.cam, Math.exp(e.deltaY * 0.0015), (x / this.width) * 2 - 1, 1 - (y / this.height) * 2, this.width, this.height, this.extent); // towards the pointer, not the middle
             this.draw();
         }, { passive: false });
-        c.addEventListener("pointerdown", (e) => {
-            c.setPointerCapture(e.pointerId);
-            c.focus(); // the overlay is what is clicked, so it takes the keyboard (Enter, Esc, Delete)
-            const [x, y] = this.pointer(e);
-            this.gesture = { x, y, button: e.button, moved: false, pan: this.panMode || e.button === 2 || e.button === 1, look: e.ctrlKey && !this.panMode && e.button === 0, pivot: this.orbitPivot() };
-            this.beginElementDrag(this.gesture, x, y, e);
-        });
+        c.addEventListener("pointerdown", (e) => this.press(c, e));
         c.addEventListener("pointermove", (e) => this.move(e));
         c.addEventListener("pointerup", (e) => { void this.up(e); });
         c.addEventListener("pointerleave", () => { this.hover = null; this.ground = null; this.openingAt = null; this.draw(); });
@@ -460,6 +464,35 @@ export class ModelView {
         });
         c.addEventListener("keydown", (e) => { void this.key(e); });
         this.canvas.addEventListener("keydown", (e) => { void this.key(e); });
+    }
+    press(c, e) {
+        c.setPointerCapture(e.pointerId);
+        c.focus(); // the overlay is what is clicked, so it takes the keyboard (Enter, Esc, Delete)
+        const [x, y] = this.pointer(e);
+        this.gesture = { x, y, button: e.button, moved: false, pan: this.panMode || e.button === 2 || e.button === 1, look: e.ctrlKey && !this.panMode && e.button === 0, pivot: this.orbitPivot() };
+        this.beginElementDrag(this.gesture, x, y, e);
+    }
+    /** A button that floats over the model is for clicking: a press that turns into a drag belongs to the view under it (orbit, or dragging the element). */
+    yieldDrags(button, view) {
+        button.addEventListener("pointerdown", (down) => {
+            if (down.button !== 0)
+                return;
+            const stop = () => {
+                window.removeEventListener("pointermove", watch, true);
+                window.removeEventListener("pointerup", stop, true);
+                window.removeEventListener("pointercancel", stop, true);
+            };
+            const watch = (e) => {
+                if (e.pointerId !== down.pointerId || Math.hypot(e.clientX - down.clientX, e.clientY - down.clientY) <= 4)
+                    return;
+                stop();
+                this.press(view, down); // from where the button was pressed; capturing the pointer also means the button gets no click
+                this.move(e);
+            };
+            window.addEventListener("pointermove", watch, true);
+            window.addEventListener("pointerup", stop, true);
+            window.addEventListener("pointercancel", stop, true);
+        });
     }
     move(e) {
         const [x, y] = this.pointer(e);
@@ -589,7 +622,10 @@ export class ModelView {
         const candidates = this.hitCandidates(x, y);
         if (tool === "select" && !e.shiftKey && !e.ctrlKey && !e.altKey) {
             const id = this.pickRegulation(x, y, candidates[0]?.distance ?? Infinity);
-            if (id) { await regulationDialog(this.store, id); return; }
+            if (id) {
+                await regulationDialog(this.store, id);
+                return;
+            }
         }
         // Alt+click cycles through *every* solid under this ray, including a wall
         // and its overlapping foundation. Nearest-surface selection is still the
@@ -643,6 +679,10 @@ export class ModelView {
     async key(e) {
         if (this.measure?.key(e)) {
             e.preventDefault();
+            return;
+        }
+        if (e.key === "Escape" && this.cancelMove) {
+            this.cancelMove();
             return;
         }
         if (e.key === "Escape") {
@@ -715,10 +755,12 @@ export class ModelView {
         const translation = d.base.map((v, i) => Math.round((v + (d.delta[i] ?? 0)) * 1e6) / 1e6);
         await this.store.animate("pose", { id: d.id, time: this.store.animTime, values: { translation } });
     }
-    /** The dragged element's box where it would be keyed, so the person sees the result before letting go. */
+    /** The dragged element's box where it would be keyed or moved to, so the person sees the result before letting go. */
     paintGhost(ctx, font, select) {
-        const d = this.gesture?.drag;
-        if (!d || d.delta.every((v) => v === 0))
+        const key = this.gesture?.drag;
+        const d = key ? { id: key.id, delta: key.delta, label: `Key at ${this.store.animTime.toFixed(2)} s: move ${key.delta.map((v) => v.toFixed(2)).join(", ")} m` }
+            : this.moving ? { id: this.moving.id, delta: this.moving.delta, label: moveLabel(this.moving.delta) } : null;
+        if (!d || isStill(d.delta))
             return;
         const mesh = this.drawables.find((o) => o.id === d.id);
         if (!mesh || mesh.verts.length === 0)
@@ -748,7 +790,7 @@ export class ModelView {
         ctx.setLineDash([]);
         const at = this.project(corner(7));
         if (at) {
-            const label = `Key at ${this.store.animTime.toFixed(2)} s: move ${d.delta.map((v) => v.toFixed(2)).join(", ")} m`;
+            const label = d.label;
             ctx.font = `12px ${font}`;
             const w = ctx.measureText(label).width + 10;
             ctx.fillStyle = this.css("--paper", "#fff");
@@ -1156,6 +1198,9 @@ export class ModelView {
         const leaves = this.drawables.find((d) => d.id === id && d.doorHandles.length > 0);
         if (leaves)
             this.syncDoorGrips(leaves);
+        const mover = this.drawables.find((d) => d.id === id && canMove(d.category));
+        if (mover)
+            this.syncMoveGrip(mover);
         const pipe = this.drawables.find((d) => d.id === id && d.category === "downpipe");
         if (pipe) {
             this.syncDownpipeGrip(pipe);
@@ -1177,6 +1222,7 @@ export class ModelView {
                 on: { click: (event) => { event.stopPropagation(); void addLayerDialog(this.store, id, item.category, side); } } });
             button.style.left = `${pos[0]}px`;
             button.style.top = `${pos[1]}px`;
+            this.yieldDrags(button, this.overlay);
             this.layerControls.appendChild(button);
         }
         if (item.ridgeHandle) {
@@ -1214,6 +1260,86 @@ export class ModelView {
                 this.layerControls.appendChild(grip);
             }
         }
+    }
+    /** A ✥ handle under the selected element: drag it along the ground and the whole element moves (Shift: up and down), a dashed box showing where it will
+     *  land; letting go is one undoable ``model.move``, Esc drops it. Steps follow the status bar's grid snap. The server refuses what cannot move alone. */
+    syncMoveGrip(item) {
+        if (!item.verts.length)
+            return;
+        const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+        for (const v of item.verts)
+            for (let i = 0; i < 3; i++) {
+                lo[i] = Math.min(lo[i] ?? 0, v[i] ?? 0);
+                hi[i] = Math.max(hi[i] ?? 0, v[i] ?? 0);
+            }
+        const anchor = [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, lo[2]];
+        const home = this.project(anchor);
+        if (!home || home[0] < 8 || home[1] < 8 || home[0] > this.width - 8 || home[1] > this.height - 8)
+            return;
+        const grip = h("button", { class: "ridge-grip move-grip", type: "button", text: "✥",
+            attrs: { "aria-label": `Move ${item.name}`, title: "Drag to move along the ground (Shift: up and down, Esc: cancel)" } });
+        grip.style.left = `${home[0]}px`;
+        grip.style.top = `${home[1]}px`;
+        this.layerControls.append(grip);
+        const step = () => this.store.snapGrid ? (this.store.gridSpacingMm ?? 100) / 1000 : null;
+        let from = null;
+        const finish = () => {
+            from = null;
+            this.moving = null;
+            this.cancelMove = null;
+            grip.style.left = `${home[0]}px`;
+            grip.style.top = `${home[1]}px`;
+            grip.title = "Drag to move along the ground (Shift: up and down, Esc: cancel)";
+            this.paintOverlay();
+        };
+        grip.addEventListener("pointerdown", (e) => {
+            if (e.button !== 0)
+                return;
+            e.preventDefault();
+            e.stopPropagation();
+            const [x, y] = this.pointer(e);
+            const ray = this.rayAt(x, y), p = ray ? rayPlaneZ(ray, anchor[2]) : null;
+            if (!p)
+                return;
+            grip.setPointerCapture(e.pointerId);
+            from = { ground: [p[0], p[1]], y };
+            this.moving = { id: item.id, delta: [0, 0, 0] };
+            this.cancelMove = finish;
+        });
+        grip.addEventListener("pointermove", (e) => {
+            if (!from || !this.moving)
+                return;
+            const [x, y] = this.pointer(e);
+            let delta;
+            if (e.shiftKey) {
+                const perPixel = (2 * this.cam.distance * Math.tan(Math.PI / 8)) / Math.max(1, this.height);
+                delta = liftOffset(from.y - y, perPixel, step());
+            }
+            else {
+                const ray = this.rayAt(x, y), p = ray ? rayPlaneZ(ray, anchor[2]) : null;
+                if (!p)
+                    return;
+                delta = groundOffset(from.ground, [p[0], p[1]], step());
+            }
+            this.moving.delta = delta;
+            const q = this.project([anchor[0] + delta[0], anchor[1] + delta[1], anchor[2] + delta[2]]);
+            if (q) {
+                grip.style.left = `${q[0]}px`;
+                grip.style.top = `${q[1]}px`;
+            }
+            grip.title = `${moveLabel(delta)} — release to apply`;
+            this.paintOverlay();
+        });
+        grip.addEventListener("pointerup", (e) => {
+            if (!from || !this.moving)
+                return;
+            const delta = this.moving.delta;
+            grip.releasePointerCapture(e.pointerId);
+            finish();
+            if (!isStill(delta))
+                void this.store.run("model.move", { id: item.id, dx: delta[0], dy: delta[1], dz: delta[2] });
+        });
+        grip.addEventListener("pointercancel", finish);
     }
     /** Direct downpipe-length edit: only the free bottom endpoint moves.
      *  Projected world Z supplies the drag axis; the gutter-attached top never
@@ -1555,80 +1681,126 @@ export class ModelView {
         this.paintRegulationBoxes();
         this.lastRender = { mode: visual.mode, shadows: !!shadowTex, edgePx: plan.edges ? widthPx : 0, shadowDraws: this.shadowDraws };
     }
-     updateRegulationBoxes() {
-    const map = this.store.regulationHighlights;
-    if (this.alertSerial === this.sceneSerial && this.alertMap === map) return;
-    this.alertSerial = this.sceneSerial; this.alertMap = map; this.alertBoxes = [];
-    const gl = this.gl;
-    if (!gl || !this.alertBuffer || !map.size) return;
-    const positions = [];
-    for (const d of this.drawables) {
-      const kind = map.get(d.id); if (!kind) continue;
-      const box = alertBox(d.verts); if (!box) continue;
-      this.alertBoxes.push({ id: d.id, kind, box, first: positions.length / 3 });
-      positions.push(...box.triangles, ...box.edges);
+    updateRegulationBoxes() {
+        const map = this.store.regulationHighlights;
+        if (this.alertSerial === this.sceneSerial && this.alertMap === map)
+            return;
+        this.alertSerial = this.sceneSerial;
+        this.alertMap = map;
+        this.alertBoxes = [];
+        const gl = this.gl;
+        if (!gl || !this.alertBuffer || !map.size)
+            return;
+        const positions = [];
+        // One box per flagged element, however many drawables it is made of: two boxes on one element would add their opacity.
+        const parts = new Map();
+        for (const d of this.drawables) {
+            if (!map.has(d.id))
+                continue;
+            const verts = parts.get(d.id) ?? [];
+            for (const v of d.verts)
+                verts.push(v);
+            parts.set(d.id, verts);
+        }
+        for (const [id, verts] of parts) {
+            const kind = map.get(id), box = kind ? alertBox(verts) : null;
+            if (!kind || !box)
+                continue;
+            this.alertBoxes.push({ id, kind, box, first: positions.length / 3 });
+            for (const v of box.triangles)
+                positions.push(v);
+            for (const v of box.edges)
+                positions.push(v);
+        }
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.alertBuffer);
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(positions), gl.STATIC_DRAW);
     }
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.alertBuffer);
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(positions), gl.STATIC_DRAW);
-  }
-
-     pickRegulation(x, y, nearest) {
-    if (this.clean) return null;
-    this.updateRegulationBoxes();
-    const ray = this.rayAt(x, y); if (!ray) return null;
-    let id = null, best = nearest + 1e-6;
-    for (const item of this.alertBoxes) {
-      const distance = alertDistance(ray.origin, ray.dir, item.box);
-      if (distance !== null && distance < best) { id = item.id; best = distance; }
+    pickRegulation(x, y, nearest) {
+        if (this.clean)
+            return null;
+        this.updateRegulationBoxes();
+        const ray = this.rayAt(x, y);
+        if (!ray)
+            return null;
+        let id = null, best = nearest + 1e-6;
+        for (const item of this.alertBoxes) {
+            const distance = alertDistance(ray.origin, ray.dir, item.box);
+            if (distance !== null && distance < best) {
+                id = item.id;
+                best = distance;
+            }
+        }
+        return id;
     }
-    return id;
-  }
-
-     paintRegulationBoxes() {
-    if (this.clean) return;
-    this.updateRegulationBoxes();
-    const gl = this.gl, m = this.matrices, program = this.lineProgram;
-    if (!gl || !m || !program || !this.alertBuffer || !this.alertBoxes.length) return;
-    gl.useProgram(program);
-    gl.uniformMatrix4fv(gl.getUniformLocation(program, "u_vp"), false, m.viewProjection);
-    const pos = gl.getAttribLocation(program, "a_pos"), color = gl.getUniformLocation(program, "u_color");
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.alertBuffer); gl.enableVertexAttribArray(pos);
-    gl.vertexAttribPointer(pos, 3, gl.FLOAT, false, 0, 0);
-    const blended = gl.isEnabled(gl.BLEND), culled = gl.isEnabled(gl.CULL_FACE), offset = gl.isEnabled(gl.POLYGON_OFFSET_FILL);
-    const depthMask = gl.getParameter(gl.DEPTH_WRITEMASK);
-    gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-    gl.depthMask(false); gl.enable(gl.CULL_FACE); gl.disable(gl.POLYGON_OFFSET_FILL);
-    try {
-      for (const item of this.alertBoxes) {
-        const [r,g,b] = this.parseColor(alertColor(item.kind));
-        gl.uniform4f(color, r,g,b,0.22);
-        gl.drawArrays(gl.TRIANGLES, item.first, item.box.triangles.length / 3);
-        gl.uniform4f(color, r,g,b,0.95);
-        gl.drawArrays(gl.LINES, item.first + item.box.triangles.length / 3, item.box.edges.length / 3);
-      }
-    } finally {
-      gl.depthMask(depthMask);
-      if (!blended) gl.disable(gl.BLEND);
-      if (!culled) gl.disable(gl.CULL_FACE);
-      if (offset) gl.enable(gl.POLYGON_OFFSET_FILL);
+    paintRegulationBoxes() {
+        if (this.clean)
+            return;
+        this.updateRegulationBoxes();
+        const gl = this.gl, m = this.matrices, program = this.lineProgram;
+        if (!gl || !m || !program || !this.alertBuffer || !this.alertBoxes.length)
+            return;
+        gl.useProgram(program);
+        gl.uniformMatrix4fv(gl.getUniformLocation(program, "u_vp"), false, m.viewProjection);
+        const pos = gl.getAttribLocation(program, "a_pos"), color = gl.getUniformLocation(program, "u_color");
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.alertBuffer);
+        gl.enableVertexAttribArray(pos);
+        gl.vertexAttribPointer(pos, 3, gl.FLOAT, false, 0, 0);
+        const blended = gl.isEnabled(gl.BLEND), culled = gl.isEnabled(gl.CULL_FACE), offset = gl.isEnabled(gl.POLYGON_OFFSET_FILL);
+        const depthMask = gl.getParameter(gl.DEPTH_WRITEMASK), depthFunc = gl.getParameter(gl.DEPTH_FUNC);
+        gl.enable(gl.BLEND);
+        gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+        gl.depthMask(false);
+        gl.enable(gl.CULL_FACE);
+        gl.disable(gl.POLYGON_OFFSET_FILL);
+        try {
+            for (const item of this.alertBoxes) {
+                const [r, g, b] = this.parseColor(alertColor(item.kind));
+                gl.uniform4f(color, r, g, b, alertFillAlpha());
+                gl.drawArrays(gl.TRIANGLES, item.first, item.box.triangles.length / 3);
+                // A door or window sits inside its wall, which would hide the whole outline: the hidden part is drawn first, fainter, then the part in sight.
+                const edges = [gl.LINES, item.first + item.box.triangles.length / 3, item.box.edges.length / 3];
+                gl.depthFunc(gl.ALWAYS);
+                gl.uniform4f(color, r, g, b, ALERT_STYLE.hiddenAlpha);
+                gl.drawArrays(...edges);
+                gl.depthFunc(depthFunc);
+                gl.uniform4f(color, r, g, b, ALERT_STYLE.outlineAlpha);
+                gl.drawArrays(...edges);
+            }
+        }
+        finally {
+            gl.depthMask(depthMask);
+            gl.depthFunc(depthFunc);
+            if (!blended)
+                gl.disable(gl.BLEND);
+            if (!culled)
+                gl.disable(gl.CULL_FACE);
+            if (offset)
+                gl.enable(gl.POLYGON_OFFSET_FILL);
+        }
     }
-  }
-
-     paintRegulationLegend(ctx, font, ink) {
-    if (this.clean || !this.alertBoxes.length) return;
-    const kinds = new Set(this.alertBoxes.map(a => a.kind));
-    const labels = [["verified_rule","Rule-checked flag"],["screening","Unverified screening flag"]];
-    ctx.save(); ctx.font = "12px " + font; ctx.textAlign = "right"; ctx.textBaseline = "bottom";
-    let y = this.height - 16;
-    for (const [kind,label] of labels) if (kinds.has(kind)) {
-      const line = label + " · click to inspect; Ctrl+click to select", width = ctx.measureText(line).width;
-      ctx.fillStyle = this.css("--paper", "#fff"); ctx.fillRect(this.width-width-26,y-16,width+20,18);
-      ctx.fillStyle = alertColor(kind); ctx.fillRect(this.width-width-22,y-11,8,8);
-      ctx.fillStyle = ink; ctx.fillText(line,this.width-8,y); y -= 20;
+    paintRegulationLegend(ctx, font, ink) {
+        if (this.clean || !this.alertBoxes.length)
+            return;
+        const kinds = new Set(this.alertBoxes.map(a => a.kind));
+        const labels = [["verified_rule", ALERT_STYLE.labels.verified_rule], ["screening", ALERT_STYLE.labels.screening]];
+        ctx.save();
+        ctx.font = "12px " + font;
+        ctx.textAlign = "right";
+        ctx.textBaseline = "bottom";
+        let y = this.height - 16;
+        for (const [kind, label] of labels)
+            if (kinds.has(kind)) {
+                const line = `${label} · ${ALERT_STYLE.hint}`, width = ctx.measureText(line).width;
+                ctx.fillStyle = this.css("--paper", "#fff");
+                ctx.fillRect(this.width - width - 26, y - 16, width + 20, 18);
+                ctx.fillStyle = alertColor(kind);
+                ctx.fillRect(this.width - width - 22, y - 11, 8, 8);
+                ctx.fillStyle = ink;
+                ctx.fillText(line, this.width - 8, y);
+                y -= 20;
+            }
+        ctx.restore();
     }
-    ctx.restore();
-  }
-
     project(p) {
         if (!this.matrices)
             return null;
@@ -1828,64 +2000,13 @@ export class ModelView {
             ctx.fillText(name, o[0] + dx * 1.3, o[1] + dy * 1.3);
         }
     }
-    /** The view cube, top-right. Click a face to look straight at it. */
+    /** The view cube, top-right. Click a face to look straight at it. Drawn by the module Modeller shares (view_cube.ts) from the shared view table (view_presets.ts). */
     paintCube(ctx, font, ink) {
         if (!this.matrices)
             return;
-        const cx = this.width - 70, cy = 74, s = 24;
-        const rot = this.matrices.view;
-        const faces = [
-            { name: "Front", n: [0, -1, 0], u: [1, 0, 0], v: [0, 0, 1], yaw: 0, pitch: 0 },
-            { name: "Back", n: [0, 1, 0], u: [-1, 0, 0], v: [0, 0, 1], yaw: Math.PI, pitch: 0 },
-            { name: "Right", n: [1, 0, 0], u: [0, 1, 0], v: [0, 0, 1], yaw: Math.PI / 2, pitch: 0 },
-            { name: "Left", n: [-1, 0, 0], u: [0, -1, 0], v: [0, 0, 1], yaw: -Math.PI / 2, pitch: 0 },
-            { name: "Top", n: [0, 0, 1], u: [1, 0, 0], v: [0, 1, 0], yaw: 0, pitch: PITCH_LIMIT },
-            { name: "Bottom", n: [0, 0, -1], u: [1, 0, 0], v: [0, -1, 0], yaw: 0, pitch: -PITCH_LIMIT },
-        ];
-        const rotate = (p) => {
-            const g = (i) => rot[i] ?? 0;
-            return [g(0) * p[0] + g(4) * p[1] + g(8) * p[2], g(1) * p[0] + g(5) * p[1] + g(9) * p[2], g(2) * p[0] + g(6) * p[1] + g(10) * p[2]];
-        };
-        const visible = faces.map((f) => ({ f, depth: rotate(f.n)[2] })).filter((x) => x.depth > 0.01).sort((a, b) => a.depth - b.depth);
-        this.cubeFaces = [];
-        ctx.font = `600 10px ${font}`;
-        ctx.textAlign = "center";
-        ctx.textBaseline = "middle";
-        for (const { f, depth } of visible) {
-            const corner = (su, sv) => {
-                const w = [f.n[0] + su * f.u[0] + sv * f.v[0], f.n[1] + su * f.u[1] + sv * f.v[1], f.n[2] + su * f.u[2] + sv * f.v[2]];
-                const r = rotate(w);
-                return [cx + r[0] * s, cy - r[1] * s];
-            };
-            const poly = [corner(-1, -1), corner(1, -1), corner(1, 1), corner(-1, 1)];
-            this.cubeFaces.push({ name: f.name, poly, yaw: f.yaw, pitch: f.pitch });
-            ctx.beginPath();
-            poly.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
-            ctx.closePath();
-            ctx.fillStyle = `rgba(255,255,255,${0.55 + 0.35 * depth})`;
-            ctx.fill();
-            ctx.strokeStyle = this.css("--border", "#999999");
-            ctx.lineWidth = 1;
-            ctx.stroke();
-            const c = corner(0, 0);
-            ctx.fillStyle = ink;
-            ctx.fillText(f.name, c[0], c[1]);
-        }
-        this.cubeFaces.reverse(); // hit-test the nearest face first
+        this.cubeFaces = paintViewCube(ctx, this.matrices.view, this.width, { font, ink, border: this.css("--border", "#999999") }, standardViews(PITCH_LIMIT));
     }
-    cubeHit(x, y) {
-        for (const f of this.cubeFaces) {
-            let inside = false;
-            for (let i = 0, j = f.poly.length - 1; i < f.poly.length; j = i++) {
-                const [xi, yi] = f.poly[i], [xj, yj] = f.poly[j];
-                if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi)
-                    inside = !inside;
-            }
-            if (inside)
-                return f;
-        }
-        return null;
-    }
+    cubeHit(x, y) { return cubeHit(this.cubeFaces, x, y); }
     /** For tests: how many triangles are being drawn, and the camera, without touching GL state. */
     get stats() {
         return { objects: this.drawables.length, triangles: this.drawables.reduce((n, d) => n + d.triCount / 3, 0), webgl: !!this.gl };

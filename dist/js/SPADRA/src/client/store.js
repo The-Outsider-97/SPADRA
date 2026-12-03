@@ -89,6 +89,8 @@ export class Store {
     /** What the next wall will be: height in metres, thickness in millimetres, and which line the drawn path is: the wall's near face (the right-hand one looking along
      *  the path), its centre, or its far face, plus an offset in millimetres toward the far side. Shared by the 2D and 3D wall tools. */
     wallOptions = { height: 3.2, thickness: 250, reference: "centre", offset: 0 };
+    /** What the next dimension will be: its direction, whether it is a continuous chain, and whether a chain gets an overall dimension. */
+    dimensionOptions = { orientation: "aligned", chain: false, overall: true };
     /** One roof creation specification shared by plan and 3D modeling tools. */
     roofOptions = { kind: "flat", pitch: 30, thickness: 200 };
     /** What the Extrude, Void and Sweep tools make: depth and base in metres above the level, the sweep's profile in millimetres. */
@@ -111,10 +113,10 @@ export class Store {
     /** Which file conversions this installation can do (asked once per project load). */
     interop = null;
     check = null;
-     regulationReport = null;
-     regulationProject = null;
-     regulationGeneration = 0;
-     regulationMap = new Map();
+    regulationReport = null;
+    regulationProject = null;
+    regulationGeneration = 0;
+    regulationMap = new Map();
     emptyRegulationMap = new Map();
     get regulationHighlights() {
         return this.project && this.regulationProject === this.project.id && this.regulationReport?.revision === this.project.revision ? this.regulationMap : this.emptyRegulationMap;
@@ -721,33 +723,36 @@ export class Store {
             toast(error instanceof ApiError ? error.friendly : "Could not read the properties.", { kind: "error" });
         }
     }
-     clearRegulation() {
+    clearRegulation() {
         this.regulationGeneration++;
         this.regulationProject = null;
         this.regulationReport = null;
         this.regulationMap = new Map();
     }
-
     async refreshRegulations() {
         await this.loadRegulation();
         this.changed.emit();
     }
-
-     async loadRegulation() {
+    async loadRegulation() {
         const project = this.project;
-        if (!project) { this.clearRegulation(); return; }
+        if (!project) {
+            this.clearRegulation();
+            return;
+        }
         const generation = ++this.regulationGeneration;
         try {
-          const bundle = await this.api.get("/regulation");
-          if (generation !== this.regulationGeneration || this.project?.id !== project.id || this.project.revision !== project.revision) return;
-          this.regulationProject = project.id;
-          this.regulationReport = bundle.report;
-          this.regulationMap = regulationAlerts(bundle.report, project.revision);
-        } catch {
-          if (generation === this.regulationGeneration) this.clearRegulation();
+            const bundle = await this.api.get("/regulation");
+            if (generation !== this.regulationGeneration || this.project?.id !== project.id || this.project.revision !== project.revision)
+                return;
+            this.regulationProject = project.id;
+            this.regulationReport = bundle.report;
+            this.regulationMap = regulationAlerts(bundle.report, project.revision);
+        }
+        catch {
+            if (generation === this.regulationGeneration)
+                this.clearRegulation();
         }
     }
-
     async loadCheck() {
         await this.loadRegulation();
         this.check = await this.guard(() => this.api.get("/check"));
