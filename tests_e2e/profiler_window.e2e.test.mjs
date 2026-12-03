@@ -43,7 +43,7 @@ const root = () => page.locator(".pf-root");
 const box = async (locator) => (await locator.boundingBox());
 const near = (a, b, tolerance, what) => assert.ok(Math.abs(a - b) <= tolerance, `${what}: ${a} is not within ${tolerance} of ${b}`);
 const state = () => root().getAttribute("data-state");
-const menuTab = (name) => page.getByRole("tab", { name, exact: true });
+const menuTab = (name) => page.getByRole("tablist", { name: "Menu" }).getByRole("tab", { name, exact: true });   // Profiler has tabs of its own
 
 /** Open Profiler from Plug-ins and start a new profile in the dialog that comes first. */
 async function openProfiler() {
@@ -139,6 +139,9 @@ describe("the Profiler pop-up window", () => {
 
   it("minimizes to a small bar that keeps the profile, and the model behind is free to use", async () => {
     const before = await box(root());
+    // Chromium anti-aliases a canvas's very first backing store a shade differently from every later one, so the reference picture is taken after one round.
+    await root().getByRole("button", { name: "Minimize Profiler" }).click(); await settle();
+    await root().getByRole("button", { name: "Restore Profiler" }).click(); await settle(500);
     const drawing = await page.locator(".pf-canvas canvas").evaluate((c) => c.toDataURL());
     await root().getByRole("button", { name: "Minimize Profiler" }).click(); await settle();
     assert.equal(await state(), "min");
@@ -231,6 +234,10 @@ describe("the Profiler pop-up window", () => {
   });
 
   it("keeps keys apart: typing in Profiler does not drive SPADRA behind it, and keys in SPADRA do not drive Profiler", async () => {
+    // The tests above left the window in the top left corner, over SPADRA's menu: drag it down and right, as a person would, to reach the menu behind.
+    const grab = await box(root().locator(".pf-title"));
+    await page.mouse.move(grab.x + 10, grab.y + grab.height / 2); await page.mouse.down();
+    await page.mouse.move(grab.x + 310, grab.y + grab.height / 2 + 150, { steps: 6 }); await page.mouse.up(); await settle(200);
     await menuTab("Insert").click(); await settle(150);
     const pressedBefore = await page.locator(".ribbon .tool[aria-pressed=true]").allTextContents();
     await page.locator(".pf-canvas canvas").click({ position: { x: 40, y: 40 } });
@@ -263,6 +270,9 @@ describe("the Profiler pop-up window", () => {
     for (const text of ["line", "0,0", "100,50"]) { await cmd.fill(text); await cmd.press("Enter"); await settle(250); }
     await cmd.press("Escape");
     await page.waitForFunction(() => document.querySelector(".pf-title .chip")?.textContent === "Unsaved");
+    // The reference picture is taken on a rebuilt canvas, with the pointer off it, as the picture it is compared with will be.
+    await root().getByRole("button", { name: "Minimize Profiler" }).click(); await settle();
+    await root().getByRole("button", { name: "Restore Profiler" }).click(); await settle(500);
     const drawing = await page.locator(".pf-canvas canvas").evaluate((c) => c.toDataURL());
     await root().getByRole("button", { name: "Minimize Profiler" }).click(); await settle();
     assert.equal(await root().locator(".pf-title .chip").textContent(), "Unsaved");
@@ -278,7 +288,10 @@ describe("the Profiler pop-up window", () => {
     // and it opens again, as a fresh pop-up
     await openProfiler();
     assert.equal(await state(), "normal");
-    await root().getByRole("button", { name: "Close Profiler" }).click(); await settle(500);
+    // a profile started from a template has never been saved, so closing it asks too
+    await root().getByRole("button", { name: "Close Profiler" }).click(); await dialog.waitFor();
+    assert.match(await dialog.textContent(), /unsaved changes/);
+    await dialog.getByRole("button", { name: "Discard changes" }).click(); await settle(500);
     assert.equal(await root().count(), 0);
   });
 

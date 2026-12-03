@@ -169,7 +169,10 @@ test("switching mode keeps the camera and the selection and does not reload the 
   const after = await page.evaluate(() => ({ cam: JSON.stringify(H.view.cam), sel: JSON.stringify([...(H.store.selection ?? [])]), gets: H.state.gets.slice(), posts: H.state.posts.length }));
   assert.equal(after.cam, before.cam);
   assert.equal(after.sel, before.sel);
-  assert.ok(after.gets.slice(before.gets).every((p) => p === "/project/tree"), `only the tree is fetched after the first load, got ${after.gets.slice(before.gets)}`);
+  // A view setting is a new revision, so the tree (which carries it) and the revision-fenced regulation alerts are read again; the scene never is.
+  const reads = after.gets.slice(before.gets);
+  assert.ok(reads.every((p) => p === "/project/tree" || p === "/regulation"), `only the tree and the regulation alerts are read again, got ${reads}`);
+  assert.equal(reads.filter((p) => p === "/regulation").length, reads.filter((p) => p === "/project/tree").length, "once per accepted change, no more");
 });
 
 test("the Display control is one small button in the top right until opened, and it never covers the middle or the lower half of the view", async () => {

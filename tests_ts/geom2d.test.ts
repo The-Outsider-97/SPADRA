@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { grips, closedPolylinePoints, closedLoop, alongFrom, angleBetween, polygonsBounds, rotateAbout, roundAngle, wallBand, wallCentreShift, distToSegment, entityBounds, formatDimension, pointInPolygon, polygonDistance, entityDistance, fitBox, insideBox, niceStep, normaliseRect, orthoConstrain, segmentIntersection, snapPoint } from "../src/client/geom2d.js";
+import { dimensionFrame, grips, shiftedDimension, closedPolylinePoints, closedLoop, alongFrom, angleBetween, polygonsBounds, rotateAbout, roundAngle, wallBand, wallCentreShift, distToSegment, entityBounds, formatDimension, pointInPolygon, polygonDistance, entityDistance, fitBox, insideBox, niceStep, normaliseRect, orthoConstrain, segmentIntersection, snapPoint } from "../src/client/geom2d.js";
 import type { Entity } from "../src/client/types.js";
 
 const line = (id: string, a: [number, number], b: [number, number]): Entity => ({ id, kind: "line", layer: "0", geometry: { start: a, end: b } });
@@ -161,16 +161,17 @@ describe("closed polylines", () => {
   });
 });
 
-describe("aligned dimension line grips", () => {
+describe("dimension line grips", () => {
   const dim = (p1: [number, number], p2: [number, number], dimline_point: [number, number]): Entity =>
     ({ id: "dim", kind: "dimension", layer: "0", geometry: { dim_type: "aligned", p1, p2, dimline_point }, text: "unchanged" });
+  const lineGrip = (e: Entity) => grips(e).find((g) => g.constrain)!;
   const near = (actual: unknown, expected: number[]): void => {
     assert.ok(Array.isArray(actual));
     assert.equal(actual.length, expected.length);
     actual.forEach((v, i) => assert.ok(Math.abs(v - expected[i]!) < 1e-9));
   };
   it("moves a horizontal dimension across its references without moving its anchors", () => {
-    const g = grips(dim([0, 0], [10, 0], [3, 4]))[0]!;
+    const g = lineGrip(dim([0, 0], [10, 0], [3, 4]));
     assert.deepEqual(g.at, [5, 4]);
     near(g.constrain!([100, -2]), [5, -2]);
     assert.deepEqual(g.geometry([100, -2]), { p1: [0, 0], p2: [10, 0], dimline_point: [3, -2] });
@@ -179,27 +180,82 @@ describe("aligned dimension line grips", () => {
     assert.deepEqual(preview.primitives?.map(p => [p.start, p.end]), [[[0, 0], [0, -2]], [[0, -2], [10, -2]], [[10, 0], [10, -2]]]);
   });
   it("constrains a vertical dimension horizontally", () => {
-    const g = grips(dim([0, 0], [0, 10], [3, 8]))[0]!;
+    const g = lineGrip(dim([0, 0], [0, 10], [3, 8]));
     near(g.at, [3, 5]);
     near(g.constrain!([-2, 500]), [-2, 5]);
     near(g.geometry([-2, 500]).dimline_point, [-2, 8]);
   });
   it("projects an inclined dimension drag onto its local perpendicular", () => {
-    const g = grips(dim([0, 0], [4, 3], [2, 1.5]))[0]!;
+    const g = lineGrip(dim([0, 0], [4, 3], [2, 1.5]));
     const p: [number, number] = [g.at[0] + 4 - 6, g.at[1] + 3 + 8];
     near(g.constrain!(p), [g.at[0] - 6, g.at[1] + 8]);
     near(g.geometry(p).dimline_point, [-4, 9.5]);
   });
   it("does not move the dimension for tangential or nonfinite input", () => {
-    const g = grips(dim([0, 0], [10, 0], [3, 4]))[0]!;
+    const g = lineGrip(dim([0, 0], [10, 0], [3, 4]));
     near(g.geometry([100, 4]).dimline_point, [3, 4]);
     near(g.geometry([Infinity, 0]).dimline_point, [3, 4]);
   });
-  it("does not expose a grip for degenerate, nonfinite or nonaligned dimensions", () => {
-    assert.equal(grips(dim([0, 0], [0, 0], [1, 1])).length, 0);
-    assert.equal(grips(dim([0, 0], [Infinity, 0], [1, 1])).length, 0);
+  it("does not expose a line grip for degenerate, nonfinite or nonaligned dimensions", () => {
+    assert.equal(grips(dim([0, 0], [0, 0], [1, 1])).find((g) => g.constrain), undefined);
+    assert.equal(grips(dim([0, 0], [Infinity, 0], [1, 1])).find((g) => g.constrain), undefined);
     const e = dim([0, 0], [5, 0], [2, 3]);
     e.geometry.dim_type = "angular";
     assert.equal(grips(e).length, 0);
+  });
+});
+
+describe("linear dimensions and chains", () => {
+  const linear = (p1: [number, number], p2: [number, number], dimline_point: [number, number], angle: number, extra: Partial<Entity> = {}): Entity =>
+    ({ id: "d", kind: "dimension", layer: "0", geometry: { dim_type: "linear", p1, p2, dimline_point, angle }, text: "5000", ...extra });
+  const lineGrip = (e: Entity) => grips(e).find((g) => g.constrain)!;
+  const close = (a: number, b: number): void => assert.ok(Math.abs(a - b) < 1e-9, `${a} vs ${b}`);
+  it("keeps a horizontal dimension to the vertical, to either side, and leaves its references alone", () => {
+    const g = lineGrip(linear([0, 0], [5000, 0], [100, 800], 0));
+    close(g.at[0], 2500); close(g.at[1], 800);
+    for (const wanted of [-300, 1500]) {
+      const out = g.geometry([9999, wanted]) as { p1: number[]; p2: number[]; dimline_point: number[] };
+      assert.deepEqual(out.p1, [0, 0]); assert.deepEqual(out.p2, [5000, 0]);
+      close(out.dimline_point[0]!, 100); close(out.dimline_point[1]!, wanted);
+      const held = g.constrain!([9999, wanted]); close(held[0], g.at[0]); close(held[1], wanted);
+    }
+  });
+  it("keeps a vertical dimension to the horizontal", () => {
+    const g = lineGrip(linear([0, 0], [0, 4000], [700, 50], Math.PI / 2));
+    const out = g.geometry([-250, 12345]) as { dimline_point: number[] };
+    close(out.dimline_point[0]!, -250); close(out.dimline_point[1]!, 50);
+  });
+  it("moves an inclined linear dimension along its own perpendicular", () => {
+    const th = Math.PI / 6, n: [number, number] = [-Math.sin(th), Math.cos(th)];
+    const g = lineGrip(linear([0, 0], [3000 * Math.cos(th), 3000 * Math.sin(th)], [0, 0], th));
+    const out = g.geometry([g.at[0] + n[0] * 400 + Math.cos(th) * 777, g.at[1] + n[1] * 400 + Math.sin(th) * 777]) as { dimline_point: number[] };
+    close(out.dimline_point[0]!, n[0] * 400); close(out.dimline_point[1]!, n[1] * 400);
+  });
+  it("does not change the dimension when the pointer is only dragged along the line or is not a number", () => {
+    const g = lineGrip(linear([0, 0], [5000, 0], [100, 800], 0));
+    assert.deepEqual((g.geometry([4000, 800]) as { dimline_point: number[] }).dimline_point, [100, 800]);
+    assert.deepEqual((g.geometry([NaN, NaN]) as { dimline_point: number[] }).dimline_point, [100, 800]);
+    assert.equal(g.delta!([4000, 800]), 0);
+  });
+  it("shifts every dimension of a chain by the same amount, so the segments keep their boundaries", () => {
+    const a = linear([0, 0], [2000, 0], [0, 600], 0), b = { ...linear([2000, 0], [5000, 0], [0, 600], 0), id: "e" };
+    const g = lineGrip(a), shift = g.delta!([1000, 900]);
+    close(shift, 300);
+    const [pa, pb] = [shiftedDimension(a, shift), shiftedDimension(b, shift)];
+    assert.deepEqual(pa.geometry["p2"], pb.geometry["p1"]);                                  // the shared reference is untouched
+    close((pa.geometry["dimline_point"] as number[])[1]!, 900); close((pb.geometry["dimline_point"] as number[])[1]!, 900);
+    assert.equal(pa.text, "5000");                                                           // the figure is never recomputed by a move
+  });
+  it("gives the preview of a move its witness lines and dimension line from the unchanged references", () => {
+    const e = linear([0, 0], [5000, 0], [0, 800], 0), p = shiftedDimension(e, -1000);
+    const lines = (p.primitives ?? []).map((q) => [q.start, q.end]);
+    assert.deepEqual(lines, [[[0, 0], [0, -200]], [[0, -200], [5000, -200]], [[5000, 0], [5000, -200]]]);
+  });
+  it("knows no direction for a degenerate aligned dimension or a linear one with a bad angle", () => {
+    assert.equal(dimensionFrame({ dim_type: "aligned", p1: [1, 1], p2: [1, 1] }), null);
+    assert.equal(dimensionFrame({ dim_type: "linear", p1: [0, 0], p2: [1, 0], angle: NaN }), null);
+    assert.equal(dimensionFrame({ dim_type: "angular" }), null);
+    const e = linear([0, 0], [5, 0], [0, 1], 0);
+    assert.equal(shiftedDimension(e, Infinity), e);
   });
 });

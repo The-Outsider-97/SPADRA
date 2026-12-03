@@ -203,7 +203,8 @@ it("draws a visible model reference polyline on a level and drags it as one elem
   await reload();
   await page.getByRole("tab", { name: "Modifier", exact: true }).click();
   await page.getByRole("button", { name: "Reference Polyline", exact: true }).click();
-  for (const point of [[1000, 1000], [2000, 1000], [2000, 1800]]) await clickAt(point);
+  // Between the grid lines the earlier tests left at whole metres: a grid drawn along the segment would hide the colour this test looks for.
+  for (const point of [[1300, 1400], [2300, 1400], [2300, 2200]]) await clickAt(point);
   await page.keyboard.press("Enter");
   await settle();
   const before = (await drawing()).model.find(w => w.category === "reference_polyline");

@@ -252,7 +252,10 @@ describe("making an animation", () => {
 
   it("drags the selected element in the 3D view to key where it goes (and orbits when the option is off)", ifAvailable(async () => {
     await page.getByRole("button", { name: "Select", exact: true }).first().click();
-    await click3d([2, 3, 1.5]);                                                                         // wall B
+    await page.keyboard.press("Escape"); await settle();
+    await click3d([2.8, 3, 1.5]);                                     // wall B, beside the "+" (add layer) button in the middle of its selected face
+    assert.deepEqual(await overlay().evaluate((el) => el.spadraView.store.selection?.ids), [wallB]);
+    assert.equal(await page.locator("dialog[open]").count(), 0);
     await page.locator(".tl-scrub").evaluate((el) => { el.value = "1"; el.dispatchEvent(new Event("input", { bubbles: true })); }); await settle();
     const eye = await overlay().evaluate((el) => JSON.stringify(el.spadraView.cam));
     const box = await overlay().boundingBox();
@@ -262,7 +265,6 @@ describe("making an animation", () => {
     assert.notEqual(await overlay().evaluate((el) => JSON.stringify(el.spadraView.cam)), eye, "orbited");
     assert.equal((await keyTimes(wallB, "translation")).length, 0, "no key without the option");
     await page.locator("#anim-drag3d").check(); await settle();
-    await click3d([2, 3, 1.5]);
     const s2 = await overlay().evaluate((el, q) => el.spadraView.screenOf(q), [2, 3, 1.5]);
     await page.mouse.move(box.x + s2[0], box.y + s2[1]); await page.mouse.down();
     await page.mouse.move(box.x + s2[0] + 80, box.y + s2[1] + 5, { steps: 8 });

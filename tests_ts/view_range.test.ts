@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { parseRange, rangeEdit, rangeText, rangeTitle } from "../src/client/view_range_ui.js";
+import { depthSwitch, parseRange, rangeEdit, rangeText, rangeTitle, switchTitle } from "../src/client/view_range_ui.js";
 import type { ViewRange } from "../src/client/types.js";
 
 const range: ViewRange = {
   level: "l2", level_name: "Level 02", reference_level: "l2", reference_name: "Level 02", level_z: 3.2, reference_z: 3.2,
   height: 1.5, depth: 1.0, top_above_cut: 1.5, bottom_offset: -0.2, depth_offset: -1.0, bottom: 0.2,
-  cut_z: 4.7, top_z: 6.2, bottom_z: 3.0, depth_z: 2.2, valid: true, snap_context: false,
+  cut_z: 4.7, top_z: 6.2, bottom_z: 3.0, depth_z: 2.2, valid: true, snap_context: false, depth_enabled: true, stored_depth_z: 2.2,
 };
 
 test("metres are shown in the project's unit without trailing zeros", () => {
@@ -48,4 +48,20 @@ test("the tooltips name the reference level and the absolute elevation", () => {
   assert.match(height, /4700 mm absolute/);
   assert.match(depth, /1000 mm below Level 02/);
   assert.match(depth, /halftone/);
+});
+
+test("the switch edits range_depth_enabled and does not touch the stored depth", () => {
+  assert.deepEqual(depthSwitch(false), { key: "range_depth_enabled", value: false });
+  assert.deepEqual(depthSwitch(true), { key: "range_depth_enabled", value: true });
+});
+
+test("with the view depth off the tooltips say the plan stops at the bottom, keep the stored value and name the way back", () => {
+  const off: ViewRange = { ...range, depth_enabled: false, depth_z: range.bottom_z };
+  const depth = rangeTitle("depth", off, "mm");
+  assert.match(depth, /off/i);
+  assert.match(depth, /3000 mm absolute/);            // the bottom, not the stored depth
+  assert.match(depth, /1000 mm below Level 02/);       // the stored value is still named
+  assert.match(switchTitle(off), /off.*turn it on/i);
+  assert.match(switchTitle(range), /on.*turn it off/i);
+  assert.match(rangeTitle("height", off, "mm"), /1500 mm above Level 02/);   // the height field is unaffected
 });

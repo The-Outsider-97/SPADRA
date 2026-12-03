@@ -114,6 +114,8 @@ describe("building elements in a browser", () => {
     assert.ok(axis.length > 3, `wall long enough for the test (${axis.length} m)`);
     await tool("Door");
     await click3d(onWall(axis, 0.3, 1.0));
+    // Selecting the new door fills the timeline's pose panel, which makes the view shorter a moment later; screen positions are only good after that.
+    await page.getByText(/^Door at /).first().waitFor(); await settle();
     await tool("Window");
     await click3d(onWall(axis, 0.7, 1.5));
     const [door] = await ofCategory("door"), [win] = await ofCategory("window");

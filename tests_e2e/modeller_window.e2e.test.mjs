@@ -112,20 +112,27 @@ describe("the Modeller window", () => {
     assert.equal(await page.locator(".md-canvas").evaluate((c) => c.toDataURL()), before, "undo restored the picture");
   });
 
-  it("a click on the model selects a face, and nothing went wrong in the console", async () => {
+  it("a click on the model selects a whole object by default, and a face at Face level, with nothing wrong in the console", async () => {
     const b = await box(page.locator(".md-canvas"));
-    await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2); await settle();
+    const at = () => page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
+    await at(); await settle();
+    assert.match(await root().locator(".pf-status-bar").innerText(), /1 objects? selected/, "Object level is the default");
+    await root().getByRole("radio", { name: "Face selection" }).click(); await settle();
+    await at(); await settle();
     assert.match(await root().locator(".pf-status-bar").innerText(), /1 faces? selected/);
+    await root().getByRole("radio", { name: "Object selection" }).click(); await settle();
     assert.deepEqual(problems, []);
   });
 
   it("closes cleanly, leaving the project as it was", async () => {
+    const before = await api("/project/tree");
     await root().getByRole("button", { name: "Close Modeller" }).click();
-    const dialog = page.locator("dialog[open]");
-    if (await dialog.count()) await dialog.getByRole("button", { name: /Close without saving|Save and close/ }).first().click().catch(() => undefined);
-    await settle();
-    if (await page.locator("dialog[open]").count()) await page.locator("dialog[open]").getByRole("button", { name: "Close without saving" }).click();
-    await settle();
+    const dialog = page.locator("dialog[open]"); await dialog.waitFor();
+    assert.match(await dialog.innerText(), /unsaved changes\. Save it before closing\?/);      // never dropped without asking
+    await dialog.getByRole("button", { name: "Cancel" }).click(); await settle();
+    assert.match(await dialog.innerText(), /lose the unsaved changes\?/);                      // declining to save is confirmed once more
+    await dialog.getByRole("button", { name: "Close without saving" }).click(); await settle();
     assert.equal(await root().count(), 0);
+    assert.deepEqual((await api("/project/tree")).tree, before.tree);
   });
 });

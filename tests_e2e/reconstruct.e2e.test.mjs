@@ -75,8 +75,9 @@ describe("reconstruct dialog", () => {
     await dialog.waitFor();
     await dialog.getByLabel("Plan image or PDF").setInputFiles(planFile);
     await dialog.getByRole("button", { name: "Detect", exact: true }).click();
-    await dialog.getByText(/walls ·/).waitFor({ timeout: 60000 });
-    const summary = await dialog.getByText(/walls ·/).first().innerText();
+    const counts = dialog.getByText(/\d+ walls · \d+ openings/);                              // the junction line below also mentions walls
+    await counts.waitFor({ timeout: 60000 });
+    const summary = await counts.innerText();
     assert.match(summary, /\d+ walls · \d+ openings · \d+ rooms/);
     assert.ok(await dialog.locator("svg[aria-label^='Detected geometry'] polygon").count() > 0, "rooms are drawn on the overlay");
     assert.ok(await dialog.locator("table[aria-label='Dimensions'] tbody tr").count() > 0);

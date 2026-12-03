@@ -173,7 +173,7 @@ describe("walls at an angle in a browser", () => {
     for (let i = 0; i < 3 && await page.locator("dialog[open]").count(); i++) { await page.keyboard.press("Escape"); await settle(); }
   });
 
-  it("requires Enter to commit a dimension; double-click alone cannot finalize", async () => {
+  it("places one dimension on the third click, and a double-click there does not place it twice", async () => {
     const canvas = page.locator(".view-canvas").first();
     const open = await page.locator("dialog[open] [id^=dlg-title]").allTextContents();      // name a dialog left open by an earlier step instead of timing out behind it
     assert.deepEqual(open, [], `a dialog is open before this test starts: ${open.join(", ")}`);
@@ -184,18 +184,14 @@ describe("walls at an angle in a browser", () => {
       const s = await canvas.evaluate((el, v) => el.spadraView.screenOf(v), p);
       return [box.x + s[0], box.y + s[1]];
     };
-    const start = await point([800, 400]);
-    const end = await point([2600, 400]);
-    const offset = await point([2000, 1100]);
-    await page.mouse.click(...start); await settle();
-    await page.mouse.click(...end); await settle();
-    await page.mouse.dblclick(...offset, { delay: 50 }); await settle();
-    assert.equal((await drawing()).entities.filter((e) => e.kind === "dimension").length, 0);
-    await page.mouse.move(...offset);
-    await canvas.focus();
-    await page.keyboard.press("Enter"); await settle();
-    assert.equal((await drawing()).entities.filter((e) => e.kind === "dimension").length, 1);
-    await page.keyboard.press("Escape");
+    const dimensions = async () => (await drawing()).entities.filter((e) => e.kind === "dimension").length;
+    await page.mouse.click(...await point([800, 400])); await settle();
+    await page.mouse.click(...await point([2600, 400])); await settle();
+    assert.equal(await dimensions(), 0, "two picked points do not place anything yet");
+    await page.mouse.dblclick(...await point([2000, 1100]), { delay: 50 }); await settle();
+    assert.equal(await dimensions(), 1);
+    await page.keyboard.press("Escape"); await settle();
+    assert.equal(await dimensions(), 1);
   });
 
   it("raised no errors in the browser", () => { assert.deepEqual(problems, []); });

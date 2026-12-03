@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { mm, percent, settingsPatch, visibleFindings, type Finding } from "../src/client/regulation_ui.js";
+import { STATUS_TEXT, mm, percent, settingsPatch, statusKey, visibleFindings, type Finding } from "../src/client/regulation_ui.js";
+import { alsoAffects } from "../src/client/assistant.js";
 
 const f = (id: string, status: string, name: string): Finding => ({ id, rule: "r", title: "t", citation: "c", element: id, element_name: name, level_name: null, unit: "m", status,
   explanation: "", value: 0.8, limit: 0.85, headroom: -0.05, assumptions: [], evidence_grade: "unverified", needs: [], correctable: false, correction_note: null, dataset: { id: "d", version: "1" } });
@@ -33,4 +34,19 @@ test("history kinds are shown in words, an unknown kind as it is, and the detail
   assert.equal(eventDetail({ payload: { label: "Set width", op: "model.set_property" } }), "Set width");
   assert.equal(eventDetail({ payload: {} }), "");
   assert.equal(eventDetail({ payload: { title: "x".repeat(500) } }).length, 160);
+});
+
+test("only figures checked against the official text may say a rule is met or not", () => {
+  for (const status of ["compliant", "non_compliant"]) {
+    assert.match(STATUS_TEXT[statusKey(status, "unverified")]!, /[Uu]nverified screening/);
+    assert.match(STATUS_TEXT[statusKey(status, undefined)]!, /[Uu]nverified screening/);
+    assert.match(STATUS_TEXT[statusKey(status, "official")]!, /checked rule/);
+  }
+  assert.equal(statusKey("insufficient_data", "unverified"), "insufficient_data");
+});
+
+test("what a proposal reaches beyond the named elements is put in words, and nothing is said when it reaches nothing else", () => {
+  assert.equal(alsoAffects({}), "");
+  assert.equal(alsoAffects({ also_affects: [{ name: "Door 1", effect: "removed" }] }), "This also reaches: Door 1 (removed).");
+  assert.match(alsoAffects({ also_affects: Array.from({ length: 9 }, (_, i) => ({ name: `W${i}`, effect: "changed" })) }), /W5 \(changed\) and 3 more\./);
 });
