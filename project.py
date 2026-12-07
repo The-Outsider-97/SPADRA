@@ -78,6 +78,7 @@ from . import procedural as PG
 from . import stairs as SR
 from . import gutters as GU
 from . import curtainwall as CW
+from . import wall_locks as WL
 from . import sheets as SH
 from . import checks as CK
 from . import relationships as RS
@@ -216,6 +217,7 @@ class Project:
                 raise BadRequest(f"project.json is missing '{key}'")
         warnings: list[str] = []
         manifest.setdefault("reports", [])                          # projects saved before reports existed
+        manifest.setdefault("panel_assets", {})                     # projects saved before custom panels existed
         files = manifest.get("files") or {}
 
         def load(rel: str, opener: Callable[..., Any]) -> Any:
@@ -532,6 +534,8 @@ class Project:
                 if self.manifest.get("reference_hosts"):
                     from .reference_lines import reconcile
                     reconcile(self)
+                if self.manifest.get("wall_locks"):
+                    WL.reconcile(self)                                  # walls and the grid, reference or wall lines they are locked to hold each other, whichever moved
                 GU.reconcile_drains(self)                               # ground inlets follow their downpipes, drains their floors (before the floors are re-cut)
                 FD.reconcile(self)                                      # foundations follow the walls and columns they stand on, and strips re-cut their joints
                 AY.reconcile(self)                                      # linked arrays follow their sources; items a person edited or deleted are let go
@@ -874,6 +878,11 @@ class Project:
                 painted = EC.face_runs(category, meta, verts, mesh["faces"], (appearance["top"] if appearance else None) or E.appearance_color(self, meta, oid) or E.MATERIAL_COLORS["Concrete"])
                 if painted:                                                       # a coloured profile line colours only the faces made from it
                     layer_colors = painted
+            if category in ("door", "window") and int(E.m(meta, "handle_faces", 0) or 0) and 0 < int(E.m(meta, "handle_faces")) < len(mesh["faces"]):
+                from . import hardware as HW                                   # the handle is the last faces of the leaf's mesh: its own material colour
+                nh = int(E.m(meta, "handle_faces"))
+                layer_colors = [{"count": len(mesh["faces"]) - nh, "color": E.appearance_color(self, meta, oid) or E.MATERIAL_COLORS["Concrete"]},
+                                {"count": nh, "color": HW.colour(self, HW.settings(meta, category == "door"))}]
             ridge = E.roof_ridge(meta) if category == "roof" else None
             ridge_handle = None
             if ridge:
@@ -1547,7 +1556,7 @@ def _view_properties(project: Project, vid: str) -> dict[str, Any]:
     if kind in ("plan", "section", "elevation"):
         shown = [{"value": "shown", "label": "Shown"}, {"value": "hidden", "label": "Hidden"}]
         groups.append({"title": "Annotation", "rows": [
-            {"key": "opening_direction", "label": "Opening direction", "type": "choice", "value": "shown" if view.get("show_opening_direction", True) else "hidden", "choices": shown},
+            {"key": "opening_direction", "label": "Opening indications", "type": "choice", "value": "shown" if view.get("show_opening_direction", True) else "hidden", "choices": shown},
             {"key": "material_hatching", "label": "Material hatching", "type": "choice", "value": "shown" if view.get("show_material_hatching", True) else "hidden", "choices": shown}]})
         patterns = [{"value": pid, "label": spec["label"]} for pid, spec in D.HATCH_PATTERNS.items()]
         groups.append({"title": "Cut hatching (all views)", "rows": [
@@ -2095,6 +2104,45 @@ class _Commands:
         return {"id": oid}
 
     @staticmethod
+    @command(_model_target("Panel geometry"))
+    def model__set_panel_asset(project: Project, p: dict[str, Any]) -> dict[str, Any]:
+        """Give a window's sash or a door's leaf a custom ``.sgeo`` panel (``data``: the file, base64, with its ``name``; or ``asset``: one already in the project), or take it
+        away (``asset`` null). ``scope`` 'instance' (the selected elements) or 'type' (also every element of the same type that used the same panel); ``sash`` binds one sash of
+        a multi-sash window; ``options`` are the placement controls (panel_fit, panel_rotation, panel_mirror, panel_dx/dy/dz in mm). A panel that does not fit, or a file that is
+        refused, changes nothing."""
+        from . import panel_assets as PA
+        from .interop import decode
+        ids = p.get("ids") if p.get("ids") is not None else [p.get("id")]
+        if not isinstance(ids, list):
+            raise BadRequest("ids must be a list of element ids")
+        data = decode(p["data"], label="panel file") if p.get("data") else None
+        if data is None and p.get("asset") is not None:
+            text(p["asset"], "asset", 80)
+        if p.get("col") is not None and len(ids) == 1 and E.category(project, text(ids[0], "id", 80)) == "curtainwall":              # one field of a curtain wall
+            from . import cw_fields as CF
+            return CF.assign_asset(project, ids[0], int(p["col"]), int(p.get("row", -1)), p.get("asset") if data is None else None, data, text(p.get("name") or "panel.sgeo", "name", 120))
+        return PA.assign(project, [text(i, "id", 80) for i in ids], p.get("asset") if data is None else None, scope=p.get("scope", "instance"),
+                         sash=text(p["sash"], "sash", 16) if p.get("sash") else None, options=p.get("options") or {}, data=data, name=text(p.get("name") or "panel.sgeo", "name", 120))
+
+    @staticmethod
+    @command(_model_target("Replace panel geometry"))
+    def model__replace_panel_asset(project: Project, p: dict[str, Any]) -> dict[str, Any]:
+        """Replace the content of a panel asset with another ``.sgeo`` file everywhere it is used. The asset keeps its identity and gets a new revision."""
+        from . import panel_assets as PA
+        from .interop import decode
+        return PA.replace(project, text(p.get("asset"), "asset", 80), decode(p.get("data"), label="panel file"), text(p.get("name") or "panel.sgeo", "name", 120))
+
+    @staticmethod
+    @command(_model_target("Panel placement"))
+    def model__set_panel_options(project: Project, p: dict[str, Any]) -> dict[str, Any]:
+        """Set the placement of the panel on one or more windows or doors (panel_fit, panel_rotation, panel_mirror, panel_dx/dy/dz in mm, panel_glazing)."""
+        from . import panel_assets as PA
+        ids = p.get("ids") if p.get("ids") is not None else [p.get("id")]
+        if not isinstance(ids, list):
+            raise BadRequest("ids must be a list of element ids")
+        return {"changed": PA.set_options(project, [text(i, "id", 80) for i in ids], p.get("options") or {})}
+
+    @staticmethod
     @command(_model_target("Flip wall"))
     def model__flip_wall(project: Project, p: dict[str, Any]) -> dict[str, Any]:
         """Reverse a wall's path without moving it (near and far swap, hosted doors and windows are mirrored so they stay put)."""
@@ -2261,6 +2309,17 @@ class _Commands:
             project.model.rename_object(oid, text(p.get("value"), "name", 80))
         else:
             E.set_property(project, oid, key, p.get("value"))
+            if project.manifest.get("handle_assets") and key.endswith(("handle_type", "handle_asset")):
+                from . import hardware as HW
+                HW.prune(project, HW.used_assets(project))                                      # a handle file nothing uses any more goes with its last user
+            if project.manifest.get("panel_assets"):
+                from . import panel_assets as PA
+                meta = E.meta_of(project, oid)
+                if PA.unsupported_door(meta) and E.m(meta, "panel_asset"):                  # the door is now several leaves or slides: a custom leaf has nothing to be, so it goes, with a note
+                    project.model.attach_semantics(oid, {"panel_asset": None, "type_notes": ["The custom panel was removed: a door of several leaves or a sliding door is built from its generated leaves"]}, namespace=E.NS)
+                    E.regenerate_wall(project, str(E.m(meta, "host")))
+                if key in ("operation", "leaves") or PA.unsupported_door(meta):              # a change may have dropped the only use of a panel: it goes with it
+                    PA.prune(project)
         return {"id": oid}
 
     @staticmethod
@@ -2502,6 +2561,36 @@ class _Commands:
     def model__add_opening_profile(project: Project, p: dict[str, Any]) -> dict[str, Any]:
         """Create a real frame around a door/window rough opening; defaults to three sides for doors and four for windows."""
         return {"id": E.add_opening_profile(project, p, MM_PER[project.manifest["unit"]] / 1000.0)}
+
+    @staticmethod
+    @command(_model_target("Lock wall"))
+    def model__lock_wall(project: Project, p: dict[str, Any]) -> dict[str, Any]:
+        """Lock a wall (``id``) to a grid, a reference line or another wall (``target``): the line and the wall then move together, whichever is moved, and a wall that is
+        shortened or lengthened takes the line along. ``part`` is ``start``, ``end``, ``axis``, ``left`` or ``right`` (left out: the part nearest to the line), ``offset`` (mm)
+        how far from the line it is held (0 = on it), ``snap`` (default true) moves the wall onto the line now."""
+        return WL.lock(project, p)
+
+    @staticmethod
+    @command(_model_target("Unlock wall"))
+    def model__unlock_wall(project: Project, p: dict[str, Any]) -> dict[str, Any]:
+        """Free a wall (``id``) from every line it is locked to, or from the lock of ``part`` only."""
+        return WL.unlock(project, p)
+
+    @staticmethod
+    @command(_model_target("Add handle"))
+    def model__add_handle(project: Project, p: dict[str, Any]) -> dict[str, Any]:
+        """Fit a handle to doors, windows or curtain walls: ``ids``, ``type`` (lever, knob, window_lever, cockspur; a door gets a lever and a window a window lever when it is left out),
+        ``sides`` (both, interior, exterior), ``height`` and ``edge`` (mm), ``direction`` (hinge, free), ``scale`` (percent), ``material``. ``data`` (a base64 .sgeo) and ``name``
+        fit a handle of your own, ``asset`` one already in the project. A curtain wall's ``col`` and ``row`` name one field; without them every door and window field gets it."""
+        from . import hardware as HW
+        return HW.add(project, p)
+
+    @staticmethod
+    @command(_model_target("Remove handle"))
+    def model__remove_handle(project: Project, p: dict[str, Any]) -> dict[str, Any]:
+        """Take the handle off ``ids`` (a curtain wall's field with ``col`` and ``row``)."""
+        from . import hardware as HW
+        return HW.remove(project, p)
 
     @staticmethod
     @command(_model_target("Remove opening profile"))

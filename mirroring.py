@@ -35,6 +35,7 @@ from ..tools.errors import BadRequest, NotFound
 from . import arrays as AY
 from . import documentation as D
 from . import elements as E
+from . import window_ops as WO
 from . import relationships as RS
 
 MAX_ELEMENTS = 300
@@ -133,6 +134,11 @@ def _wall(ctx: "_Context", oid: str, hosted: Sequence[str]) -> None:
             values["hinge"] = _flip_end(E.m(h, "hinge", "start"))
             if E.m(h, "panels"):
                 values["panels"] = [{**q, "hinge": _flip_end(q.get("hinge", "start")), "slide": _flip_end(q.get("slide", "end"))} for q in reversed(list(E.m(h, "panels")))]
+        if E.m(h, "category") == "window":                                          # its hinge end, moving leaf, sash order and custom panel mirror with the wall
+            values.update(WO.mirror_values(h))
+        elif E.m(h, "panel_asset"):
+            values["panel_mirror"] = not bool(E.m(h, "panel_mirror", False))
+            values["panel_dx"] = -float(E.m(h, "panel_dx", 0.0))
         E._attach(P, hid, values)
     E.regenerate_wall(P, oid)
 

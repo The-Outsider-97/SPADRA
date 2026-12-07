@@ -1070,6 +1070,30 @@ def import_inspect(app: SpadraApp, req: Request) -> Any:
                         name=text(body.get("name") or "file", "name", 120), unit=text(body["unit"], "unit", 8) if body.get("unit") else None)
 
 
+@router.route("POST", "/api/panel/inspect")
+def panel_inspect(app: SpadraApp, req: Request) -> Any:
+    """Look into a panel file (``data``: base64 .sgeo) before it is used: valid or not and why, size, material groups, and a preview mesh in panel-local metres. Changes nothing."""
+    from .interop import decode
+    from . import panel_assets as PA
+    body = req.json()
+    raw = decode(body.get("data"), label="panel file")
+    with app.lock:
+        app.require()
+    return PA.inspect(raw, text(body.get("name") or "panel.sgeo", "name", 120))
+
+
+@router.route("POST", "/api/handle/inspect")
+def handle_inspect(app: SpadraApp, req: Request) -> Any:
+    """Look into a handle file (``data``: base64 .sgeo) before it is used: valid or not and why, size, triangles and what to check. Changes nothing."""
+    from .interop import decode
+    from . import hardware as HW
+    body = req.json()
+    raw = decode(body.get("data"), label="handle file")
+    with app.lock:
+        app.require()
+    return HW.inspect(raw, text(body.get("name") or "handle.sgeo", "name", 120))
+
+
 @router.route("GET", "/api/export/drawing/{view}")
 def export_drawing(app: SpadraApp, req: Request) -> Any:
     from .interop import DRAWING_EXPORT, MEDIA, export_drawing as export

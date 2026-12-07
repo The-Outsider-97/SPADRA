@@ -800,9 +800,47 @@ def import_drawing(drawing: SDRWDocument, fmt: str, raw: bytes, *, name: str, un
         added = _merge_entities(drawing, source)
     except Exception as exc:
         raise _refused(exc) from exc
+    warnings = (adapter.get("warnings") or []) + [i["message"] for i in check["issues"] if i["severity"] == "warning"]
+    if fmt == "sdrw":
+        try:
+            outlines = _profiler_outlines(drawing, source)
+            added += outlines
+            if outlines:
+                warnings.append(f"{outlines} closed profile outline(s) from the Profiler file were added as one closed polyline each (layer 'Profile outline'), so they can be chosen as a frame or glazing-bar profile")
+        except Exception as exc:                                         # the lines are in the drawing already; a missing outline only means the profile cannot be picked
+            warnings.append(f"The Profiler outline could not be added as a closed polyline: {exc}")
     report = conversion_report(direction="import", fmt=fmt, name=name, size=len(raw), sha256=check["sha256"], target="drawing", adapter=adapter, converted={"entities": added},
-                               warnings=(adapter.get("warnings") or []) + [i["message"] for i in check["issues"] if i["severity"] == "warning"])
+                               warnings=warnings)
     return {"entities": added, "report": report}
+
+
+PROFILE_OUTLINE_LAYER = "Profile outline"
+
+
+def _profiler_outlines(drawing: SDRWDocument, source: SDRWDocument) -> int:
+    """A Profiler file draws its profile as separate line and arc entities, but SPADRA takes a frame or glazing-bar profile from *one closed polyline*. When the imported
+    file carries a Profiler sketch, every closed region without holes is added as such a polyline, in the drawing's unit, on its own layer (the original lines stay)."""
+    from .profiler import regions as PR
+    from .profiler import sdrw_io as PIO
+    from .profiler import transfer as PT
+    from src.utils.spatial_formats.common import units as U
+    blob = (getattr(source, "metadata", None) or {}).get(PIO.KEY_SKETCH)
+    if blob is None:
+        return 0
+    sk, _ = PIO.decode_sketch(blob)
+    k = U.METERS_PER_UNIT[sk.d["unit"]] / U.METERS_PER_UNIT[drawing.unit]
+    ops: list[dict[str, Any]] = []
+    found = PR.analyse(sk)["regions"]
+    for i, reg in enumerate(found):
+        if reg["holes"]:
+            continue
+        ring = [[x * k, y * k] for x, y in PT.region_geometry(sk, None, i)["outline"]]
+        label = str(sk.d["name"]) if len(found) == 1 else "%s %d" % (sk.d["name"], i + 1)
+        ops.append({"op": "add", "kind": "polyline", "geometry": {"points": ring, "closed": True}, "layer": PROFILE_OUTLINE_LAYER, "name": label,
+                    "metadata": {"profiler:outline": True, "profiler:sketch": sk.d["id"]}, "create_layer": True})
+    if ops:
+        drawing.apply(ops)
+    return len(ops)
 
 
 def _merge_entities(drawing: SDRWDocument, source: SDRWDocument) -> int:

@@ -33,8 +33,10 @@ from typing import Any, Mapping, Sequence
 
 from ..tools.errors import BadRequest, NotFound
 from ..tools.validation import number, text
+from . import cw_fields as CF
 from . import elements as E
 from . import geometry as G
+from . import hardware as HW
 
 PROFILES = Path(__file__).with_name("data") / "stabalux_profiles.json"
 FRAME_MATERIALS = ("Aluminium", "Steel", "Timber")
@@ -59,9 +61,9 @@ GAP = 0.005                           # m: the clearance round a door leaf in it
 MIN_FIELD = 0.05                      # m: a field narrower than this is not a field
 MIN_DOOR_FIELD = (0.4, 0.8)           # m: the least width and height of a field that takes a door (a modelling limit, not a code requirement)
 OVERLAP = 0.05                        # m: the two leaves of a sliding door overlap by this much when closed
-KINDS = {"frame": "Frame", "glass": "Glazing", "panel": "Opaque panel", "louvre": "Louvre", "door": "Door leaf"}
-PART_ORDER = ("frame", "glass", "panel", "louvre", "door")
-NON_GRID_ROLES = ("fin", "shelf")
+KINDS = {"frame": "Frame", "glass": "Glazing", "panel": "Opaque panel", "louvre": "Louvre", "door": "Door leaf", "handle": "Handle"}
+PART_ORDER = ("frame", "glass", "panel", "louvre", "door", "handle")
+NON_GRID_ROLES = ("fin", "shelf", "sash", "bar")
 
 
 # ------------------------------------------------------------------------------------------------------------------- profile library
@@ -162,6 +164,7 @@ def spec(meta: Mapping[str, Any]) -> dict[str, Any]:
             "panel_type": str(E.m(meta, "panel_type", "Window")), "panel_material": str(E.m(meta, "panel_material", "Glass")),
             "panel_thickness": _num(meta, "panel_thickness", DEFAULTS_MM["panel_thickness"] / 1000), "panel_offset": _num(meta, "panel_offset", 0.0),
             "panels": dict(E.m(meta, "panels") or {}),
+            "win": dict(E.m(meta, "window") or {}), "handle": {k: E.m(meta, k) for k in HW.KEYS},       # what a window field does, and the handle a window or door field carries
             "door_type": str(E.m(meta, "door_type", "Single Flush Door")), "door_hinge": str(E.m(meta, "door_hinge", "start")), "door_swing": int(E.m(meta, "door_swing", 1)),
             "opening_angle": _num(meta, "opening_angle", E.DEFAULT_OPENING_ANGLE),
             "top_profile": [tuple(map(float, q)) for q in (E.m(meta, "top_profile") or ())] or None,     # a top that follows a roof (attachments)
@@ -289,7 +292,8 @@ def cell_spec(sp, cell):
             "thickness": sp["panel_thickness"], "offset": sp["panel_offset"],
             "door_type": sp["door_type"], "hinge": sp["door_hinge"],
             "swing": sp["door_swing"], "slide": "end",
-            "opening_angle": sp["opening_angle"], "show_open": False, "threshold": "auto"}
+            "opening_angle": sp["opening_angle"], "show_open": False, "threshold": "auto",
+            "win": dict(sp["win"]), "panel_asset": None, **{k: sp["handle"].get(k) for k in HW.KEYS}}
     layers = [wall]
     for bands, (lo, hi) in ((sp["bands"]["cols"], (cell["u0"], cell["u1"])),
                             (sp["bands"]["rows"], (cell["z0"], cell["z1"]))):
@@ -302,7 +306,7 @@ def cell_spec(sp, cell):
     for l in layers[1:]:
         for k, v in l.items():
             if v is not None and k in out:
-                out[k] = v
+                out[k] = {**out[k], **v} if k == "win" else v
     if out["material"] is None:
         out["material"] = _material_for(sp, out["type"])
     # if the type was changed by a band but no material was, follow the new type's default
@@ -714,6 +718,9 @@ def _members(project: Any, sp: Mapping[str, Any], doors: bool = True) -> list[di
             z0 = 0.0
         yd, t = cs["offset"], cs["thickness"]
         regions = _clip_below(u0, u1, z0, z1, [(u, zz) for u, zz in low] if low is not None else None)
+        if kind == "glass" and low is None and not CF.is_plain(cs["win"]):                 # a window that opens, has bars or a custom panel (under a sloped top: fixed glass)
+            out += CF.window_members(project, sp, cs, cell, (u0, u1, z0, z1))
+            continue
         if kind != "door":
             for poly in regions:
                 out.append({"kind": kind, "material": cs["material"], "role": "panel", "cell": cell["key"], "id": f"cell:{cell['key']}", "area": abs(G.signed_area(poly)),
@@ -741,12 +748,25 @@ def _members(project: Any, sp: Mapping[str, Any], doors: bool = True) -> list[di
             if zt is None and doors:
                 raise BadRequest(f"The roof comes down into door field {cell['col'] + 1}.{cell['row'] + 1}: a door needs a field the roof does not cut")
             z1 = zt if zt is not None else z1
-        for n, (a, b, y) in enumerate(door_leaves(cs, u0, u1, yd)):
-            mesh = _box(a, b, y - E.DOOR_LEAF / 2, y + E.DOOR_LEAF / 2, z0 + GAP, z1 - GAP)
+        leaves = door_leaves(cs, u0, u1, yd)
+        asset_pm = CF.pseudo(cs["win"])
+        for n, (a, b, y) in enumerate(leaves):
+            depth = E.DOOR_LEAF
+            mesh = None
+            if cs["win"].get("panel_asset") and cs["door_type"] == "Single Flush Door":          # a custom leaf, as a door in a wall can have
+                from . import panel_assets as PA
+                rect = (a, b, z0 + GAP, z1 - GAP)
+                depth = PA.leaf_depth(project, asset_pm, b - a, z1 - z0 - 2 * GAP, sp["mullion_depth"]) or E.DOOR_LEAF
+                mesh = PA.leaf_mesh(project, asset_pm, rect, y, sp["mullion_depth"])
+            if mesh is None:
+                mesh = _box(a, b, y - E.DOOR_LEAF / 2, y + E.DOOR_LEAF / 2, z0 + GAP, z1 - GAP)
             if cs["show_open"]:
                 mesh = _open_leaf(mesh, cs, n, a, b, y)
             out.append({"kind": "door", "material": cs["material"], "role": "leaf", "cell": cell["key"], "id": f"cell:{cell['key']}", "leaf": n,
-                        "area": (b - a) * (z1 - z0 - 2 * GAP), "thickness": E.DOOR_LEAF, "mesh": mesh})
+                        "area": (b - a) * (z1 - z0 - 2 * GAP), "thickness": depth, "mesh": mesh})
+        held = CF.door_handles(project, cs, cell, leaves, z0, z1, lambda part, n, a, b, y: _open_leaf(part, cs, n, a, b, y))
+        if held:
+            out.append(held)
 
     fin, shelf = sp["fin"], sp["shelf"]
     if fin["depth"] > 1e-6:
@@ -842,10 +862,10 @@ def _parts(project: Any, meta: Mapping[str, Any]) -> tuple[G.Mesh, list[dict[str
         n = len(verts)
         verts += [at(*v) for v in mv]
         faces += [[a + n, b + n, c + n] for a, b, c in mf]
-        if runs and runs[-1]["kind"] == q["kind"] and runs[-1]["material"] == q["material"]:
+        if runs and runs[-1]["kind"] == q["kind"] and runs[-1]["material"] == q["material"] and runs[-1].get("color") == q.get("color"):
             runs[-1]["count"] += len(mf)
         else:
-            runs.append({"kind": q["kind"], "material": q["material"], "count": len(mf)})
+            runs.append({"kind": q["kind"], "material": q["material"], "count": len(mf), **({"color": q["color"]} if q.get("color") else {})})
     return (verts, faces), runs
 
 
@@ -883,7 +903,7 @@ def part_colors(project: Any, meta: Mapping[str, Any], face_count: int) -> list[
         return []
     palette = project.manifest.get("material_colors", {})
     return [{"count": int(r["count"]), "color": E.m(meta, "color") if (E.m(meta, "color") and r["kind"] == "frame") else
-             (palette.get(r["material"]) or E.MATERIAL_COLORS.get(r["material"]) or "#B9C0C8")} for r in runs]
+             (r.get("color") or palette.get(r["material"]) or E.MATERIAL_COLORS.get(r["material"]) or "#B9C0C8")} for r in runs]
 
 
 # ----------------------------------------------------------------------------------------------------------------------- validation
@@ -1268,6 +1288,12 @@ def _cell_key(project: Any, oid: str, key: str) -> tuple[str, str]:
     return f"{c},{r}", parts[3]
 
 
+def cell_type(meta: Mapping[str, Any], cell: str) -> str:
+    """The type a field has now (its own, the band's or the wall's)."""
+    sp = spec(meta)
+    return cell_spec(sp, next(c for c in cells(sp) if c["key"] == cell))["type"]
+
+
 def set_panel_field(project: Any, oid: str, cell: str, field: str, value: Any) -> None:
     """Change one field's own panel: ``type``, ``material``, ``thickness`` (mm), ``offset`` (mm), and for a door ``door_type``, ``hinge``, ``swing`` (left/right),
     ``slide`` (start/end) and ``opening_angle``. ``reset`` (any value) returns the field to the wall's panel settings."""
@@ -1300,6 +1326,16 @@ def set_panel_field(project: Any, oid: str, cell: str, field: str, value: Any) -
             over["show_open"] = value in (True, "open", "true", "1", 1)
         elif field == "threshold":
             over["threshold"] = E._choice(value, ("auto", "keep", "remove"), "door threshold")
+        elif field.startswith("win_"):                                                    # what a window field does: operation, grid (``cw_fields``)
+            over["win"] = CF.values(project, {**(E.m(meta, "window") or {}), **(over.get("win") or {})}, field[4:], value)
+        elif field in HW.KEYS:                                                            # its handle
+            over[field] = HW.validate(field, value)
+            if field == "handle_asset":
+                if over[field] and not HW.asset(project, over[field]):
+                    raise BadRequest("That handle file is not in this project")
+                over["handle_type"] = "asset" if over[field] else over.get("handle_type")
+            if field == "handle_type" and over[field] != "none" and over[field] not in (HW.DOOR_TYPES if cell_type(meta, cell) == "Door" else HW.WINDOW_TYPES):
+                raise BadRequest(f"A {cell_type(meta, cell).lower()} field cannot have a '{over[field]}' handle", hint="Doors take " + ", ".join(HW.DOOR_TYPES[1:]) + "; windows take " + ", ".join(HW.WINDOW_TYPES[1:]))
         elif field == "open_to":                                                          # dragged in 3D: the angle, and shown open there
             over["opening_angle"] = number(value, "opening angle", E.MIN_OPENING_ANGLE, E.MAX_OPENING_ANGLE)
             over["show_open"] = True
@@ -1463,6 +1499,16 @@ def set_property(project: Any, oid: str, meta: Mapping[str, Any], key: str, valu
         return {key: number(value, "louvre tilt", -80, 80)}
     if key == "opening_angle":
         return {"opening_angle": number(value, "opening angle", E.MIN_OPENING_ANGLE, E.MAX_OPENING_ANGLE)}
+    if key.startswith("win_"):                                                           # the default of every window field of the wall
+        return {"window": CF.values(project, E.m(meta, "window") or {}, key[4:], value) or None}
+    if key in HW.KEYS:                                                                   # the default handle of its door and window fields
+        out = {key: HW.validate(key, value)}
+        if key == "handle_asset":
+            if out[key] and not HW.asset(project, out[key]):
+                raise BadRequest("That handle file is not in this project")
+            if out[key]:
+                out["handle_type"] = "asset"
+        return out
     if key == "height":
         return {"height": number(value, "height", 100, 500000) / 1000.0, **{f"removed_h": [], "extra_h": []}}
     if key == "base_offset":
@@ -1743,6 +1789,8 @@ def properties(project: Any, oid: str, out: dict[str, Any], volume: dict[str, An
     out["groups"] = [{"title": "Division", "rows": rows}, {"title": "Frame", "rows": frame_rows},
                      {"title": "Geometry", "rows": geometry_rows}, {"title": "Fins and shelves", "rows": accessory_rows},
                      {"title": "Panel bands", "rows": band_rows, "collapsed": True}, {"title": "Panels", "rows": panel_rows},
+                     {"title": "Window fields (default)", "rows": CF.window_rows(project, "", {"win": sp["win"]}), "collapsed": True},
+                     {"title": "Handles (default)", "rows": HW.rows(project, oid, meta, False), "collapsed": True},
                      {"title": "Members (remove or add)", "rows": line_rows}, {"title": "Fields", "rows": cell_rows},
                      {"title": "Quantities", "rows": [{"label": "Frame members", "type": "readonly", "value": f"{q['frame_members']} ({q['frame_length']:.2f} m)"},
                                                       {"label": "Frame mass", "type": "readonly", "value": mass},
@@ -1841,7 +1889,7 @@ def material_volumes(project: Any, oid: str) -> list[dict[str, Any]]:
     """The volume of each material of the curtain wall (frame, glazing, panels, leaves), from the solids that are drawn."""
     totals: dict[str, float] = {}
     for q in members(project, E.meta_of(project, oid)):
-        vol = q["area"] * q["length"] if q["kind"] == "frame" else q["area"] * q["thickness"]
+        vol = q["volume"] if "volume" in q else q["area"] * q["length"] if q["kind"] == "frame" else q["area"] * q["thickness"]
         totals[q["material"]] = totals.get(q["material"], 0.0) + vol
     return [{"material": k, "volume_m3": v} for k, v in sorted(totals.items())]
 
@@ -2326,6 +2374,7 @@ def component_properties(project: Any, oid: str, part: str) -> dict[str, Any]:
             rows += [{"key": pre + "material", "label": "Material", "type": "choice", "value": cs["material"], "choices": E._choices(PANEL_MATERIALS)},
                      {"key": pre + "thickness", "label": "Thickness", "type": "number", "unit": "mm", "value": mm(cs["thickness"])},
                      {"key": pre + "offset", "label": "Offset from the frame's centre", "type": "number", "unit": "mm", "value": mm(cs["offset"])}]
+        rows += CF.field_rows(project, oid, meta, cell, cs)
         size = f"{(cell['u1'] - cell['u0']) * 1000:,.0f} × {(cell['z1'] - cell['z0']) * 1000:,.0f} mm"
         return {**head, "title": f"{name} › Panel {cell['col'] + 1}.{cell['row'] + 1}", "top": rows,
                 "groups": [{"title": "Field", "rows": [{"label": "Clear opening", "type": "readonly", "value": size},

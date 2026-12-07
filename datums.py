@@ -271,6 +271,7 @@ def grid_marks(project: Any, fr: Any, f: float) -> list[dict[str, Any]]:
 
 
 def grid_properties(project: Any, oid: str, out: dict[str, Any], volume: Mapping[str, Any] | None = None) -> dict[str, Any]:
+    from . import wall_locks as WL
     meta = project.model.get(oid)["metadata"]
     s, e = E.m(meta, "start"), E.m(meta, "end")
     mm = lambda v: round(v * 1000, 6)                                                    # noqa: E731
@@ -285,7 +286,8 @@ def grid_properties(project: Any, oid: str, out: dict[str, Any], volume: Mapping
         {"key": "angle", "label": "Angle", "type": "number", "unit": "°", "value": round(math.degrees(math.atan2(e[1] - s[1], e[0] - s[0])), 6)},
         {"key": "bubble", "label": "Bubbles", "type": "choice", "value": bubbles_of(meta), "choices": [{"value": b, "label": b.title()} for b in BUBBLES]},
         *([dict(volume)] if volume else [])]},
-        {"title": "Constraints", "rows": [{"label": "Extent", "type": "readonly", "value": "Every floor plan (a grid is not tied to a level)"}]}]
+        {"title": "Constraints", "rows": [{"label": "Extent", "type": "readonly", "value": "Every floor plan (a grid is not tied to a level)"}]},
+        {"title": "Walls locked to this grid", "rows": WL.target_rows(project, oid)}]
     return out
 
 

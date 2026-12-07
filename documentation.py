@@ -27,6 +27,7 @@ from typing import Any, Callable, Mapping
 
 from ..tools.errors import BadRequest, LimitExceeded
 from . import elements as E
+from . import window_ops as WO
 from . import layers as LY
 from . import sfb as SF
 from . import geometry as G
@@ -491,6 +492,13 @@ def _symbol_lines(sym: dict[str, Any] | None, fr: Frame, f: float) -> dict[str, 
         return None
 
     def lines(one: dict[str, Any]) -> dict[str, Any] | None:
+        if "segments" in one:                                                    # a window's indication: any number of 3D line segments (triangle, arrow, arc)
+            pts = [tuple(p) for seg in one["segments"] for p in seg]
+            if any(plane(p) < -1e-9 for p in pts for plane in fr.planes()):
+                return None
+            flat = [[round(fr.across(p) * f, 4), round(p[2] * f, 4)] for p in pts]
+            return {"kind": one["kind"], "toward": one["toward"], "form": one.get("form", "triangle"),
+                    "lines": [flat[i] + flat[i + 1] for i in range(0, len(flat), 2)]}
         pts = [tuple(one[k]) for k in ("apex", "head", "sill")]
         if any(plane(p) < -1e-9 for p in pts for plane in fr.planes()):
             return None
@@ -544,6 +552,13 @@ SCHEDULES: dict[str, dict[str, Any]] = {
 }
 
 
+def _panel_label(project: Any, meta: Mapping[str, Any]) -> str:
+    """The panel column: the custom panel's name and revision, or '-' for the generated one."""
+    from . import panel_assets as PA
+    state, rec = PA.status(project, meta)
+    return {"generated": "-", "asset": f"{rec['name']} r{rec['revision']}" if rec else "-", "missing": "(missing)", "damaged": "(damaged)"}[state]
+
+
 def _col(key: str, label: str, unit: str = "", *, total: bool = False, text: bool = False) -> dict[str, Any]:
     return {"key": key, "label": label, "unit": unit, "total": total, "align": "left" if text else "right"}
 
@@ -551,11 +566,11 @@ def _col(key: str, label: str, unit: str = "", *, total: bool = False, text: boo
 COLUMNS: dict[str, list[dict[str, Any]]] = {
     "door": [_col("no", "No.", text=True), _col("name", "Name", text=True), _col("level", "Level", text=True), _col("host", "Host wall", text=True),
              _col("width", "Width", "mm"), _col("height", "Height", "mm"), _col("area", "Area", "m²", total=True), _col("material", "Material", text=True),
-             _col("hinge", "Hinge", text=True), _col("swing", "Swing", text=True)],
+             _col("hinge", "Hinge", text=True), _col("swing", "Swing", text=True), _col("panel", "Panel", text=True)],
     "window": [_col("no", "No.", text=True), _col("name", "Name", text=True), _col("level", "Level", text=True), _col("host", "Host wall", text=True),
                _col("width", "Width", "mm"), _col("height", "Height", "mm"), _col("sill", "Sill", "mm"), _col("head", "Head", "mm"),
                _col("area", "Area", "m²", total=True), _col("material", "Material", text=True), _col("operation", "Operation", text=True),
-               _col("swing", "Swing", text=True)],
+               _col("swing", "Swing", text=True), _col("hand", "Hand", text=True), _col("panel", "Panel", text=True), _col("grid", "Glazing grid", text=True)],
     "wall": [_col("no", "No.", text=True), _col("name", "Name", text=True), _col("level", "Level", text=True), _col("length", "Length", "m", total=True),
              _col("height", "Height", "m"), _col("thickness", "Thickness", "mm"), _col("gross", "Gross area", "m²", total=True),
              _col("openings", "Openings", "m²", total=True), _col("net", "Net area", "m²", total=True), _col("volume", "Volume", "m³", total=True),
@@ -729,10 +744,13 @@ def schedule_data(project: Any, category: str) -> dict[str, Any]:
             row.update(host=project.model.get(host)["name"] if host and E.alive(project, host) else "(missing)", width=_r(w * 1000, 1), height=_r(h * 1000, 1),
                        area=_r(w * h), material=E.m(meta, "material", "-"))
             if category == "door":
-                row.update(hinge=str(E.m(meta, "hinge", "start")), swing="left" if int(E.m(meta, "swing", 1)) > 0 else "right")
+                row.update(hinge=str(E.m(meta, "hinge", "start")), swing="left" if int(E.m(meta, "swing", 1)) > 0 else "right", panel=_panel_label(project, meta))
             else:
+                hinged = E.m(meta, "operation", "fixed") in WO.HINGED and E.opens(meta)
                 row.update(sill=_r(sill * 1000, 1), head=_r((sill + h) * 1000, 1), operation=str(E.m(meta, "operation", "fixed")),
-                           swing=("left" if int(E.m(meta, "swing", 1)) > 0 else "right") if E.opens(meta) else "-")
+                           swing=("left" if int(E.m(meta, "swing", 1)) > 0 else "right") if E.opens(meta) else "-",
+                           hand=WO.hand_of(meta) if hinged and int(E.m(meta, "leaves", 1) or 1) == 1 else "-", panel=_panel_label(project, meta),
+                           grid=f"{int(E.m(meta, 'grid_h', 1) or 0) + 1}×{int(E.m(meta, 'grid_v', 1) or 0) + 1}" if E.m(meta, "grid_enabled") else "-")
             if host and E.alive(project, host):
                 fr = E.wall_frame(project, host)
                 order = (order[0], fr["mid"][0], fr["mid"][1] + float(E.m(meta, "offset", 0.0)) * 1e-3)

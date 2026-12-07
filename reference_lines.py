@@ -127,6 +127,8 @@ def properties(project, oid, out):
         {"key": "pinned", "type": "choice", "label": "Position",
          "value": "pinned" if E.m(meta, "pinned") else "free",
          "choices": [{"value": "pinned", "label": "Pinned"}, {"value": "free", "label": "Free"}]}]})
+    from . import wall_locks as WL
+    out["groups"].append({"title": "Walls locked to this line", "rows": WL.target_rows(project, oid)})
     return out
 
 

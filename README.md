@@ -172,6 +172,10 @@ Tests: `npm run test:all` (type-check, TypeScript tests, Python tests, browser t
 Walls that meet at an angle are joined: each wall end that reaches another wall is mitered to the shared corner (or butted, for a T junction),
 the joint is stored with the wall (`spadra:ends`, `spadra:joins`), and moving, rotating or deleting a wall refreshes its neighbours.
 
+## Windows and doors
+
+Seven window types (fixed, casement, tilt-and-turn, awning, hopper, horizontal sliding, vertical sliding), one definition of how each sash moves that drives the 3D solid, the plan symbol and the section and elevation symbols, custom 3D panels imported from `.sgeo` files (embedded in the project, validated as data only, undoable), and a parametric glazing grid. Conventions, the symbol notation, the panel coordinate system, fit policies, limits and the migration note are in [docs/WINDOWS_AND_DOORS.md](docs/WINDOWS_AND_DOORS.md); the steps are in the [User Guide](docs/USER_GUIDE.md#windows-and-doors).
+
 ## Editing walls and other elements
 
 * **Stretch and move.** Select a wall and drag the square grips at its ends (or click its length and type a new one); drag the wall itself to move it.

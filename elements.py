@@ -24,6 +24,8 @@ from . import geometry as G
 from . import sfb as SF
 from . import classifications as CL
 from . import viewrange as VR
+from . import hardware as HW
+from . import window_ops as WO
 
 NS = "spadra"
 MATERIALS = ("Concrete", "Timber", "Glass", "Masonry", "Steel", "Plasterboard")
@@ -41,7 +43,7 @@ SLIDE_MOUNTS = ("surface", "pocket")               # a leaf on a track in front 
 SLIDE_DIRECTIONS = ("left", "right", "both")      # as seen from the face the leaf runs on; "both" is a bi-parting pair
 SLIDE_GAP = 0.02                                   # m: between a sliding leaf and the wall face, and between two rails
 RAIL = 0.04                                        # m: the drawn track above a surface-mounted sliding door
-WINDOW_OPERATIONS = ("fixed", "casement")        # a casement has one sash hinged at one jamb; a fixed window does not open
+WINDOW_OPERATIONS = WO.TYPES                       # the seven families (window_ops.py); a window saved with "fixed" or "casement" reads unchanged
 SPECIAL = ("wall", "door", "window", "roof_window", "opening_profile", "floor", "roof", "structural", "room", "stair", "generic", "extrusion", "void", "sweep", "gutter", "downpipe", "foundation", "curtainwall", "drain", "flashing")
 FORMS = ("extrusion", "void", "sweep")                     # solids made from a profile (see forms.py)
 FLOOR_TYPES = ("Generic Floor", "Structural Slab")
@@ -503,7 +505,7 @@ def _leaf_shift_in_frame(opening: Mapping[str, Any], profile: Mapping[str, Any],
     return depth_shift(opening, wall_t, _profile_depth(profile, wall_t), "leaf")
 
 
-def leaf_layout(project: Any, oid: str, wall_t: float, meta: Mapping[str, Any] | None = None) -> dict[str, Any]:
+def leaf_layout(project: Any, oid: str, wall_t: float, meta: Mapping[str, Any] | None = None, _depth: float | None = None) -> dict[str, Any]:
     """The one place that says where a door's or window's leaf is and how big it is, for the 3D solid, the plan symbol, the elevation symbol and the checks.
 
     ``raw_x0 .. raw_x1`` is the nominal opening along the wall; ``x0 .. x1`` and ``z0 .. z1`` the effective leaf, which is the opening less the frame's face width
@@ -516,7 +518,7 @@ def leaf_layout(project: Any, oid: str, wall_t: float, meta: Mapping[str, Any] |
     raw_x0, raw_x1, z0, z1 = opening_span(meta)
     x0, x1 = raw_x0, raw_x1
     profile = opening_profile(project, oid)
-    thickness = DOOR_LEAF if door else GLASS
+    thickness = _depth if _depth is not None else (DOOR_LEAF if door else GLASS)
     y_leaf = depth_shift(meta, wall_t, thickness, "leaf")
     y_frame = None
     inset = clearance = 0.0
@@ -527,9 +529,15 @@ def leaf_layout(project: Any, oid: str, wall_t: float, meta: Mapping[str, Any] |
         z0, z1 = z0 + (inset if not door else 0.0) + clearance, z1 - inset - clearance
         y_leaf = _leaf_shift_in_frame(meta, pm, wall_t)
         y_frame = _profile_shift(meta, pm, wall_t)
-    return {"raw_x0": raw_x0, "raw_x1": raw_x1, "x0": x0, "x1": x1, "z0": z0, "z1": z1, "y_leaf": y_leaf, "y_frame": y_frame, "frame": profile,
-            "frame_width": inset, "clearance": clearance, "thickness": thickness, "hinge_x": x0 if m(meta, "hinge", "start") == "start" else x1,
-            "y_hinge": y_leaf + int(m(meta, "swing", 1)) * thickness / 2}
+    lay = {"raw_x0": raw_x0, "raw_x1": raw_x1, "x0": x0, "x1": x1, "z0": z0, "z1": z1, "y_leaf": y_leaf, "y_frame": y_frame, "frame": profile,
+           "frame_width": inset, "clearance": clearance, "thickness": thickness, "hinge_x": x0 if m(meta, "hinge", "start") == "start" else x1,
+           "y_hinge": y_leaf + int(m(meta, "swing", 1)) * thickness / 2, "wall_thickness": wall_t}
+    if door and _depth is None and m(meta, "panel_asset") and not has_panels(meta):      # a custom door panel is as deep as it is fitted: the hinge and the swing arc follow it
+        from . import panel_assets as PA
+        depth = PA.leaf_depth(project, meta, x1 - x0, z1 - z0, wall_t)
+        if depth is not None and abs(depth - thickness) > 1e-9:
+            return leaf_layout(project, oid, wall_t, meta, depth)
+    return lay
 
 
 def map_span(lay: Mapping[str, Any], a: float, b: float) -> tuple[float, float]:
@@ -689,6 +697,12 @@ def flip_wall(project: Any, oid: str) -> None:
         for key in ("frame_depth_offset", "leaf_depth_offset"):                      # near and far swap, so every across-the-wall offset changes sign
             if m(h, key) is not None:
                 values[key] = -float(m(h, key))
+        if m(h, "category") == "window":                                           # hinge end, swing side and interior swap with the wall's ends and faces
+            values.update(WO.flip_values(h))
+        if m(h, "panel_asset") or any(o.get("asset") for o in WO.overrides_of(h).values()):
+            values["panel_face"] = -int(m(h, "panel_face", 1) or 1)                 # the panel keeps its face toward the room: a half turn about z
+            values["panel_dx"] = -float(m(h, "panel_dx", 0.0))
+            values["panel_dy"] = -float(m(h, "panel_dy", 0.0))
         if m(h, "category") == "door":
             values["hinge"] = "end" if m(h, "hinge", "start") == "start" else "start"
             values["swing"] = -int(m(h, "swing", 1))
@@ -897,10 +911,54 @@ def _place_opening(project: Any, oid: str, frame: Mapping[str, Any]) -> None:
             v, f_ = _box(lo, hi, y - RAIL / 2, y + RAIL / 2, (z1 - z0) / 2 + 0.01, (z1 - z0) / 2 + 0.01 + RAIL)
             faces += [[a + len(verts), b + len(verts), c_ + len(verts)] for a, b, c_ in f_]
             verts += v
+        n_handle = 0
+        hw_st = HW.settings(meta, True)
+        if HW.active(hw_st):                                                      # a handle on the free edge of every hinged leaf
+            HW.check_asset(project, hw_st)
+            zc = (z0 + z1) / 2
+            for q, px0, px1 in panel_spans(meta):
+                if q["operation"] != "swing":
+                    continue
+                px0 = x0 + (px0 - raw_x0) * (x1 - x0) / (raw_x1 - raw_x0)
+                px1 = x0 + (px1 - raw_x0) * (x1 - x0) / (raw_x1 - raw_x0)
+                hx, fx = (px0, px1) if q["hinge"] == "start" else (px1, px0)
+                for hv, hf in HW.door_parts(project, meta, hw_st, free_x=fx, hinge_x=hx, y_leaf=yd, thickness=thickness, bottom=z0, interior=int(q["swing"]),
+                                            to_host=lambda pt, x0=x0, zc=zc: [pt[0] - x0, pt[1], pt[2] - zc]):
+                    faces += [[a + len(verts), b + len(verts), c_ + len(verts)] for a, b, c_ in hf]
+                    verts += hv
+                    n_handle += len(hf)
+        _attach(project, oid, {"handle_faces": n_handle})
         _set_mesh(project, oid, (verts, faces), _rot(frame["angle"], frame["start"][0] + c * x0, frame["start"][1] + s * x0, frame["base"] + (z0 + z1) / 2))
         _attach(project, oid, {"level": m(frame["meta"], "level")})
         return
-    project.model.set_geometry(oid, {"kind": "box", "center": [(x0 + x1) / 2 - hinge_x, yd - yh, 0.0], "size": [x1 - x0, thickness, z1 - z0]})
+    if not door and not simple_window(meta):                                      # several sashes, another family, a custom panel or a grid: one baked mesh, sash by sash
+        _place_window(project, oid, meta, frame, lay)
+        return
+    custom = None
+    if door and m(meta, "panel_asset"):                                           # a custom leaf: the asset fitted into the leaf rectangle, in the hinge-origin frame of the box it replaces
+        from . import panel_assets as PA
+        custom = PA.leaf_mesh(project, meta, (x0, x1, z0, z1), yd, frame["thickness"])
+    hw_st = HW.settings(meta, door) if door else None
+    n_handle = 0
+    cz = (z0 + z1) / 2
+    if door and HW.active(hw_st):                                                 # a handle is part of the leaf's mesh, in the leaf's own frame: it turns with the door
+        HW.check_asset(project, hw_st)
+        depth = lay["thickness"]
+        bv, bf = custom if custom is not None else _box(x0, x1, yd - depth / 2, yd + depth / 2, z0, z1)
+        verts = [[v[0] - hinge_x, v[1] - yh, v[2] - cz] for v in bv]
+        faces = [list(f_) for f_ in bf]
+        free_x = x1 if abs(hinge_x - x0) < 1e-12 else x0
+        for hv, hf in HW.door_parts(project, meta, hw_st, free_x=free_x, hinge_x=hinge_x, y_leaf=yd, thickness=depth, bottom=z0, interior=int(m(meta, "swing", 1)),
+                                    to_host=lambda pt: [pt[0] - hinge_x, pt[1] - yh, pt[2] - cz]):
+            faces += [[a + len(verts), b + len(verts), c_ + len(verts)] for a, b, c_ in hf]
+            verts += hv
+            n_handle += len(hf)
+        project.model.set_geometry(oid, {"kind": "mesh", "vertices": verts, "faces": faces})
+    elif custom is not None:
+        project.model.set_geometry(oid, {"kind": "mesh", "vertices": [[v[0] - hinge_x, v[1] - yh, v[2] - cz] for v in custom[0]], "faces": custom[1]})
+    else:
+        project.model.set_geometry(oid, {"kind": "box", "center": [(x0 + x1) / 2 - hinge_x, yd - yh, 0.0], "size": [x1 - x0, thickness, z1 - z0]})
+    _attach(project, oid, {"handle_faces": n_handle})
     turn = 0.0
     if bool(m(meta, "show_open", False)) and opens(meta):                         # shown open in 3D: turned about its hinge by its opening angle
         from .door_swing import turn_sign
@@ -2756,6 +2814,10 @@ def set_property(project: Any, oid: str, key: str, value: Any, *, from_formula: 
     if not from_formula:
         from . import parametric_properties as PP
         PP.remove_formula(project, oid, key)
+    if key.startswith(("lock:", "lock_offset:")):
+        from . import wall_locks as WL
+        WL.set_property(project, oid, key, value)
+        return
     if key.startswith("profile:"):
         from . import profile_params as PR
         PR.set_value(project, oid, key, value)
@@ -2960,16 +3022,34 @@ def set_property(project: Any, oid: str, key: str, value: Any, *, from_formula: 
             return
         elif key == "material":
             values["material"] = _choice(value, MATERIALS, "material")
+        elif key in HW.KEYS:
+            values[key] = HW.validate(key, value)
+            if key == "handle_asset" and values[key]:
+                if not HW.asset(project, values[key]):
+                    raise NotFound("That handle file is not in this project")
+                values["handle_type"] = "asset"
+            if key == "handle_type" and values[key] != "none" and values[key] not in (HW.DOOR_TYPES if cat == "door" else HW.WINDOW_TYPES):
+                raise BadRequest(f"A {cat} cannot have a '{values[key]}' handle")
         elif key == "host":
             new_host = text(value, "host", 80)
             wall_frame(project, new_host)                                           # raises unless it is a wall
             values["host"] = new_host
+        elif key == "panel_asset" and cat in ("door", "window"):
+            # The row is browsed through model.set_panel_asset; here its own value is accepted back (no change), an asset already in the project is assigned, "" removes the panel
+            from . import panel_assets as PA
+            want = value.get("id") if isinstance(value, dict) else value
+            want = want or None
+            if want != (m(meta, "panel_asset") or None):
+                PA.assign(project, [oid], want)
+            return
+        elif key in PANEL_KEYS:
+            values.update(_panel_values(key, value))
         elif key == "hinge" and cat in OPENINGS:
             values["hinge"] = _choice(value, ("start", "end"), "hinge")
         elif key == "swing" and cat in OPENINGS:
             values["swing"] = 1 if _choice(value, ("left", "right"), "swing") == "left" else -1
-        elif key == "operation" and cat == "window":
-            values["operation"] = _choice(value, WINDOW_OPERATIONS, "operation")
+        elif cat == "window" and (key in WINDOW_KEYS or key.startswith("sash:")):
+            values.update(_window_values(project, oid, meta, key, value))
         else:
             raise BadRequest(f"'{key}' is not an editable {cat} property")
     elif cat == "opening_profile":
@@ -3768,7 +3848,8 @@ def plan_items(project: Any, level_id: str, f: float, *, cut_elevation: float | 
         item: dict[str, Any] = {"id": oid, "category": cat, "name": obj["name"], "polygon": _rect(fr["start"], fr["angle"], x0, x1, fr["thickness"] / 2, f),
                                 "cut": cut, "overhead": not cut and fr["base"] + sill >= cut_z}
         lay = leaf_layout(project, oid, fr["thickness"], meta)
-        item["symbol"] = _symbol(cat, meta, fr, lay["x0"], lay["x1"], f, show_opening=show_opening and cut, yd=lay["y_leaf"], shapes=cut, lay=lay)
+        item["symbol"] = _symbol(cat, meta, fr, lay["x0"], lay["x1"], f, show_opening=show_opening and cut, yd=lay["y_leaf"], shapes=cut, lay=lay,
+                                 thick=sash_thickness(project, meta, lay) if cat == "window" else None)
         out.append(item)
     return out
 
@@ -3803,15 +3884,20 @@ def door_handles(project: Any, oid: str) -> list[dict[str, Any]]:
 
 
 def opens(meta: Mapping[str, Any]) -> bool:
-    """True when a door or window has a leaf that swings: every door, and a window whose operation is a casement."""
+    """True when a door has a leaf that swings, or a window has a sash that can move (any family but fixed, unless every sash is overridden to fixed)."""
     cat = m(meta, "category")
     if cat == "door":
         return any(q["operation"] == "swing" for q in door_panels(meta))
-    return cat == "window" and m(meta, "operation", "fixed") == "casement"
+    if cat != "window":
+        return False
+    try:
+        return WO.is_operable(meta)                                               # derived from the type and the sash overrides: never a separate flag
+    except BadRequest:
+        return False
 
 
 def _leaf_symbol(cat: str, fr: Mapping[str, Any], f: float, x0: float, x1: float, swing: int, hinge_side: str, yd: float = 0.0,
-                 degrees: float = DEFAULT_OPENING_ANGLE) -> dict[str, Any]:
+                 degrees: float = DEFAULT_OPENING_ANGLE, th: float | None = None) -> dict[str, Any]:
     """One leaf's swing in plan: the hinge, the open leaf's end, and the arc between the closed leaf and the leaf opened by ``degrees`` (angles counter-clockwise).
     ``x0 .. x1`` is the *effective* leaf (the opening less its frame, ``leaf_layout``), so the radius is the real leaf width; ``yd`` is where the leaf stands across the
     wall. The hinge is the leaf's own hinge axis, ``(hinge edge, yd + swing * thickness / 2)``, which is where the 3D object's origin is: the arc starts at the leaf, not at the wall face.
@@ -3823,7 +3909,7 @@ def _leaf_symbol(cat: str, fr: Mapping[str, Any], f: float, x0: float, x1: float
     along = 1.0 if hinge_side == "start" else -1.0                                # the closed leaf runs from its hinge toward +x (start hinge) or -x (end hinge)
     a = math.radians(degrees)
     open_dx, open_dy = along * math.cos(a), swing * math.sin(a)                   # the open leaf's direction in the wall's own frame
-    th = DOOR_LEAF if cat == "door" else GLASS
+    th = th if th is not None else (DOOR_LEAF if cat == "door" else GLASS)
     yh = yd + swing * th / 2                                                      # the hinge pin: on the leaf's swing-side face, as in 3D (leaf_layout)
     hinge, jamb = at(hinge_x, yh), at(free_x, yh)
     leaf_end = at(hinge_x + width * open_dx, yh + width * open_dy)
@@ -3880,7 +3966,7 @@ def _slide_shapes(meta: Mapping[str, Any], fr: Mapping[str, Any], f: float, yd: 
 
 
 def _symbol(cat: str, meta: Mapping[str, Any], fr: Mapping[str, Any], x0: float, x1: float, f: float, *, show_opening: bool = True, yd: float = 0.0,
-            shapes: bool = True, lay: Mapping[str, Any] | None = None) -> dict[str, Any]:
+            shapes: bool = True, lay: Mapping[str, Any] | None = None, thick: Mapping[str, float] | None = None) -> dict[str, Any]:
     """The plan symbol of a door or window. The swing arc and open leaf are the opening direction: ``show_opening=False`` leaves them out.
     A door of several panels draws each swinging panel's own leaf: the first in the symbol itself, the others in ``more``. ``shapes`` lists the door's
     leaves drawn as what they are (closed leaf rectangles, an open sliding leaf dashed, a track and an arrow): they come from the door object itself,
@@ -3893,6 +3979,8 @@ def _symbol(cat: str, meta: Mapping[str, Any], fr: Mapping[str, Any], x0: float,
         out["leaf"] = {"width": (x1 - x0) * f, "y": yd * f, "frame_y": None if lay["y_frame"] is None else lay["y_frame"] * f}
     if cat == "window":
         out.update({"a": list(at(x0, yd)), "b": list(at(x1, yd))})
+        if lay is not None and not simple_window(meta):
+            return _window_symbol(meta, fr, f, out, lay, show_opening, shapes, thick)
     if cat == "door" and shapes:
         out["shapes"] = _slide_shapes(meta, fr, f, yd, lay)
     if not show_opening or not opens(meta):
@@ -3905,7 +3993,8 @@ def _symbol(cat: str, meta: Mapping[str, Any], fr: Mapping[str, Any], x0: float,
         if len(leaves) > 1:
             out["more"] = leaves[1:]
         return out
-    out.update(_leaf_symbol(cat, fr, f, x0, x1, int(m(meta, "swing", 1)), str(m(meta, "hinge", "start")), yd, degrees))
+    out.update(_leaf_symbol(cat, fr, f, x0, x1, int(m(meta, "swing", 1)), str(m(meta, "hinge", "start")), yd, degrees,
+                            lay["thickness"] if lay is not None and cat == "door" and m(meta, "panel_asset") else None))      # a custom door leaf is as deep as it is fitted
     return out
 
 
@@ -3933,6 +4022,8 @@ def elevation_symbol(project: Any, oid: str, look: tuple[float, float]) -> dict[
         return None
     fr = wall_frame(project, m(meta, "host"))
     lay = leaf_layout(project, oid, fr["thickness"], meta)                         # the leaf the frame leaves, as in 3D and in plan
+    if m(meta, "category") == "window":
+        return _window_elevation(project, meta, fr, lay, look)
     x0, x1, sill, head = lay["x0"], lay["x1"], lay["z0"], lay["z1"]
     kind = str(m(meta, "category"))
     if has_panels(meta):
@@ -4206,6 +4297,7 @@ def _properties(project: Any, oid: str) -> dict[str, Any]:
         out["groups"].append({"title": "Identity", "rows": [name_row]})
         return out
     if cat == "wall":
+        from . import wall_locks as WL
         fr = wall_frame(project, oid)
         start, end = fr["start"], fr["end"]
         top = [{"label": "Type", "type": "readonly", "value": m(meta, "type", "Basic Wall")},
@@ -4239,6 +4331,7 @@ def _properties(project: Any, oid: str) -> dict[str, Any]:
             {"title": "Constraints", "rows": [
                 {"label": "Base Constraint", "type": "readonly", "value": project.level(m(meta, "level"))["name"]},
                 {"key": "base_offset", "label": "Base Offset", "type": "number", "unit": "mm", "value": float(m(meta, "base_offset", 0.0)) * 1000}]},
+            {"title": "Locks (grid, reference line, wall)", "rows": WL.wall_rows(project, oid)},
             {"title": "Identity", "rows": [name_row]}]
         return out
     out["top"] = [{"label": "Type", "type": "readonly", "value": m(meta, "type", cat.title())}]
@@ -4292,14 +4385,18 @@ def _properties(project: Any, oid: str) -> dict[str, Any]:
                               {"key": "sliding_direction", "label": "Opens", "type": "choice", "value": sl.get("direction", "right"), "choices": [{"value": "left", "label": "Left"}, {"value": "right", "label": "Right"}, {"value": "both", "label": "Both ways (bi-parting)"}]},
                               {"key": "sliding_mount", "label": "Mounting", "type": "choice", "value": sl.get("mount", "surface"), "choices": [{"value": "surface", "label": "Surface-mounted on a track"}, {"value": "pocket", "label": "In a wall pocket (cavity)"}]},
                               {"key": "sliding_face", "label": "Runs on", "type": "choice", "value": str(sl.get("face", 1)), "choices": [{"value": "1", "label": "Far face (left of the wall's path)"}, {"value": "-1", "label": "Near face (right of the wall's path)"}]}]
-        if cat == "window":
-            placement.append({"key": "operation", "label": "Operation", "type": "choice", "value": m(meta, "operation", "fixed"), "choices": _choices(WINDOW_OPERATIONS)})
+        if cat == "window":                                                         # a window's hinge, swing and motion are the Operation group (window_ops)
+            out["groups"] = [{"title": "Host / Placement", "rows": placement}] + _window_groups(project, oid, meta) + [{"title": "Handle", "rows": HW.rows(project, oid, meta, False)}, {"title": "Identity", "rows": [name_row]}]
+            return out
         placement.append({"key": "hinge", "label": "Hinge", "type": "choice", "value": m(meta, "hinge", "start"), "choices": _choices(("start", "end"))})
         if opens(meta):
             placement += [{"key": "swing", "label": "Swing side", "type": "choice", "value": "left" if int(m(meta, "swing", 1)) > 0 else "right", "choices": _choices(("left", "right"))}]
             if cat == "door":
                 placement += [{"key": "opening_angle", "label": "Opening angle (plan)", "type": "number", "unit": "°", "value": float(m(meta, "opening_angle", DEFAULT_OPENING_ANGLE))}]
-        out["groups"] = [{"title": "Placement", "rows": placement}, {"title": "Identity", "rows": [name_row]}]
+        out["groups"] = [{"title": "Placement", "rows": placement}, {"title": "Handle", "rows": HW.rows(project, oid, meta, True)}, {"title": "Identity", "rows": [name_row]}]
+        if cat == "door" and not has_panels(meta):
+            from . import panel_assets as PA
+            out["groups"].insert(1, {"title": "Panel / Leaf", "rows": PA.rows(project, oid, meta)})
         return out
     if cat == "opening_profile":
         opening = str(m(meta, "opening", ""))
@@ -4661,3 +4758,335 @@ def check_stair(project: Any, stair_id: str) -> list[dict[str, str]]:
 def check_generic(project: Any, generic_id: str) -> list[dict[str, str]]:
     meta_of(project, generic_id)
     return _issues_for(project, {generic_id})
+
+
+# ================================================================================================================== windows: families, sashes, panels, grids
+# The seven operation families, their sashes and their motion are described once (``window_ops``); this section builds the baked mesh, the plan symbol, the
+# elevation symbol and the Properties groups from those descriptors. A window that is only fixed or a single casement, with no custom panel and no grid, keeps
+# the original single-leaf solid whose origin is its hinge (``simple_window``): such windows look and behave exactly as before.
+WINDOW_KEYS = ("operation", "interior", "leaves", "hand", "open_direction", "opening_mode", "opening_angle", "tilt_angle", "turn_max", "tilt_max", "pivot_max",
+               "opening_travel", "travel_limit", "overlap", "active", "hung", "show_open", "open_to",
+               "panel_fit", "panel_rotation", "panel_mirror", "panel_dx", "panel_dy", "panel_dz",
+               "grid_enabled", "grid_h", "grid_v", "grid_width", "grid_depth", "grid_profile", "grid_profile_source", "grid_offset", "grid_clearance", "panel_glazing")
+PANEL_KEYS = ("panel_fit", "panel_rotation", "panel_mirror", "panel_dx", "panel_dy", "panel_dz")
+
+
+def simple_window(meta: Mapping[str, Any]) -> bool:
+    """True for the windows that keep the original single leaf: a fixed window or one casement, no custom panel, no grid, no per-sash settings."""
+    try:
+        return (WO.window_type(meta) in ("fixed", "casement") and int(m(meta, "leaves", 1)) == 1 and not m(meta, "sash_overrides")
+                and not m(meta, "panel_asset") and not m(meta, "grid_enabled") and not HW.active(HW.settings(meta, False)))
+    except (BadRequest, TypeError, ValueError):
+        return False
+
+
+def sash_thickness(project: Any, meta: Mapping[str, Any], lay: Mapping[str, Any]) -> dict[str, float]:
+    """The depth of each sash that has a custom panel (its asset's fitted depth); every other sash keeps the generated panel's thickness."""
+    if not m(meta, "panel_asset") and not any(o.get("asset") for o in WO.overrides_of(meta).values()):
+        return {}
+    from . import panel_assets as PA
+    return PA.sash_depths(project, meta, lay)
+
+
+def _sash_parts(project: Any, meta: Mapping[str, Any], d: Mapping[str, Any], lay: Mapping[str, Any]) -> list[G.Mesh]:
+    """One sash's closed geometry in the wall's frame: its panel (the generated glass, or the fitted custom panel) and its glazing bars. Everything that belongs to
+    the sash is here, so everything moves with it."""
+    parts: list[G.Mesh] = []
+    mesh = None
+    if m(meta, "panel_asset") or d["overrides"].get("asset"):
+        from . import panel_assets as PA
+        mesh = PA.sash_mesh(project, meta, d, lay)
+    parts.append(mesh if mesh is not None else _box(d["x0"], d["x1"], d["y"] - d["thickness"] / 2, d["y"] + d["thickness"] / 2, d["z0"], d["z1"]))
+    if m(meta, "grid_enabled"):
+        from . import glazing_grid as GG
+        parts += GG.sash_bars(project, meta, d, lay)
+    return parts
+
+
+def window_descriptors(project: Any, oid: str, meta: Mapping[str, Any] | None = None) -> list[dict[str, Any]]:
+    """The operation descriptors of a hosted window, built from its own leaf layout (the same one the solid and the symbols use)."""
+    meta = meta if meta is not None else meta_of(project, oid)
+    host = str(m(meta, "host", ""))
+    if not alive(project, host):
+        raise BadRequest("This window has lost its wall")
+    lay = leaf_layout(project, oid, wall_frame(project, host)["thickness"], meta)
+    return WO.descriptors(meta, lay, sash_thickness(project, meta, lay))
+
+
+def _place_window(project: Any, oid: str, meta: Mapping[str, Any], frame: Mapping[str, Any], lay: Mapping[str, Any]) -> None:
+    """Bake a window: each sash's panel and glazing bars, moved by that sash's own transform (identity when it is shown closed), in one mesh whose origin is the
+    clear opening's start edge at mid height. The transform is ``window_ops.motion_matrix``, the same one the plan and elevation symbols use."""
+    descs = WO.descriptors(meta, lay, sash_thickness(project, meta, lay))
+    WO.validate_state(meta, descs)
+    shown = bool(m(meta, "show_open", False))
+    x0, zc = lay["x0"], (lay["z0"] + lay["z1"]) / 2
+    verts: list[list[float]] = []
+    faces: list[list[int]] = []
+    hw_st = HW.settings(meta, False)
+    handles: list[tuple[Any, list[Any]]] = []
+    if HW.active(hw_st):
+        HW.check_asset(project, hw_st)
+    for d in descs:
+        mat = WO.current_matrix(d, shown_open=shown)
+        for pv, pf in _sash_parts(project, meta, d, lay):
+            base = len(verts)
+            for p in pv:
+                q = WO.apply(mat, p)
+                verts.append([q[0] - x0, q[1], q[2] - zc])
+            faces += [[a + base, b + base, c_ + base] for a, b, c_ in pf]
+        if HW.active(hw_st):                                                      # the sash's handles move with the sash, by its own transform
+            handles.append((mat, HW.sash_parts(project, hw_st, d, WO.interior_of(meta), x0)))
+    n_handle = 0
+    for mat, parts in handles:                                                    # last in the mesh, so their faces can be coloured as a run
+        for pv, pf in parts:
+            base = len(verts)
+            for p in pv:
+                q = WO.apply(mat, p)
+                verts.append([q[0] - x0, q[1], q[2] - zc])
+            faces += [[a + base, b + base, c_ + base] for a, b, c_ in pf]
+            n_handle += len(pf)
+    _attach(project, oid, {"handle_faces": n_handle})
+    c, s = math.cos(frame["angle"]), math.sin(frame["angle"])
+    _set_mesh(project, oid, (verts, faces), _rot(frame["angle"], frame["start"][0] + c * x0, frame["start"][1] + s * x0, frame["base"] + zc))
+    _attach(project, oid, {"level": m(frame["meta"], "level")})
+
+
+def _window_symbol(meta: Mapping[str, Any], fr: Mapping[str, Any], f: float, out: dict[str, Any], lay: Mapping[str, Any], show_opening: bool, shapes: bool,
+                   thick: Mapping[str, float] | None) -> dict[str, Any]:
+    """The plan symbol of a window with sashes: the swing arc of each vertically hinged sash (in the symbol itself, and ``more``), and ``shapes`` for the rest (the open
+    footprint of a tilt, awning or hopper, a sliding leaf with its track and arrow). Both come from the descriptors, so they move as the 3D sash moves."""
+    try:
+        descs = WO.descriptors(meta, lay, thick or {})
+    except BadRequest as exc:
+        return {**out, "invalid": str(exc)}
+    if not show_opening:
+        return out
+    c, s = math.cos(fr["angle"]), math.sin(fr["angle"])
+    at = lambda x, y: [(fr["start"][0] + c * x - s * y) * f, (fr["start"][1] + s * x + c * y) * f]      # noqa: E731
+    try:
+        degrees = float(m(meta, "opening_angle", DEFAULT_OPENING_ANGLE))
+    except (TypeError, ValueError):
+        degrees = DEFAULT_OPENING_ANGLE
+    if not math.isfinite(degrees):
+        degrees = DEFAULT_OPENING_ANGLE
+    leaves = [_leaf_symbol("window", fr, f, d["x0"], d["x1"], int(mo["toward"]), mo["hinge"], d["y"], degrees, d["thickness"])
+              for d in descs if d["role"] == "operable" for mo in d["motions"] if mo["mode"] == "turn"]
+    if leaves:
+        out.update(leaves[0])
+        if len(leaves) > 1:
+            out["more"] = leaves[1:]
+    if shapes:
+        found = WO.plan_shapes(descs, at)
+        if found:
+            out["shapes"] = found
+    return out
+
+
+def _window_elevation(project: Any, meta: Mapping[str, Any], fr: Mapping[str, Any], lay: Mapping[str, Any], look: tuple[float, float]) -> dict[str, Any] | None:
+    """The opening indication of a window for a view looking along ``look``: the line segments of every moving sash (``window_ops.elevation_parts``), the first as the
+    result and the rest in ``more``, like a door of several panels. ``segments`` are 3D world points; the caller projects them."""
+    try:
+        descs = WO.descriptors(meta, lay, sash_thickness(project, meta, lay))
+    except BadRequest:
+        return None
+    c, s = math.cos(fr["angle"]), math.sin(fr["angle"])
+    to_world = lambda p: [fr["start"][0] + c * p[0] - s * p[1], fr["start"][1] + s * p[0] + c * p[1], fr["base"] + p[2]]      # noqa: E731
+    parts = WO.elevation_parts(descs, to_world, look, fr["angle"])
+    if not parts:
+        return None
+    one = lambda p: {"kind": "window", "toward": p["toward"], "segments": p["segments"], "form": p["form"], "sash": p["sash"]}      # noqa: E731
+    return {**one(parts[0]), **({"more": [one(p) for p in parts[1:]]} if len(parts) > 1 else {})}
+
+
+def _panel_compatibility(project: Any, oid: str, meta: Mapping[str, Any], values: dict[str, Any]) -> list[str]:
+    """After a type or leaf-count change: a custom panel (or per-sash panel) that does not fit the new sashes is removed with a note (everything that does fit is kept),
+    so a type change is never refused for a panel and never leaves one that cannot be built."""
+    from . import panel_assets as PA
+    if not alive(project, str(m(meta, "host", ""))):                                  # a window field of a curtain wall has no host wall: its fit is checked when it is built
+        return []
+    probe = {**meta, **{f"{NS}:{k}": v for k, v in values.items()}}
+    notes: list[str] = []
+    try:
+        lay = leaf_layout(project, oid, wall_frame(project, str(m(meta, "host")))["thickness"], probe)
+        PA.sash_depths(project, probe, lay)
+        for d in WO.descriptors(probe, lay, None):
+            rec = PA._asset_for(project, probe, d)
+            if rec is not None:
+                PA.place(rec, (d["x0"], d["x1"], d["z0"], d["z1"]), d["y"], lay["wall_thickness"], PA.options_of(probe), f"The panel of sash {d['id']}")
+    except BadRequest as exc:
+        values["panel_asset"] = None
+        values["sash_overrides"] = {sid: {k: v for k, v in o.items() if k != "asset"} for sid, o in (values.get("sash_overrides") or {}).items()} or None
+        values["sash_overrides"] = {k: v for k, v in (values["sash_overrides"] or {}).items() if v} or None
+        notes.append(f"The custom panel was removed because it does not fit the new sashes: {exc}")
+    return notes
+
+
+def _panel_values(key: str, value: Any) -> dict[str, Any]:
+    """The panel placement controls (``panel_assets``). The UI sends choice values as text; a script may send the number or the boolean."""
+    from . import panel_assets as PA
+    if key == "panel_rotation" and isinstance(value, str):
+        try:
+            value = int(value)
+        except ValueError:
+            raise BadRequest("panel_rotation must be 0, 90, 180 or 270") from None
+    if key == "panel_mirror" and isinstance(value, str):
+        value = {"yes": True, "no": False, "true": True, "false": False}.get(value.lower(), value)
+    return PA._clean_options({key: value})
+
+
+def _window_values(project: Any, oid: str, meta: Mapping[str, Any], key: str, value: Any) -> dict[str, Any]:
+    """The parameters one Operation control writes. Nothing is clamped: a value outside what the type allows is refused when the window is rebuilt, with the limit named."""
+    if key.startswith("grid_") or key == "panel_glazing":
+        from . import glazing_grid as GG
+        return GG.values(project, meta, key, value)
+    if key in WO.MOTION_KEYS and WO.window_type(meta) == "fixed":
+        raise BadRequest("A fixed window has no moving sash", hint="Change the window's type to casement, tilt-and-turn, awning, hopper or sliding first")
+    t = WO.window_type(meta)
+    interior = WO.interior_of(meta)
+    if key == "operation":
+        new = _choice(value, WINDOW_OPERATIONS, "operation")
+        values, notes = WO.apply_type(meta, new)
+        kept, more = WO.clean_overrides(meta, values)
+        values["sash_overrides"] = kept or None
+        values["type_notes"] = ((notes + more) + _panel_compatibility(project, oid, meta, values)) or None
+        if m(meta, "type") in (None, *WO.TYPE_NAMES.values()):                       # a name the person gave is theirs; only the default follows the family
+            values["type"] = WO.TYPE_NAMES[new]
+        return values
+    if key.startswith("sash:"):
+        _, sid, field = key.split(":", 2)
+        if sid not in WO.sash_ids(meta):
+            raise BadRequest(f"This window has no sash '{sid}'", details={"sashes": WO.sash_ids(meta)})
+        if field not in ("operation", "hinge", "swing", "grid_h", "grid_v"):
+            raise BadRequest(f"'{field}' is not a setting of a sash (operation, hinge, swing, grid_h, grid_v)")
+        if field in ("grid_h", "grid_v"):
+            from . import glazing_grid as GG
+            value = None if value in (None, "") else GG.count(value, "Horizontal bars" if field == "grid_h" else "Vertical bars")
+        elif field == "hinge":
+            value = _choice(value, ("start", "end"), "hinge")
+        elif field == "swing":
+            value = 1 if _choice(value, ("left", "right"), "swing") == "left" else -1
+        elif value is not None:
+            value = _choice(value, tuple(WO.TYPES), "operation")
+        over = {k: dict(v) for k, v in WO.overrides_of(meta).items()}
+        over.setdefault(sid, {})[field] = value if value != "inherit" else None
+        over[sid] = {k: v for k, v in over[sid].items() if v is not None}
+        return {"sash_overrides": {k: v for k, v in over.items() if v} or None}
+    if key == "interior":
+        return {"interior": 1 if _choice(value, ("far", "near"), "interior side") == "far" else -1}
+    if key == "hand":
+        return {"hinge": WO.hinge_for_hand(_choice(value, ("left", "right"), "hand"), interior)}
+    if key == "open_direction":
+        return {"swing": WO.swing_for(_choice(value, ("inward", "outward"), "opening direction"), interior)}
+    if key == "leaves":
+        try:
+            n = int(str(value).strip()) if isinstance(value, str) else int(number(value, "leaves", 1, 3))
+        except ValueError:
+            raise BadRequest("leaves must be a whole number from 1 to 3") from None
+        if not 1 <= n <= 3:
+            raise BadRequest("leaves must be a whole number from 1 to 3")
+        cap = WO.MAX_LEAVES.get(t, 1)
+        if n > cap:
+            raise BadRequest(f"A {WO.LABELS[t].lower()} window takes at most {cap} leaves" if cap > 1 else f"A {WO.LABELS[t].lower()} window has one sash",
+                             hint="Use a different family for more moving leaves")
+        values = {"leaves": n}
+        kept, notes = WO.clean_overrides(meta, values)
+        values["sash_overrides"] = kept or None
+        notes = notes + _panel_compatibility(project, oid, meta, values)
+        if notes:
+            values["type_notes"] = notes
+        return values
+    if key in ("opening_angle", "tilt_angle"):
+        return {key: number(value, key.replace("_", " "), 0.5, 170)}
+    if key == "opening_mode":
+        if t != "tilt_turn":
+            raise BadRequest("Only a tilt-and-turn sash has a turn and a tilt mode")
+        return {"opening_mode": _choice(value, ("turn", "tilt"), "mode")}
+    if key in ("turn_max", "tilt_max", "pivot_max"):
+        lo, hi = {"turn_max": WO.TURN_RANGE, "tilt_max": WO.TILT_RANGE, "pivot_max": WO.PIVOT_RANGE}[key]
+        return {key: number(value, key.replace("_", " "), lo, hi)}
+    if key in ("opening_travel", "travel_limit"):
+        return {key: None if value in (None, "") else _mm(value, key.replace("_", " "), 0, 20000)}
+    if key == "overlap":
+        return {"overlap": _mm(value, "overlap", 0, 1000)}
+    if key == "active":
+        return {"active": _choice(value, ("left", "right", "both"), "active leaf")}
+    if key == "hung":
+        return {"hung": _choice(value, ("single", "double"), "hung")}
+    if key == "show_open":
+        return {"show_open": value in (True, "open", "true", "1", 1)}
+    if key == "open_to":
+        return {"opening_angle": number(value, "opening angle", 0.5, 170), "show_open": True}
+    raise BadRequest(f"'{key}' is not an editable window property")
+
+
+def _window_groups(project: Any, oid: str, meta: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """The window's own Properties groups: Panel / Leaf, Operation and Glazing grid. Only the controls that apply to the window's family are listed."""
+    t = WO.window_type(meta)
+    interior = WO.interior_of(meta)
+    choice = lambda key, label, value, options: {"key": key, "label": label, "type": "choice", "value": value, "choices": [{"value": a, "label": b} for a, b in options]}      # noqa: E731
+    deg = lambda key, label, value: {"key": key, "label": label, "type": "number", "unit": "°", "value": round(float(value), 6)}                                       # noqa: E731
+    mm = lambda key, label, value: {"key": key, "label": label, "type": "number", "unit": "mm", "value": round(float(value) * 1000, 6)}                                   # noqa: E731
+    rows: list[dict[str, Any]] = [{"key": "operation", "label": "Window type", "type": "choice", "value": t,
+                                   "choices": [{"value": k, "label": WO.LABELS[k], "icon": f"window-{k}"} for k in WO.TYPES]}]
+    problem = None
+    descs: list[dict[str, Any]] = []
+    try:
+        descs = window_descriptors(project, oid, meta)
+        WO.validate_state(meta, descs)
+    except BadRequest as exc:
+        problem = str(exc)
+    operable = [d for d in descs if d["role"] == "operable"]
+    rows.append({"label": "Operability", "type": "readonly", "value": "Fixed: no moving sash" if not WO.is_operable(meta) else f"Openable: {len(operable)} of {len(descs)} sashes move"})
+    if problem:
+        rows.append({"label": "Problem", "type": "readonly", "value": problem})
+    wanted = WO.operation_rows(meta)
+    first = operable[0] if operable else None
+    if "interior" in wanted:
+        rows.append(choice("interior", "Interior side", "far" if interior > 0 else "near", [("far", "Far face (left of the wall's path)"), ("near", "Near face (right of the wall's path)")]))
+        rows.append({"label": "Reference", "type": "readonly", "value": WO.reference_note(meta)})
+    if "leaves" in wanted:
+        rows.append(choice("leaves", "Leaves", str(int(WO.m(meta, "leaves", 1))), [(str(i), f"{i} leaf" if i == 1 else f"{i} leaves") for i in range(1, WO.MAX_LEAVES.get(t, 1) + 1)]))
+    if "hand" in wanted and int(WO.m(meta, "leaves", 1)) == 1:
+        rows.append(choice("hand", "Hinge side (seen from the interior)", WO.hand_of(meta), [("left", "Left"), ("right", "Right")]))
+    if t == "casement" and int(WO.m(meta, "leaves", 1)) == 1:                      # the wall-frame values the hand and direction above write (kept for scripts and older panels)
+        rows.append(choice("hinge", "Hinge end (start or end of the wall)", str(WO.m(meta, "hinge", "start")), [("start", "Start"), ("end", "End")]))
+        rows.append(choice("swing", "Swing side (of the wall's path)", "left" if int(WO.m(meta, "swing", 1)) > 0 else "right", [("left", "Left"), ("right", "Right")]))
+    if "open_direction" in wanted:
+        rows.append(choice("open_direction", "Opens", "inward" if WO.opens_inward(meta) else "outward", [("inward", "Inward (into the interior)"), ("outward", "Outward")]))
+    if "opening_mode" in wanted:
+        rows.append(choice("opening_mode", "Mode now (turn and tilt are exclusive)", str(WO.m(meta, "opening_mode", "turn")), [("turn", "Turn (side hinge)"), ("tilt", "Tilt (bottom hinge)")]))
+    if "turn_max" in wanted:
+        rows.append(deg("turn_max", "Turn limit", WO.angle_max(meta, t, "turn")))
+    if "tilt_max" in wanted:
+        rows.append(deg("tilt_max", "Tilt limit", WO.angle_max(meta, t, "tilt")))
+    if "pivot_max" in wanted:
+        rows.append(deg("pivot_max", "Opening limit", WO.angle_max(meta, t, "turn")))
+    if "opening_angle" in wanted:
+        rows.append(deg("opening_angle", "Opening angle" if t != "tilt_turn" else "Turn angle", float(WO.m(meta, "opening_angle", WO.default_angle(t)))))
+    if "tilt_angle" in wanted:
+        rows.append(deg("tilt_angle", "Tilt angle", float(WO.m(meta, "tilt_angle", WO.DEFAULT_TILT))))
+    if "active" in wanted:
+        rows.append(choice("active", "Moving leaf (seen from the interior)", str(WO.m(meta, "active", "right")), [("left", "Left"), ("right", "Right"), ("both", "Both")]))
+    if "hung" in wanted:
+        rows.append(choice("hung", "Hung", str(WO.m(meta, "hung", "single")), [("single", "Single-hung (lower sash moves)"), ("double", "Double-hung (both move)")]))
+    if "overlap" in wanted:
+        rows.append(mm("overlap", "Overlap of the sashes", float(WO.m(meta, "overlap", WO.DEFAULT_OVERLAP))))
+    if first is not None and first["motions"] and first["motions"][0]["mode"] == "slide":
+        mo = first["motions"][0]
+        rows.append(mm("travel_limit", "Travel limit (most the frame allows: %.0f mm)" % (mo["max"] * 1000), float(mo["max"])))
+        rows.append(mm("opening_travel", "Opening travel", float(WO.m(meta, "opening_travel", mo["max"]))))
+    if "show_open" in wanted:
+        rows.append(choice("show_open", "Shown in 3D", "open" if bool(WO.m(meta, "show_open", False)) else "closed", [("closed", "Closed"), ("open", "At the opening state above")]))
+    if len(descs) > 1:                                                           # per-sash settings of a compound window
+        for d in descs:
+            fam = WO.window_type(meta)
+            rows.append(choice(f"sash:{d['id']}:operation", f"Sash {d['id']} ({d['x1'] - d['x0']:.2f} × {d['z1'] - d['z0']:.2f} m)", d["operation"],
+                               [("fixed", "Fixed")] + [(k, WO.LABELS[k]) for k in ((fam,) if fam not in WO.HINGED else WO.HINGED)]))
+    for note in (WO.m(meta, "type_notes") or ()):
+        rows.append({"label": "Changed", "type": "readonly", "value": str(note)})
+    groups = [{"title": "Operation", "rows": rows}]
+    from . import panel_assets as PA
+    from . import glazing_grid as GG
+    groups.insert(0, {"title": "Panel / Leaf", "rows": PA.rows(project, oid, meta)})
+    groups.append({"title": "Glazing grid", "rows": GG.rows(project, oid, meta, descs)})
+    return groups
