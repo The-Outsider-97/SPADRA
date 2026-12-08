@@ -2996,6 +2996,7 @@ export class DrawingView {
             this.line(w.symbol.a, w.symbol.b);
             ctx.stroke();
             this.paintSwing(w.symbol); // a casement shows its sash and swing, a fixed window has none
+            this.paintShapes(w.symbol); // a tilt, awning or hopper's open footprint, a sliding sash with its track and arrow
             return;
         }
         if (w.category === "door") {
