@@ -432,11 +432,12 @@ table.schedule tfoot td { font-weight: 700; border-top: 2px solid var(--ink); bo
   .report-print-root .report-page:last-child { break-after: auto; page-break-after: auto; }
 }
 
-/* Modifier groups share the existing ribbon; only the group labels are new. */
-.ribbon .group.titled { flex-direction: column; flex: none; gap: 0; }
-.ribbon .ribbon-group-title { font-size: .68rem; line-height: 1.2; letter-spacing: .015em; color: var(--muted); padding: 0 .35rem; white-space: nowrap; }
-.ribbon .ribbon-group-tools { display: flex; gap: .1rem; }
-.ribbon .group.titled .tool { padding-block: .15rem; gap: .15rem; }
+/* Modifier: one button per section, each dropping its tools down. The buttons wrap in a narrow window instead of scrolling sideways. */
+.ribbon .tool-groups.sections { flex-wrap: wrap; overflow: visible; gap: .25rem; }
+.ribbon-section-name { display: inline-flex; align-items: center; gap: .2rem; }
+.ribbon-section-name .glyph { width: 1em; height: 1em; color: var(--muted); }
+.menu-item:disabled { opacity: .42; cursor: not-allowed; }
+.menu-item:disabled:hover { background: transparent; color: inherit; }
 
 /* Keyboard shortcuts: the editable keymap */
 .keymap { display: flex; flex-direction: column; gap: .6rem; min-width: 0; }
@@ -784,3 +785,14 @@ dialog.slai-startup.spadra-startup[open] {
 .dim-edit-input { width: 100%; box-sizing: border-box; padding: .3rem .4rem; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text); font: inherit; }
 .dim-edit-note { margin-top: .3rem; font-size: .8em; color: var(--muted); }
 .dim-edit-note.bad { color: #c0392b; }
+
+/* Window type picker (seven pictures), the Panel geometry row and the glazing rectangle. */
+.icon-choice { display: flex; flex-wrap: wrap; gap: .3rem; }
+.icon-choice-item { width: 2.1rem; height: 2.1rem; display: inline-grid; place-items: center; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); cursor: pointer; padding: 0; }
+.icon-choice-item .glyph { width: 1.45rem; height: 1.45rem; fill: none; stroke: currentColor; stroke-width: 1.5; }
+.icon-choice-item[data-selected="true"] { border-color: var(--accent, #4477aa); outline: 2px solid var(--accent, #4477aa); outline-offset: -2px; }
+.icon-choice-item:focus-visible { outline: 2px solid var(--accent, #4477aa); outline-offset: 1px; }
+.icon-choice-field .note, .panel-field .note, .rect-field .note { margin: .2rem 0 0; font-size: .85em; color: var(--muted); }
+.panel-field { display: grid; gap: .3rem; }
+.panel-field .with-unit { flex-wrap: wrap; gap: .3rem; }
+.rect-field input { width: 3.6rem; }

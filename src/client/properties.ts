@@ -4,6 +4,7 @@
 import { h } from "../../../tools/web/src/dom.js";
 import { glyph } from "../../../tools/web/src/icons.js";
 import { promptDialog, toast } from "../../../tools/web/src/ui.js";
+import { handleRow, panelRow, rectRow } from "./panel_ui.js";
 import type { Store } from "./store.js";
 import type { PropGroup, Properties, PropRow, SfbEntry, CatalogEntry } from "./types.js";
 
@@ -144,8 +145,19 @@ function rowEl(store: Store, p: Properties, row: PropRow): HTMLElement {
     input.addEventListener("change", () => { void commit(store, p, key, input.value, "multiline"); });
     return h("div", { class: "prop-row" }, fieldLabel, input);
   }
+  if (row.type === "panel_asset") return panelRow(store, p, row, label);
+  if (row.type === "handle_asset") return handleRow(store, p, row, label);
+  if (row.type === "rect") return rectRow(store, p, row, label, (k, v) => commitValue(store, p, k, v));
   if (row.type === "sfb") return sfbRow(store, p, row, id, label);
   if (row.type === "catalog") return catalogRow(store, p, row, id, label);
+  if (row.type === "choice" && (row.choices?.length ?? 0) > 1 && row.choices!.length <= 8 && row.choices!.every((c) => c.icon)) {
+    // A choice whose options each have a picture (the seven window types) is shown as the pictures: a radio group, one button each, the name as its label.
+    const group = h("div", { id, class: "icon-choice", attrs: { role: "radiogroup", "aria-label": row.label } },
+      ...row.choices!.map((c) => h("button", { type: "button", class: "icon-choice-item", data: { selected: String(c.value === row.value) },
+        attrs: { role: "radio", "aria-checked": String(c.value === row.value), title: c.label, "aria-label": c.label },
+        on: { click: () => { if (c.value !== row.value) void commit(store, p, key, c.value, "choice"); } } }, glyph(c.icon as string))));
+    return h("div", { class: "prop-row icon-choice-row" }, fieldLabel, h("div", { class: "icon-choice-field" }, group, h("div", { class: "note", text: row.choices!.find((c) => c.value === row.value)?.label ?? "" })));
+  }
   if (row.type === "choice") {
     const select = h("select", { id, on: { change: () => {
       if (p.kind === "sheet" && key === "paper" && select.value === "custom") {
@@ -163,10 +175,21 @@ function rowEl(store: Store, p: Properties, row: PropRow): HTMLElement {
       ...(row.choices ?? []).map((c) => h("option", { value: c.value, text: c.label, selected: c.value === row.value })));
     return h("div", { class: "prop-row" }, fieldLabel, remove ? h("div", { class: "with-unit" }, select, remove) : select);
   }
-  const input = h("input", { id, type: "text", value: row.expression !== undefined ? `=${row.expression}` : format(row.value),
-    attrs: { ...(row.type === "number" ? { inputmode: "decimal", title: row.expression !== undefined ? `Calculated: ${format(row.value)} ${row.unit ?? ""}` : "Enter a value or a parametric formula (=expression)" } : {}),
+  const input = h("input", { id, type: "text", value: row.expression !== undefined ? `=${row.expression}` : row.value === null || row.value === undefined ? "" : format(row.value), placeholder: row.placeholder ?? "",
+    attrs: { ...(row.type === "number" ? { inputmode: "decimal", title: row.expression !== undefined ? `Calculated: ${format(row.value ?? "")} ${row.unit ?? ""}` : "Enter a value or a parametric formula (=expression)" } : {}),
       ...(row.type === "text" ? { maxlength: key.endsWith(":condition") && key.startsWith("material_") ? 512 : p.kind === "sheet" && key.startsWith("note:") ? 500 : 200 } : {}) },
-    on: { change: () => { void commit(store, p, key, input.value, row.type); }, keydown: (e) => { if (e.key === "Enter") input.blur(); } } });
+    on: { change: () => {
+      if (row.type === "number" && row.placeholder !== undefined && input.value.trim() === "") { void commitValue(store, p, key, null); return; }   // an empty override goes back to the window's own value
+      if (row.type === "number" && (row.min !== undefined || row.max !== undefined)) {
+        const n = Number(input.value.trim().replace(",", "."));
+        if (Number.isFinite(n) && ((row.min !== undefined && n < row.min) || (row.max !== undefined && n > row.max))) {
+          toast(`${row.label} must be between ${row.min ?? "any value"} and ${row.max ?? "any value"}.`, { kind: "error" });
+          void store.refresh();
+          return;
+        }
+      }
+      void commit(store, p, key, input.value, row.type);
+    }, keydown: (e) => { if (e.key === "Enter") input.blur(); } } });
   const field = row.unit ? h("div", { class: "with-unit" }, input, h("span", { class: "unit", text: row.unit }), remove) : remove ? h("div", { class: "with-unit" }, input, remove) : input;
   return h("div", { class: "prop-row" }, fieldLabel, field);
 }
@@ -316,6 +339,13 @@ export function editCommand(p: Pick<Properties, "kind" | "ref">, key: string, va
   }
   if (p.kind === "entity" && key === "layer") return { op: "draw.set_layer", params: { drawing: ref["drawing"], ids: [ref["entity"]], layer: value } };
   return null;
+}
+
+/** A structured value (a rectangle, or null to clear): the same command path as any other edit. */
+async function commitValue(store: Store, p: Properties, key: string, value: unknown): Promise<void> {
+  const edit = editCommand(p, key, value as string | number);
+  if (!edit) { await store.refresh(); return; }
+  if (!(await store.run(edit.op, edit.params))) await store.refresh();
 }
 
 async function commit(store: Store, p: Properties, key: string, raw: string, type: PropRow["type"]): Promise<void> {

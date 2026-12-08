@@ -44,6 +44,10 @@ interface PluginInfo { ribbon: string; id: string; label: string; state: "ready"
 const MENUS = ["File", "Edit", "View", "Insert", "Model", "Modifier", "Annotate", "Analyze", "Plug-ins", "Editor", "Collaborate"] as const;
 type MenuName = (typeof MENUS)[number];
 
+/** The Modifier ribbon's sections, in the order of the groups tools("Modifier") returns: title and icon. */
+const MODIFIER_SECTIONS: readonly (readonly [string, string])[] = [["Boolean & Cutting", "boolean"], ["Edge & Topology", "chamfer"], ["Deformation", "subdivision"],
+  ["Transform & Pattern", "bend"], ["Form & Volume", "extrude"], ["Links", "link-chain"], ["Groups", "group"], ["Hosts", "attach"]];
+
 interface ToolDef { id: string; label: string; icon: string; image?: string; tool?: Tool; run?: () => void | Promise<void>; implemented: boolean; note?: string }
 const T = (id: string, label: string, icon: string, implemented: boolean, extra: Partial<ToolDef> = {}): ToolDef => ({ id, label, icon, implemented, ...extra });
 const NOT_YET = "Not implemented yet.";
@@ -563,8 +567,8 @@ export class Shell {
            T("array", "Array", "array", !!store.project, { run: () => arrayDialog(store),
               note: "Repeat the selection along X, Y, Z or around a centre" }),
            T("releasearray", "Release array", "array", !!store.project, { run: () => releaseArray(store),
-              note: "Detach the selected linked pattern and retain its copies" })],
-          [T("extrude", "Extrude", "extrude", onPlan, { tool: "extrude" }),
+              note: "Detach the selected linked pattern and retain its copies" }),
+           T("extrude", "Extrude", "extrude", onPlan, { tool: "extrude" }),
            T("void", "Void", "void", onPlan, { tool: "void" }),
            T("sweep", "Sweep", "sweep", onPlan, { tool: "sweep" }),
            T("makevoid", "Make void", "void", !!store.project, { run: () => this.makeVoid() })],
@@ -692,21 +696,13 @@ export class Shell {
   }
 
   private renderRibbon(): void {
-    const names = this.menu === "Modifier" ? ["Boolean & Cutting", "Edge & Topology", "Deformation", "Transform & Pattern", "Form & Volume", "", "Links", "Groups", "Hosts"] : [];
-    const groups = this.tools().map((g, index) => {
-      const buttons = g.map((d) => {
-        const pressed = d.tool !== undefined && store.tool === d.tool;
-        return h("button", {
-          class: "tool", type: "button", disabled: !d.implemented, attrs: { "aria-pressed": d.tool ? String(pressed) : undefined, title: d.implemented ? `${d.note || d.label}${this.keyHint(d)}` : `${d.label}: ${d.note ?? NOT_YET}` },
-          on: { click: () => { if (d.tool) { store.setTool(d.tool); this.drawing.reset(); } else void d.run?.(); } },
-        }, d.image ? h("img", { class: "tool-image", attrs: { src: d.image, alt: "", width: 24, height: 24 } }) : glyph(d.icon), h("span", { text: d.label }));
-      });
-      const title = names[index];
-      // A named group is its title over one row of tools: the ribbon stays one row high and scrolls sideways.
-      return title
-        ? h("div", { class: "group titled", attrs: { role: "group", "aria-label": title } }, h("span", { class: "ribbon-group-title", text: title }), h("div", { class: "ribbon-group-tools" }, buttons))
-        : h("div", { class: "group" }, buttons);
-    });
+    const groups = this.menu === "Modifier" ? this.modifierSections() : this.tools().map((g) => h("div", { class: "group" }, g.map((d) => {
+      const pressed = d.tool !== undefined && store.tool === d.tool;
+      return h("button", {
+        class: "tool", type: "button", disabled: !d.implemented, attrs: { "aria-pressed": d.tool ? String(pressed) : undefined, title: this.toolTitle(d) },
+        on: { click: () => this.useTool(d) },
+      }, d.image ? h("img", { class: "tool-image", attrs: { src: d.image, alt: "", width: 24, height: 24 } }) : glyph(d.icon), h("span", { text: d.label }));
+    })));
     const kind = store.tab?.ref.kind;
     const is3d = kind === "3d";
     const modeSwitch = h("div", { class: "mode-switch", attrs: { role: "group", "aria-label": "View mode" } },
@@ -718,13 +714,42 @@ export class Shell {
       this.sideButton("info", "SLAI Assistant", !!store.project && !!store.boot?.capabilities.assistant, () => { void this.assistant.toggle(); }),
       this.sideButton("check-circle", "Check the model", !!store.project, () => { void store.loadCheck().then(() => reviewDialog(store)); }),
       this.sideButton("settings", "Appearance", true, () => appearanceDialog()));
-    const strip = h("div", { class: "tool-groups" }, groups);
+    const strip = h("div", { class: this.menu === "Modifier" ? "tool-groups sections" : "tool-groups" }, groups);
     // A ribbon wider than the window scrolls sideways; the wheel does that too, so the buttons past the edge can always be reached.
     strip.addEventListener("wheel", (e: WheelEvent) => {
       if (strip.scrollWidth <= strip.clientWidth || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
       strip.scrollLeft += e.deltaY; e.preventDefault();
     }, { passive: false });
     replace(this.ribbon, strip, h("div", { class: "spacer" }), modeSwitch, side);
+  }
+
+  private toolTitle(d: ToolDef): string {
+    return d.implemented ? `${d.note || d.label}${this.keyHint(d)}` : `${d.label}: ${d.note ?? NOT_YET}`;
+  }
+
+  private useTool(d: ToolDef): void {
+    if (d.tool) { store.setTool(d.tool); this.drawing.reset(); } else void d.run?.();
+  }
+
+  /** Modifier has too many tools for one row, so each of its sections is one button that drops its tools down. The section holding the
+   *  active tool is highlighted and names it; a tool that cannot be used here stays listed, greyed, with the reason on hover. */
+  private modifierSections(): HTMLElement[] {
+    const tools = this.tools("Modifier");
+    return MODIFIER_SECTIONS.map(([title, icon], index) => {
+      const section = tools[index] ?? [];
+      const active = section.find((d) => d.tool !== undefined && store.tool === d.tool);
+      const button: HTMLButtonElement = h("button", {
+        class: "tool ribbon-section", type: "button",
+        attrs: { "aria-haspopup": "menu", "aria-pressed": String(!!active), "aria-label": title, title: active ? `${title}: ${active.label} is active` : title },
+        on: { click: () => {
+          // A second press on the same section closes its menu; the shared menu closes on any press outside itself.
+          if (document.querySelector(`.menu[aria-label="${title}"]`)) { document.body.dispatchEvent(new MouseEvent("mousedown")); return; }
+          openMenu(button, section.map((d): MenuEntry => ({ label: d === active ? `${d.label}  ✓` : d.label, icon: d.icon, disabled: !d.implemented,
+            title: this.toolTitle(d), run: () => this.useTool(d) })), { label: title });
+        } },
+      }, glyph(active?.icon ?? icon), h("span", { class: "ribbon-section-name" }, h("span", { text: title }), glyph("chevron-down")));
+      return button;
+    });
   }
 
   private sideButton(icon: string, label: string, enabled: boolean, run: () => void): HTMLButtonElement {

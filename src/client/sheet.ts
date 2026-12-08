@@ -307,6 +307,7 @@ export class SheetView {
           g.appendChild(s("path", { attrs: { d: `M${w.symbol.a[0]} ${w.symbol.a[1]}L${w.symbol.b[0]} ${w.symbol.b[1]}`, fill: "none", ...stroke } }));
           const d = swingPath(w.symbol);
           if (d) g.appendChild(s("path", { attrs: { d, fill: "none", ...stroke } }));
+          for (const sh of shapePaths(w.symbol)) g.appendChild(s("path", { attrs: { d: sh.d, fill: "none", ...stroke, ...(sh.dash ? { "stroke-dasharray": sh.dash } : {}) } }));      // the same shapes the plan view draws
         } else if (cat === "door") {
           const p = w.polygon, sym = w.symbol;
           g.appendChild(s("path", { attrs: { d: outline(w), fill: "var(--paper)", stroke: "none" } }));

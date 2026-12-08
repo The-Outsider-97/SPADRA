@@ -208,11 +208,11 @@ export interface PoseData {
   pose: { translation: number[]; turn: number; scale: number[]; visibility: boolean };
 }
 
-export interface Choice { value: string; label: string }
+export interface Choice { value: string; label: string; icon?: string }
 /** Where a ``link`` row leads: select an element (or a drawing entity), open a view or sheet, or open a dialog. */
 export interface LinkTarget { select?: { model?: string; part?: string; drawing?: string; entity?: string }; open?: OpenRef; dialog?: string }
 export interface PropRow {
-  key?: string; label: string; type: "text" | "multiline" | "number" | "choice" | "readonly" | "link" | "sfb" | "catalog" | "color"; value: string | number; unit?: string; choices?: Choice[];
+  key?: string; label: string; type: "text" | "multiline" | "number" | "choice" | "readonly" | "link" | "sfb" | "catalog" | "color" | "panel_asset" | "handle_asset" | "rect"; value: string | number | null; unit?: string; choices?: Choice[];
   /** Server-validated SGEO expression; its calculated numeric value stays in `value`. */
   expression?: string;
   /** A custom property or a note can be taken away. */
@@ -221,7 +221,14 @@ export interface PropRow {
   table?: number; text?: string; suggest?: SfbEntry[];
   /** A schema-backed IFC, OmniClass or UniFormat/Assembly Code picker. */
   catalog?: "ifc" | "omniclass" | "assembly"; catalog_suggest?: CatalogEntry[];
+  /** The Panel geometry row: where the leaf's panel comes from (generated, a custom asset, or an asset that is missing or damaged) and what to offer. */
+  panel?: { state: "generated" | "asset" | "missing" | "damaged"; id: string | null; asset: PanelSummary | null }; actions?: string[];
+  /** A number row's limits, checked in the field before the command is sent (the server checks again). */
+  min?: number; max?: number; step?: number; placeholder?: string; note?: string;
 }
+export interface PanelSummary { id: string; name: string; revision: number; sha256: string; source: string; size_mm: number[]; triangles: number; materials: number; dominant: string | null; glazing_region: boolean; warnings: string[] }
+/** What /panel/inspect says about a panel file before it is used. */
+export interface PanelInspect { valid: boolean; error?: string; hint?: string | null; name?: string; size_mm?: number[]; triangles?: number; materials?: number; dominant?: string | null; glazing_region?: boolean; warnings?: string[]; groups?: Array<{ name: string }> }
 export interface SfbEntry { table: number; code: string; nl: string; en: string }
 export interface CatalogEntry { code: string; title: string; table?: number; mapped?: string[]; predefined_types?: string[]; occurrence?: string }
 export interface PropGroup {
