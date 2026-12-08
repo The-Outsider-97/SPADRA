@@ -497,7 +497,10 @@ def _cheq(sk, a, S):
 # ---- parameters
 @op("param_add", "Add parameter")
 def _padd(sk, a, S):
-    kw = {k: a[k] for k in ("scope", "min", "max", "description", "unit") if k in a}
+    kw = {k: a[k] for k in ("scope", "description") if k in a}
+    for src, dst in (("min", "minimum"), ("max", "maximum")):
+        if a.get(src) is not None:
+            kw[dst] = _num(a, src)
     PM.add_param(sk, _str(a, "name"), a.get("type", "length"), a.get("value"), a.get("expression"), **kw)
     return PM.apply(sk)
 

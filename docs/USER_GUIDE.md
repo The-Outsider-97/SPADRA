@@ -105,6 +105,16 @@ Open **SLAI agents** to see which integrations can run in this installation. The
 
 If a command would break a lock, it is refused as a whole and the message names the dimension.
 
+## Windows and doors
+
+**Choose how a window opens.** Select the window. In Properties › Operation press one of the seven pictures (fixed, casement, tilt-and-turn, awning, hopper, horizontal sliding, vertical sliding). Set *Shown in 3D* to Open to see it move; plan, section and elevation show the same motion, and the view option Annotation › **Opening indications** hides the symbols.
+
+**Use your own 3D panel.** Select the window or door. In Properties › Panel / Leaf press **Browse…**, pick a `.sgeo` file, check the preview and press **Use this panel**. Cancel changes nothing; Undo takes it back. If the panel does not fit, the message says by how much and nothing is changed; choose *Fit inside the leaf* to scale it.
+
+**Add glazing bars.** Select the window. In Properties › Glazing grid set it to On and enter the number of horizontal and vertical bars (the window then has one more row and one more column of panes). For a custom panel the bars need a glazing rectangle: use the one in the file, or enter left, bottom, right and top once.
+
+More: [Windows and doors reference](WINDOWS_AND_DOORS.md).
+
 ## View depth on or off
 
 Select a plan view, then Properties › View › **View depth**. On looks down to the depth you set; off looks no deeper than the bottom of the view range. Your depth value is kept, so switching it back on restores it.
