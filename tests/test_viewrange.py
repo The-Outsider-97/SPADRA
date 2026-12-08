@@ -127,6 +127,75 @@ class Classification(unittest.TestCase):
         self.assertEqual(shallow.classify(0.0, 2.9, on_level=False), VR.HIDDEN)
 
 
+class ViewDepthSwitch(unittest.TestCase):
+    base = VR.from_view({}, level_z=3.2)          # depth 2.2, bottom 3.0, cut 4.7, top 6.2
+
+    def test_a_view_that_stores_nothing_has_the_depth_on(self):
+        self.assertTrue(self.base.depth_enabled)
+        self.assertAlmostEqual(self.base.depth_z, 2.2)
+        self.assertTrue(self.base.describe()["depth_enabled"])
+
+    def test_off_means_the_plan_looks_no_deeper_than_its_bottom_and_the_stored_depth_is_kept(self):
+        off = VR.with_depth_enabled(self.base, False)
+        self.assertFalse(off.depth_enabled)
+        self.assertAlmostEqual(off.depth_z, 3.0)                 # the bottom
+        self.assertAlmostEqual(off.stored_depth_z, 2.2)          # untouched
+        self.assertAlmostEqual(off.depth_offset, -1.0)
+        d = off.describe()
+        self.assertFalse(d["depth_enabled"])
+        self.assertAlmostEqual(d["depth"], 1.0)                  # the kept value, for the field
+        self.assertAlmostEqual(d["depth_z"], 3.0)                # what is used
+        back = VR.with_depth_enabled(off, True)
+        self.assertAlmostEqual(back.depth_z, 2.2)                # exactly what it was
+
+    def test_the_view_stores_the_switch_as_false_and_reads_anything_else_as_on(self):
+        self.assertFalse(VR.from_view({"range_depth_enabled": False}, level_z=0.0).depth_enabled)
+        for junk in (None, True, "no", 0, []):
+            with self.subTest(junk):
+                self.assertTrue(VR.from_view({"range_depth_enabled": junk}, level_z=0.0).depth_enabled)
+
+    def test_classification_with_the_depth_off(self):
+        off = VR.with_depth_enabled(self.base, False)
+        c = off.classify
+        self.assertEqual(c(0.0, 3.2, on_level=False), VR.HIDDEN)           # the storey below, ending at this level: not looked at
+        self.assertEqual(c(0.0, 3.1, on_level=False), VR.HIDDEN)
+        self.assertEqual(c(0.0, 3.6, on_level=False), VR.CONTEXT)          # a wall of the storey below that stands up through this level is still seen
+        self.assertEqual(c(0.0, 6.4, on_level=False), VR.CUT)              # ... and cut where the cut plane passes through it
+        self.assertEqual(c(5.0, 6.0, on_level=False), VR.CONTEXT)          # another level's geometry above the level is unaffected
+        self.assertEqual(c(3.1, 3.3, on_level=True), VR.PROJECTED)         # the plan's own level is unaffected (a slab sunk 100 mm into the range)
+        self.assertEqual(c(2.0, 2.9, on_level=True), VR.HIDDEN)            # wholly below the bottom: hidden by the range itself
+        self.assertEqual(self.base.classify(0.0, 3.2, on_level=False), VR.CONTEXT)     # and with the depth on it is halftone, as before
+
+    def test_while_off_the_stored_depth_is_not_part_of_the_validity_rule(self):
+        off = VR.with_depth_enabled(self.base, False)
+        raised = VR.with_change(off, "range_bottom", -2.0)                  # the bottom is now 2.0 below the level, deeper than the stored 1.0
+        self.assertIsNone(raised.problem())
+        self.assertFalse(raised.depth_enabled)
+        self.assertIsNotNone(VR.ViewRange(3.2, 3.2, depth_offset=-1.0, bottom_offset=-2.0).problem())     # the same numbers with the depth on are an error
+
+    def test_turning_it_on_is_refused_when_the_stored_depth_no_longer_reaches_the_bottom(self):
+        off = VR.with_change(VR.with_depth_enabled(self.base, False), "range_bottom", -2.0)
+        with self.assertRaises(VR.ViewRangeError) as caught:
+            VR.with_depth_enabled(off, True)
+        self.assertIn("shallower", str(caught.exception))
+        fixed = VR.with_change(off, "range_depth", -3.0)
+        self.assertTrue(VR.with_depth_enabled(fixed, True).depth_enabled)    # lowering the kept value first makes it possible
+
+    def test_the_depth_value_can_still_be_edited_while_off(self):
+        off = VR.with_depth_enabled(self.base, False)
+        self.assertAlmostEqual(VR.with_change(off, "range_depth", -2.5).depth_offset, -2.5)
+        with self.assertRaises(VR.ViewRangeError):
+            VR.with_change(off, "range_depth", -5000.0)                       # still finite and within the limit
+
+    def test_the_switch_reads_buttons_and_choice_lists_and_refuses_the_rest(self):
+        for value, expected in ((True, True), (False, False), ("on", True), ("OFF", False), (" off ", False), ("true", True), ("0", False)):
+            self.assertEqual(VR.parse_switch(value), expected, value)
+        for bad in (None, 1, 0, "maybe", [], ""):
+            with self.subTest(bad):
+                with self.assertRaises(VR.ViewRangeError):
+                    VR.parse_switch(bad)
+
+
 def covers(fp, x, y):
     """Whether the footprint paints the point: inside a filled triangle, or inside an odd number of filled rings."""
     for a, b, c in fp.triangles:

@@ -437,10 +437,14 @@ class Assistant(ServerCase):
         pr = m["proposal"]
         self.assertEqual(a.post("/api/properties", {"model": wall})["top"][2]["value"], 3.0)                 # asking changed nothing
         a.cmd("model.set_property", {"id": wall, "key": "thickness", "value": 250})                          # the project moves on
-        status, body = a.call("POST", "/api/assistant/approve", {"proposal": pr["id"], "expected_revision": pr["revision"]})
+        status, body = a.call("POST", "/api/assistant/approve", {"proposal": pr["id"], "expected_revision": pr["revision"], "proposal_sha256": pr["sha256"]})
         self.assertEqual((status, body["error"]["code"]), (409, "conflict"))
         m2 = a.post("/api/assistant/ask", {"request": "Change the selected wall height to 3.4 meters", "context": {"selection": [wall]}})["message"]
-        done = a.post("/api/assistant/approve", {"proposal": m2["proposal"]["id"], "expected_revision": m2["proposal"]["revision"]})["message"]
+        unbound = {"proposal": m2["proposal"]["id"], "expected_revision": m2["proposal"]["revision"]}
+        self.assertEqual(a.call("POST", "/api/assistant/approve", unbound)[0], 400)                          # an approval must say what it approves
+        self.assertEqual(a.call("POST", "/api/assistant/approve", {**unbound, "proposal_sha256": pr["sha256"]})[0], 409)   # ...and mean this proposal
+        self.assertEqual(a.post("/api/properties", {"model": wall})["top"][2]["value"], 3.0)
+        done = a.post("/api/assistant/approve", {**unbound, "proposal_sha256": m2["proposal"]["sha256"]})["message"]
         self.assertEqual(done["kind"], "success")
         self.assertEqual(a.post("/api/properties", {"model": wall})["top"][2]["value"], 3.4)
         history = a.get("/api/assistant")

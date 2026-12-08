@@ -24,7 +24,7 @@ class ModellerApi(ServerCase):
 
     def test_info_and_catalog(self):
         info = self.api.get("/api/modeller")
-        self.assertEqual({t["id"] for t in info["templates"]}, {"blank", "tower", "column", "slab", "facade", "shell", "space_frame"})
+        self.assertEqual({t["id"] for t in info["templates"]}, {"blank", "tower", "column", "slab", "facade", "shell", "space_frame", "sunflower"})
         self.assertIn("create_primitive", info["operations"])
         cat = self.api.get("/api/modeller/catalog")
         self.assertIn("box", cat["primitives"])

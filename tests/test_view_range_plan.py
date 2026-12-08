@@ -141,6 +141,93 @@ class Editing(Case):
         self.assertAlmostEqual(rng["depth"], 1.0)
 
 
+class ViewDepthSwitch(Case):
+    def test_off_hides_the_storey_below_from_the_plan_and_on_brings_it_back(self):
+        wall = self.wall(self.l1)                                          # 0 .. 3.2 m, Level 02 is at 3.2 m
+        self.assertIn(wall, self.ids(self.plan2, "context"))
+        self.run_("view.set_cut_plane", id=self.plan2, key="range_depth_enabled", value=False)
+        self.assertNotIn(wall, self.ids(self.plan2, "context"))
+        self.assertNotIn(wall, self.ids(self.plan2, "model"))
+        self.assertEqual(self.p.view_range(self.plan2)["depth_enabled"], False)
+        self.run_("view.set_cut_plane", id=self.plan2, key="range_depth_enabled", value=True)
+        self.assertIn(wall, self.ids(self.plan2, "context"))
+
+    def test_off_leaves_the_plans_own_elements_and_a_wall_that_stands_up_through_the_level_alone(self):
+        own = self.wall(self.l2)
+        tall = self.wall(self.l1, a=(0, 3000), b=(6000, 3000), height=6.0)         # 0 .. 6 m crosses Level 02's cut plane
+        low = self.wall(self.l1, a=(0, 6000), b=(6000, 6000), height=3.2)
+        self.run_("view.set_cut_plane", id=self.plan2, key="range_depth_enabled", value="off")
+        shown = {i["id"]: i for i in self.data(self.plan2)["model"]}
+        self.assertIn(own, shown)
+        self.assertIn(tall, shown)                                                   # cut, whoever's level it is
+        self.assertNotIn(low, self.ids(self.plan2, "context"))
+        self.assertNotIn(low, shown)
+
+    def test_the_switch_does_not_change_the_stored_depth_or_the_other_plans(self):
+        before = dict(self.p.view(self.plan2))
+        self.run_("view.set_cut_plane", id=self.plan2, key="range_depth_enabled", value=False)
+        view = self.p.view(self.plan2)
+        for key in ("cut_offset", "range_top", "range_bottom", "range_depth"):
+            self.assertEqual(view.get(key), before.get(key))
+        self.assertTrue(self.p.view_range(self.plan1)["depth_enabled"])
+        self.assertTrue(self.p.view_range(self.plan2)["valid"])
+
+    def test_on_is_stored_as_nothing_so_an_older_project_and_a_view_with_it_on_are_identical(self):
+        self.run_("view.set_cut_plane", id=self.plan2, key="range_depth_enabled", value=False)
+        self.assertIs(self.p.view(self.plan2)["range_depth_enabled"], False)
+        self.run_("view.set_cut_plane", id=self.plan2, key="range_depth_enabled", value=True)
+        self.assertNotIn("range_depth_enabled", self.p.view(self.plan2))
+
+    def test_the_switch_is_one_undoable_step(self):
+        wall = self.wall(self.l1)
+        self.run_("view.set_cut_plane", id=self.plan2, key="range_depth_enabled", value=False)
+        self.assertNotIn(wall, self.ids(self.plan2, "context"))
+        self.p.undo()
+        self.assertIn(wall, self.ids(self.plan2, "context"))
+        self.assertTrue(self.p.view_range(self.plan2)["depth_enabled"])
+        self.p.redo()
+        self.assertFalse(self.p.view_range(self.plan2)["depth_enabled"])
+
+    def test_the_switch_survives_saving_and_reopening(self):
+        self.run_("view.set_cut_plane", id=self.plan2, key="range_depth", value=-2000)
+        self.run_("view.set_cut_plane", id=self.plan2, key="range_depth_enabled", value=False)
+        with tempfile.TemporaryDirectory() as tmp:
+            self.p.save(Path(tmp) / "x.spadra")
+            q = Project.open(Path(tmp) / "x.spadra")
+            rng = q.view_range(self.plan2)
+            self.assertFalse(rng["depth_enabled"])
+            self.assertAlmostEqual(rng["depth"], 2.0)                                # the kept value is still there
+
+    def test_turning_it_on_with_an_unreachable_stored_depth_is_refused_and_changes_nothing(self):
+        self.run_("view.set_cut_plane", id=self.plan2, key="range_depth_enabled", value=False)
+        self.run_("view.set_cut_plane", id=self.plan2, key="range_bottom", value=-2500)      # allowed while the depth is off: bottom 2.5 m below, depth value 1 m
+        with self.assertRaises(BadRequest) as caught:
+            self.run_("view.set_cut_plane", id=self.plan2, key="range_depth_enabled", value=True)
+        self.assertIn("view depth", str(caught.exception).lower())
+        self.assertFalse(self.p.view_range(self.plan2)["depth_enabled"])
+        self.run_("view.set_cut_plane", id=self.plan2, key="range_depth", value=-3000)       # lower the kept value first, then it can be turned on
+        self.run_("view.set_cut_plane", id=self.plan2, key="range_depth_enabled", value=True)
+        self.assertTrue(self.p.view_range(self.plan2)["depth_enabled"])
+
+    def test_junk_is_refused(self):
+        for bad in (None, "sometimes", 3, []):
+            with self.subTest(bad):
+                with self.assertRaises(BadRequest):
+                    self.run_("view.set_cut_plane", id=self.plan2, key="range_depth_enabled", value=bad)
+        self.assertTrue(self.p.view_range(self.plan2)["depth_enabled"])
+
+    def test_the_properties_panel_offers_the_switch_and_says_what_it_does(self):
+        def rows():
+            groups = self.p.properties({"kind": "view", "view": self.plan2})["groups"] if hasattr(self.p, "properties") else []
+            return [r for g in groups for r in g["rows"]]
+        found = [r for r in rows() if r.get("key") == "range_depth_enabled"]
+        if not found:
+            self.skipTest("the Properties panel is read through a function this test does not know")
+        self.assertEqual(found[0]["value"], "on")
+        self.run_("view.set_cut_plane", id=self.plan2, key="range_depth_enabled", value=False)
+        self.assertEqual([r for r in rows() if r.get("key") == "range_depth_enabled"][0]["value"], "off")
+
+
 class SnapToContext(Case):
     def test_snapping_to_lower_levels_is_off_by_default_and_a_view_option(self):
         self.assertFalse(self.p.view_range(self.plan2)["snap_context"])

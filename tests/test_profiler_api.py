@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import unittest
+from pathlib import Path
 
 from . import profiler_env  # noqa: F401  (must come before anything saves an .sdrw)
 from .harness import ServerCase
@@ -21,7 +22,11 @@ class ProfilerApi(ServerCase):
         for k in ("modelpainter", "presentator"):                 # Modeller is now part of SPADRA: tests/test_modeller_api.py checks its entry
             self.assertEqual(items[k]["state"], "missing", k)
             self.assertIn("not part of this installation", items[k]["reason"])
-        self.assertEqual(items["cadcon"]["state"], "separate")
+        # CADCon is a git submodule: a checkout may or may not hold it, and the registry must say which.
+        installed = (Path(__file__).resolve().parents[2] / "CADCon" / "__init__.py").is_file()
+        self.assertEqual(items["cadcon"]["state"], "separate" if installed else "missing")
+        if not installed:
+            self.assertIn("not part of this installation", items["cadcon"]["reason"])
         self.assertEqual(self.api.get("/api/plugins")["ribbons"], {"Plug-ins": ["profiler", "modeller", "cadcon", "modelpainter"], "Editor": ["animation", "presentator"]})
 
     def test_parametric_rectangle_and_formula_numbers(self):

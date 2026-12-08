@@ -138,11 +138,11 @@ class Doors(unittest.TestCase):
         calls = []
         original = FM._placement
 
-        def flaky(project, oid):
+        def flaky(project, oid, *known):
             calls.append(oid)
             if len(calls) == 3:
                 raise RuntimeError("injected failure")
-            return original(project, oid)
+            return original(project, oid, *known)
 
         FM._placement = flaky
         try:

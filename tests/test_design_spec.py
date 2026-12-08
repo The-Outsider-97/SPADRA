@@ -607,7 +607,7 @@ class Routes(ServerCase):
         except Exception:                                          # approval goes through the planning workflow runtime, which needs the SLAI `logs` package
             pass
         else:
-            a.post("/api/assistant/approve", {"proposal": prop["id"], "expected_revision": rev})
+            a.post("/api/assistant/approve", {"proposal": prop["id"], "expected_revision": rev, "proposal_sha256": prop["sha256"]})
             self.assertEqual(a.get("/api/specs/slab")["state"]["params"]["width"], 6.0)
         status, bad = a.call("POST", "/api/specs/slab/repairs/propose", {"index": 99})
         self.assertEqual(status, 400)

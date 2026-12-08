@@ -11,7 +11,7 @@ from unittest import mock
 
 from ...tools.errors import Conflict
 from .. import assistant as AS
-from ..assistant import ASSISTANT
+from ..assistant import ASSISTANT, proposal_digest
 from ...tools.commit_host import CommitOutcomeUnknown
 from .harness import ServerCase
 
@@ -70,7 +70,7 @@ class Committing(ServerCase):
         wall = self.wall
         m = self.api.post("/api/assistant/ask", {"request": "Change the selected wall height to 3.3 meters", "context": {"selection": [wall]}})["message"]
         pr = m["proposal"]
-        self.api.post("/api/assistant/approve", {"proposal": pr["id"], "expected_revision": pr["revision"]})
+        self.api.post("/api/assistant/approve", {"proposal": pr["id"], "expected_revision": pr["revision"], "proposal_sha256": pr["sha256"]})
         self.assertEqual(self.app.commits.outbox.store().get(f"spadra:{self.pid}:{pr['id']}")["status"], "confirmed")
         self.assertEqual(self.height(), 3.3)
 
@@ -101,6 +101,7 @@ class Committing(ServerCase):
     def test_a_step_the_project_refuses_is_rejected_and_the_earlier_steps_are_undone(self) -> None:
         proposal = self.propose()
         proposal["steps"].append({"op": "model.set_property", "params": {"id": self.wall, "key": "height", "value": 900}})   # beyond what a wall may be
+        proposal["sha256"] = proposal_digest(proposal)                      # as if it had been made that way: only execution may find the refusal
         message = self.app.commits.approve(proposal["id"], expected_revision=None, confirm_high_risk=False)
         self.assertEqual(message["kind"], "failed"); self.assertEqual(self.height(), 3.0, "all or nothing")
         self.assertEqual(self.app.commits.outbox.store().get(f"spadra:{self.pid}:{proposal['id']}")["status"], "rejected")

@@ -514,6 +514,9 @@ class Corrections(ServerCase):
         with self.assertRaises(Conflict):
             self.app.commits.approve(prop["id"], expected_revision=prop["revision"], confirm_high_risk=False)
         self.assertAlmostEqual(self.finding()["value"], 0.692)                         # not applied
+        refused = [e for e in self.app.provenance.events(self.p, limit=1000)["events"] if e["kind"] == "spadra.proposal.refused"]
+        self.assertEqual(len(refused), 1)                                              # the refusal and its reason are on record
+        self.assertIn("project changed", refused[0]["payload"]["error"])
 
     def test_a_correction_that_does_not_verify_is_undone(self) -> None:
         prop = CO.propose(self.p, self.finding()["id"])["proposal"]
@@ -534,6 +537,43 @@ class Corrections(ServerCase):
         self.assertIn("history", str(cm.exception))
         self.assertEqual(self.p.revision, before)
         self.assertEqual(self.finding()["status"], "non_compliant")
+
+    def test_a_refused_commit_closes_the_proposal_with_the_reason_and_a_new_one_works(self) -> None:
+        prop = CO.propose(self.p, self.finding()["id"])["proposal"]
+        before = self.p.revision
+        with mock.patch.object(type(self.app.provenance), "ready", return_value=False):
+            with self.assertRaises(Conflict):
+                self.app.commits.approve(prop["id"], expected_revision=prop["revision"], confirm_high_risk=False)
+        self.assertEqual((prop["status"], self.p.revision, self.finding()["status"]), ("stale", before, "non_compliant"))
+        self.assertIn("history", prop["status_note"])                                     # the card says why, instead of still waiting
+        self.assertIn("spadra.proposal.refused", self.kinds())
+        with self.assertRaises(Conflict):
+            self.app.commits.approve(prop["id"], expected_revision=prop["revision"], confirm_high_risk=False)
+        again = CO.propose(self.p, self.finding()["id"])["proposal"]
+        self.assertEqual(self.app.commits.approve(again["id"], expected_revision=again["revision"], confirm_high_risk=False)["kind"], "success")
+
+    def test_a_history_write_that_raises_rolls_the_correction_back(self) -> None:
+        prop = CO.propose(self.p, self.finding()["id"])["proposal"]
+        original = self.app.provenance.record
+        def record(project, kind, **kw):
+            if kind == "regulation.correction.validated":
+                raise OSError("disk full")
+            return original(project, kind, **kw)
+        with mock.patch.object(self.app.provenance, "record", side_effect=record):
+            out = self.app.commits.approve(prop["id"], expected_revision=prop["revision"], confirm_high_risk=False)
+        self.assertEqual((out["kind"], self.finding()["status"], prop["status"]), ("failed", "non_compliant", "failed"))
+        self.assertIn("disk full", prop["status_note"])
+        self.assertEqual(self.p.model.get(self.door)["metadata"]["spadra:width"], 0.8)
+
+    def test_the_history_binds_approval_and_outcome_to_the_proposal_digest(self) -> None:
+        prop = CO.propose(self.p, self.finding()["id"])["proposal"]
+        self.app.commits.approve(prop["id"], expected_revision=prop["revision"], confirm_high_risk=False, proposal_sha256=prop["sha256"])
+        events = {e["kind"]: e for e in self.app.provenance.events(self.p, limit=1000)["events"]}
+        for kind in ("spadra.proposal.made", "spadra.proposal.approved", "spadra.proposal.executed"):
+            self.assertEqual(events[kind]["payload"]["proposal_sha256"], prop["sha256"], kind)
+        self.assertEqual(events["regulation.correction.validated"]["payload"]["proposal_sha256"], prop["sha256"])
+        self.assertTrue(events["spadra.proposal.executed"]["payload"]["footprint_matched_preview"])
+        self.assertEqual(prop["footprint"]["changed"].count(f"model/{self.door}"), 1)
 
     def test_evidence_change_at_same_revision_refuses_approval(self) -> None:
         prop = CO.propose(self.p, self.finding()["id"])["proposal"]
@@ -609,10 +649,15 @@ class Corrections(ServerCase):
         self.assertIn(code, (200, 201))
         pid = prop["data"]["proposal"]["id"]
         self.assertEqual(self.p.revision, rev)                                             # nothing applied by asking
-        code, applied = api.call("POST", "/api/regulation/apply", {"proposal": pid, "expected_revision": rev})
+        code, refused = api.call("POST", "/api/regulation/apply", {"proposal": pid, "expected_revision": rev})
+        self.assertEqual(code, 400, refused)                                               # an approval says which content it approves
+        code, refused = api.call("POST", "/api/regulation/apply", {"proposal": pid, "expected_revision": rev, "proposal_sha256": "0" * 64})
+        self.assertEqual(code, 409, refused)
+        self.assertEqual(self.p.revision, rev)
+        code, applied = api.call("POST", "/api/regulation/apply", {"proposal": pid, "expected_revision": rev, "proposal_sha256": prop["data"]["proposal"]["sha256"]})
         self.assertEqual(code, 200, applied)
         self.assertEqual(applied["data"]["report"]["summary"]["non_compliant"], 0)
-        code, _ = api.call("POST", "/api/regulation/apply", {"proposal": "nope"})
+        code, _ = api.call("POST", "/api/regulation/apply", {"proposal": "nope", "proposal_sha256": "0" * 64})
         self.assertEqual(code, 404)
         status, headers, body = api.raw("GET", "/api/regulation/export?format=csv")
         self.assertEqual(status, 200)

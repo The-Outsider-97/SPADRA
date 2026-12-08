@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import unittest
 
-from applications.SPADRA.assistant import ASSISTANT, CAPABILITIES, INTERPRETER, Assistant
+from applications.SPADRA.assistant import ASSISTANT, CAPABILITIES, INTERPRETER, Assistant, proposal_digest
 from applications.SPADRA.project import Project
 from applications.tools.errors import Conflict, NotFound
 
@@ -224,12 +224,21 @@ class Proposals(Base):
     def test_a_failure_part_way_is_undone_so_the_proposal_applies_in_full_or_not_at_all(self):
         pr = self.ask("Move the selected element by 1 m in x", self.wall)["proposal"]
         pr["steps"].append({"op": "model.set_property", "params": {"id": self.wall, "key": "height", "value": 9999}})      # a second step the project will refuse
+        pr["sha256"] = proposal_digest(pr)                                  # as if it had been made that way: only execution may find the refusal
         before = (self.p.revision, self.rows(self.wall))
         m = self.a.approve(self.p, pr["id"])
         self.assertEqual(m["kind"], "failed")
         self.assertEqual(self.a.proposals[pr["id"]]["status"], "failed")
         self.assertEqual(self.rows(self.wall), before[1])
         self.assertEqual(next(r for r in self.p.properties({"model": self.wall})["groups"][0]["rows"] if r.get("key") == "start_x")["value"], 0.0)      # the move was taken back
+
+    def test_a_proposal_shows_what_it_reaches_beyond_the_elements_it_names(self):
+        door = self.p.execute("model.add_door", {"wall": self.wall, "offset": 1.0, "width": 900, "height": 2100})["result"]["id"]
+        pr = self.ask("Delete the selected elements", self.wall)["proposal"]
+        self.assertIn((door, "removed"), [(r["element"], r["effect"]) for r in pr["also_affects"]])
+        self.assertIn(f"model/{door}", pr["footprint"]["removed"])
+        self.a.approve(self.p, pr["id"], confirm_high_risk=True)
+        self.assertNotIn(door, self.p.model.query_ids())
 
     def test_move_and_section_proposals_show_what_would_change(self):
         mv = self.ask("Move the selected element by 1.5 m in x", self.wall)["proposal"]

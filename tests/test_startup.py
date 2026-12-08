@@ -253,15 +253,22 @@ class Requirements(unittest.TestCase):
 
     def test_every_third_party_module_the_application_imports_is_declared(self) -> None:
         declared = {module for _, module, _, _ in ST.REQUIRED + ST.OPTIONAL}
+        # Build scripts may also use what requirements-build.txt lists; nothing that runs with SPADRA may.
+        build_listed = {m.group(1).lower() for m in re.finditer(r"^([A-Za-z][\w.-]*)\s*>=", (APP / "requirements-build.txt").read_text(encoding="utf-8"), re.M)}
+        build_modules = {"pyinstaller": "PyInstaller"}
+        self.assertEqual(build_listed, set(build_modules))
+        build_dir = APP.parent / "tools" / "build"
         stdlib = set(sys.stdlib_module_names)
-        seen = set()
+        undeclared = set()
         for path in list(APP.glob("*.py")) + list((APP / "utils").glob("*.py")) + list((APP.parent / "tools").rglob("*.py")):
             if "tests" in path.parts:
                 continue
+            allowed = declared | (set(build_modules.values()) if build_dir in path.parents else set())
             for m in re.finditer(r"^\s*(?:import|from)\s+([A-Za-z_]\w*)", path.read_text(encoding="utf-8"), re.M):
-                seen.add(m.group(1))
-        third = {n for n in seen if n not in stdlib and n not in {"applications", "src", "logs", "checkpointing", "tools"}}
-        self.assertEqual(third - declared, set(), "imported but not in requirements.txt / the dependency check")
+                name = m.group(1)
+                if name not in stdlib and name not in {"applications", "src", "logs", "checkpointing", "tools"} and name not in allowed:
+                    undeclared.add((path.name, name))
+        self.assertEqual(undeclared, set(), "imported but not in requirements.txt / the dependency check (or requirements-build.txt for build scripts)")
 
     def test_npm_scripts_follow_the_shared_build_convention(self) -> None:
         scripts = json.loads((APP / "package.json").read_text(encoding="utf-8"))["scripts"]
