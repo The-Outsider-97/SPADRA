@@ -1,0 +1,342 @@
+{
+  "auto_rooms": {
+    "on": true,
+    "sig": {
+      "6489e6c82066402fa284c72afbc7e7d6": "d3d50f35388a8098cffb3d8e3808f5b8fae1b53f"
+    }
+  },
+  "created": "2026-12-07T14:46:01+00:00",
+  "files": {
+    "drawings/5535bcc74ca147acb7c995fef76b6280.sdrw": {
+      "revision": 1,
+      "sha256": "62ee6d532f38cd7637c0210e512275bc901264df953136b51235cf042c13298b"
+    },
+    "drawings/5a6d190b01b54fd3a953435c309a2e6f.sdrw": {
+      "revision": 1,
+      "sha256": "0d7b673966446cfed964d8b74826546d681059b0e33db337483acbf1304aae6a"
+    },
+    "drawings/657a8ce0556a4b6e824bbcf744a768f2.sdrw": {
+      "revision": 17,
+      "sha256": "186466b4d7cb60b7aa3cc3a8ce1970c03ca73496ac9a1b61bfcf0908a27d1cf9"
+    },
+    "drawings/84f6283e824044519a4b122714ab25b5.sdrw": {
+      "revision": 1,
+      "sha256": "5ed38eabad65b922094534c52b8c8d4c1662e1faef2345b012310dc1becb6b10"
+    },
+    "drawings/a2912d2b90284c229f6c6778a1761f10.sdrw": {
+      "revision": 1,
+      "sha256": "0f5e3882d8c9c2b284823566569af67fa9bf225c0d04bc8cd4b3c0841950a9a3"
+    },
+    "drawings/bf82c938a3b0477499d06db9f0f1af72.sdrw": {
+      "revision": 1,
+      "sha256": "f073e5beab9c317f86123b219f3a38903af37ed6b421597f9e6d7cea8cc3848f"
+    },
+    "drawings/c7535a0e1e93468ca3b16a3282ba0684.sdrw": {
+      "revision": 1,
+      "sha256": "7d2e51ed4b53143ac742692be684c3d2400c22ee921827b25c4434d3fd807a13"
+    },
+    "model.sgeo": {
+      "revision": 663,
+      "sha256": "bb56427d1e93bd4a98c07ce37c09f1d67d57c173cbc78b3f4382f9b95da91c2b"
+    }
+  },
+  "format": "spadra.project",
+  "id": "ad7489e0d96b48bb9297c59dd5d6a046",
+  "levels": [
+    {
+      "elevation": 0.0,
+      "id": "6489e6c82066402fa284c72afbc7e7d6",
+      "name": "Level 01"
+    },
+    {
+      "elevation": 3.2,
+      "id": "3d506eb38bf44cb4a3eb63f78fab1c25",
+      "name": "Level 02"
+    },
+    {
+      "elevation": 6.4,
+      "id": "93cff07fca994048a558a65addc41050",
+      "name": "Roof Level"
+    }
+  ],
+  "modified": "2026-12-07T14:46:09+00:00",
+  "name": "Library showcase",
+  "panel_assets": {
+    "pa-08439cff537c": {
+      "closed": true,
+      "counts": {
+        "objects": 2,
+        "triangles": 108,
+        "vertices": 72
+      },
+      "created": "2026-12-07T14:46:02Z",
+      "dominant": "Boards",
+      "f": "AAAAAAIAAAAGAAAAAAAAAAYAAAAEAAAAAQAAAAUAAAAHAAAAAQAAAAcAAAADAAAAAAAAAAQAAAAFAAAAAAAAAAUAAAABAAAABgAAAAIAAAADAAAABgAAAAMAAAAHAAAAAAAAAAEAAAADAAAAAAAAAAMAAAACAAAABAAAAAYAAAAHAAAABAAAAAcAAAAFAAAACAAAAAoAAAAOAAAACAAAAA4AAAAMAAAACQAAAA0AAAAPAAAACQAAAA8AAAALAAAACAAAAAwAAAANAAAACAAAAA0AAAAJAAAADgAAAAoAAAALAAAADgAAAAsAAAAPAAAACAAAAAkAAAALAAAACAAAAAsAAAAKAAAADAAAAA4AAAAPAAAADAAAAA8AAAANAAAAEAAAABIAAAAWAAAAEAAAABYAAAAUAAAAEQAAABUAAAAXAAAAEQAAABcAAAATAAAAEAAAABQAAAAVAAAAEAAAABUAAAARAAAAFgAAABIAAAATAAAAFgAAABMAAAAXAAAAEAAAABEAAAATAAAAEAAAABMAAAASAAAAFAAAABYAAAAXAAAAFAAAABcAAAAVAAAAGAAAABoAAAAeAAAAGAAAAB4AAAAcAAAAGQAAAB0AAAAfAAAAGQAAAB8AAAAbAAAAGAAAABwAAAAdAAAAGAAAAB0AAAAZAAAAHgAAABoAAAAbAAAAHgAAABsAAAAfAAAAGAAAABkAAAAbAAAAGAAAABsAAAAaAAAAHAAAAB4AAAAfAAAAHAAAAB8AAAAdAAAAIAAAACIAAAAmAAAAIAAAACYAAAAkAAAAIQAAACUAAAAnAAAAIQAAACcAAAAjAAAAIAAAACQAAAAlAAAAIAAAACUAAAAhAAAAJgAAACIAAAAjAAAAJgAAACMAAAAnAAAAIAAAACEAAAAjAAAAIAAAACMAAAAiAAAAJAAAACYAAAAnAAAAJAAAACcAAAAlAAAAKAAAACoAAAAuAAAAKAAAAC4AAAAsAAAAKQAAAC0AAAAvAAAAKQAAAC8AAAArAAAAKAAAACwAAAAtAAAAKAAAAC0AAAApAAAALgAAACoAAAArAAAALgAAACsAAAAvAAAAKAAAACkAAAArAAAAKAAAACsAAAAqAAAALAAAAC4AAAAvAAAALAAAAC8AAAAtAAAAMAAAADIAAAA2AAAAMAAAADYAAAA0AAAAMQAAADUAAAA3AAAAMQAAADcAAAAzAAAAMAAAADQAAAA1AAAAMAAAADUAAAAxAAAANgAAADIAAAAzAAAANgAAADMAAAA3AAAAMAAAADEAAAAzAAAAMAAAADMAAAAyAAAANAAAADYAAAA3AAAANAAAADcAAAA1AAAAOAAAADoAAAA+AAAAOAAAAD4AAAA8AAAAOQAAAD0AAAA/AAAAOQAAAD8AAAA7AAAAOAAAADwAAAA9AAAAOAAAAD0AAAA5AAAAPgAAADoAAAA7AAAAPgAAADsAAAA/AAAAOAAAADkAAAA7AAAAOAAAADsAAAA6AAAAPAAAAD4AAAA/AAAAPAAAAD8AAAA9AAAAQAAAAEIAAABGAAAAQAAAAEYAAABEAAAAQQAAAEUAAABHAAAAQQAAAEcAAABDAAAAQAAAAEQAAABFAAAAQAAAAEUAAABBAAAARgAAAEIAAABDAAAARgAAAEMAAABHAAAAQAAAAEEAAABDAAAAQAAAAEMAAABCAAAARAAAAEYAAABHAAAARAAAAEcAAABFAAAA",
+      "groups": [
+        {
+          "color": null,
+          "faces": [
+            0,
+            72
+          ],
+          "glazing": false,
+          "name": "Boards"
+        },
+        {
+          "color": null,
+          "faces": [
+            72,
+            108
+          ],
+          "glazing": false,
+          "name": "Ledges"
+        }
+      ],
+      "id": "pa-08439cff537c",
+      "name": "Door panel - plank 754x2024",
+      "region": null,
+      "revision": 1,
+      "size": [
+        0.754000000002,
+        0.062,
+        2.024
+      ],
+      "source": {
+        "bytes": 4985,
+        "name": "Door panel - plank 754x2024.sgeo",
+        "sha256": "08439cff537ce717799ccc9daa49e749237cadcc9d12f6042dd5082a2ec8b7a3",
+        "unit": "mm"
+      },
+      "v": "JQbBvrbz/bw3iYG/JQbBvrbz/bw3iYE/JQbBvrx0Ezw3iYG/JQbBvrx0Ezw3iYE/cfaBvrbz/bw3iYG/cfaBvrbz/bw3iYE/cfaBvrx0Ezw3iYG/cfaBvrx0Ezw3iYE/Om2Avrbz/bw3iYG/Om2Avrbz/bw3iYE/Om2Avrx0Ezw3iYG/Om2Avrx0Ezw3iYE/DbsCvrbz/bw3iYG/DbsCvrbz/bw3iYE/DbsCvrx0Ezw3iYG/DbsCvrx0Ezw3iYE/PVH/vbbz/bw3iYG/PVH/vbbz/bw3iYE/PVH/vbx0Ezw3iYG/PVH/vbx0Ezw3iYE/ppvEurbz/bw3iYG/ppvEurbz/bw3iYE/ppvEurx0Ezw3iYG/ppvEurx0Ezw3iYE/ppvEOrbz/bw3iYG/ppvEOrbz/bw3iYE/ppvEOrx0Ezw3iYG/ppvEOrx0Ezw3iYE/PVH/Pbbz/bw3iYG/PVH/Pbbz/bw3iYE/PVH/Pbx0Ezw3iYG/PVH/Pbx0Ezw3iYE/DbsCPrbz/bw3iYG/DbsCPrbz/bw3iYE/DbsCPrx0Ezw3iYG/DbsCPrx0Ezw3iYE/Om2APrbz/bw3iYG/Om2APrbz/bw3iYE/Om2APrx0Ezw3iYG/Om2APrx0Ezw3iYE/cfaBPrbz/bw3iYG/cfaBPrbz/bw3iYE/cfaBPrx0Ezw3iYG/cfaBPrx0Ezw3iYE/JQbBPrbz/bw3iYG/JQbBPrbz/bw3iYE/JQbBPrx0Ezw3iYG/JQbBPrx0Ezw3iYE//Kmxvrx0Ezw730+//Kmxvrx0EzzpJjG//Kmxvrbz/Tw730+//Kmxvrbz/TzpJjG//KmxPrx0Ezw730+//KmxPrx0EzzpJjG//KmxPrbz/Tw730+//KmxPrbz/TzpJjG//Kmxvrx0EzyPwnW9/Kmxvrx0EzyPwnU9/Kmxvrbz/TyPwnW9/Kmxvrbz/TyPwnU9/KmxPrx0EzyPwnW9/KmxPrx0EzyPwnU9/KmxPrbz/TyPwnW9/KmxPrbz/TyPwnU9/Kmxvrx0EzzpJjE//Kmxvrx0Ezw7308//Kmxvrbz/TzpJjE//Kmxvrbz/Tw7308//KmxPrx0EzzpJjE//KmxPrx0Ezw7308//KmxPrbz/TzpJjE//KmxPrbz/Tw7308/",
+      "warnings": []
+    },
+    "pa-cb7329dfa8c9": {
+      "closed": true,
+      "counts": {
+        "objects": 7,
+        "triangles": 132,
+        "vertices": 88
+      },
+      "created": "2026-12-07T14:46:03Z",
+      "dominant": "Lock rail",
+      "f": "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",
+      "groups": [
+        {
+          "color": null,
+          "faces": [
+            0,
+            12
+          ],
+          "glazing": false,
+          "name": "Bottom rail"
+        },
+        {
+          "color": null,
+          "faces": [
+            12,
+            24
+          ],
+          "glazing": false,
+          "name": "Muntin"
+        },
+        {
+          "color": null,
+          "faces": [
+            24,
+            48
+          ],
+          "glazing": false,
+          "name": "Lock rail"
+        },
+        {
+          "color": null,
+          "faces": [
+            48,
+            72
+          ],
+          "glazing": false,
+          "name": "Lower panels"
+        },
+        {
+          "color": null,
+          "faces": [
+            72,
+            96
+          ],
+          "glazing": false,
+          "name": "Stiles"
+        },
+        {
+          "color": null,
+          "faces": [
+            96,
+            120
+          ],
+          "glazing": false,
+          "name": "Upper panels"
+        },
+        {
+          "color": null,
+          "faces": [
+            120,
+            132
+          ],
+          "glazing": false,
+          "name": "Top rail"
+        }
+      ],
+      "id": "pa-cb7329dfa8c9",
+      "name": "Door panel - four panel 654x1974",
+      "region": null,
+      "revision": 1,
+      "size": [
+        0.654,
+        0.044,
+        1.974
+      ],
+      "source": {
+        "bytes": 7636,
+        "name": "Door panel - four panel 654x1974.sgeo",
+        "sha256": "cb7329dfa8c92576aa9b63a1f28ae3d91ba7ae2ebde5f088c159c8c159f59ea4",
+        "unit": "mm"
+      },
+      "v": "Gy9dvlg5tLwIrHy/Gy9dvlg5tLzBykG/Gy9dvlg5tDwIrHy/Gy9dvlg5tDzBykG/Gy9dPlg5tLwIrHy/Gy9dPlg5tLzBykG/Gy9dPlg5tDwIrHy/Gy9dPlg5tDzBykG/rkdhvVg5tLw3iUG/rkdhvVg5tLyJQWA/rkdhvVg5tDw3iUG/rkdhvVg5tDyJQWA/rkdhPVg5tLw3iUG/rkdhPVg5tLyJQWA/rkdhPVg5tDw3iUG/rkdhPVg5tDyJQWA/Gy9dvlg5tLwCmgi+Gy9dvlg5tLy5/Ic8Gy9dvlg5tDwCmgi+Gy9dvlg5tDy5/Ic8QmBlvVg5tLwCmgi+QmBlvVg5tLy5/Ic8QmBlvVg5tDwCmgi+QmBlvVg5tDy5/Ic8QmBlPVg5tLwCmgi+QmBlPVg5tLy5/Ic8QmBlPVg5tDwCmgi+QmBlPVg5tDy5/Ic8Gy9dPlg5tLwCmgi+Gy9dPlg5tLy5/Ic8Gy9dPlg5tDwCmgi+Gy9dPlg5tDy5/Ic8Gy9dvm8SA7w3iUG/Gy9dvm8SA7wnoAm+Gy9dvm8SAzw3iUG/Gy9dvm8SAzwnoAm+QmBlvW8SA7w3iUG/QmBlvW8SA7wnoAm+QmBlvW8SAzw3iUG/QmBlvW8SAzwnoAm+QmBlPW8SA7w3iUG/QmBlPW8SA7wnoAm+QmBlPW8SAzw3iUG/QmBlPW8SAzwnoAm+Gy9dPm8SA7w3iUG/Gy9dPm8SA7wnoAm+Gy9dPm8SAzw3iUG/Gy9dPm8SAzwnoAm+i2ynvlg5tLwIrHy/i2ynvlg5tLwIrHw/i2ynvlg5tDwIrHy/i2ynvlg5tDwIrHw/PzVevlg5tLwIrHy/PzVevlg5tLwIrHw/PzVevlg5tDwIrHy/PzVevlg5tDwIrHw/PzVePlg5tLwIrHy/PzVePlg5tLwIrHw/PzVePlg5tDwIrHy/PzVePlg5tDwIrHw/i2ynPlg5tLwIrHy/i2ynPlg5tLwIrHw/i2ynPlg5tDwIrHy/i2ynPlg5tDwIrHw/Gy9dvm8SA7zgLZA8Gy9dvm8SA7yJQWA/Gy9dvm8SAzzgLZA8Gy9dvm8SAzyJQWA/QmBlvW8SA7zgLZA8QmBlvW8SA7yJQWA/QmBlvW8SAzzgLZA8QmBlvW8SAzyJQWA/QmBlPW8SA7zgLZA8QmBlPW8SA7yJQWA/QmBlPW8SAzzgLZA8QmBlPW8SAzyJQWA/Gy9dPm8SA7zgLZA8Gy9dPm8SA7yJQWA/Gy9dPm8SAzzgLZA8Gy9dPm8SAzyJQWA/Gy9dvlg5tLwSg2A/Gy9dvlg5tLwIrHw/Gy9dvlg5tDwSg2A/Gy9dvlg5tDwIrHw/Gy9dPlg5tLwSg2A/Gy9dPlg5tLwIrHw/Gy9dPlg5tDwSg2A/Gy9dPlg5tDwIrHw/",
+      "warnings": []
+    },
+    "pa-de2395e22909": {
+      "closed": true,
+      "counts": {
+        "objects": 5,
+        "triangles": 108,
+        "vertices": 72
+      },
+      "created": "2026-12-07T14:46:06Z",
+      "dominant": "Glazing",
+      "f": "AAAAAAIAAAAGAAAAAAAAAAYAAAAEAAAAAQAAAAUAAAAHAAAAAQAAAAcAAAADAAAAAAAAAAQAAAAFAAAAAAAAAAUAAAABAAAABgAAAAIAAAADAAAABgAAAAMAAAAHAAAAAAAAAAEAAAADAAAAAAAAAAMAAAACAAAABAAAAAYAAAAHAAAABAAAAAcAAAAFAAAACAAAAAoAAAAOAAAACAAAAA4AAAAMAAAACQAAAA0AAAAPAAAACQAAAA8AAAALAAAACAAAAAwAAAANAAAACAAAAA0AAAAJAAAADgAAAAoAAAALAAAADgAAAAsAAAAPAAAACAAAAAkAAAALAAAACAAAAAsAAAAKAAAADAAAAA4AAAAPAAAADAAAAA8AAAANAAAAEAAAABIAAAAWAAAAEAAAABYAAAAUAAAAEQAAABUAAAAXAAAAEQAAABcAAAATAAAAEAAAABQAAAAVAAAAEAAAABUAAAARAAAAFgAAABIAAAATAAAAFgAAABMAAAAXAAAAEAAAABEAAAATAAAAEAAAABMAAAASAAAAFAAAABYAAAAXAAAAFAAAABcAAAAVAAAAGAAAABoAAAAeAAAAGAAAAB4AAAAcAAAAGQAAAB0AAAAfAAAAGQAAAB8AAAAbAAAAGAAAABwAAAAdAAAAGAAAAB0AAAAZAAAAHgAAABoAAAAbAAAAHgAAABsAAAAfAAAAGAAAABkAAAAbAAAAGAAAABsAAAAaAAAAHAAAAB4AAAAfAAAAHAAAAB8AAAAdAAAAIAAAACIAAAAmAAAAIAAAACYAAAAkAAAAIQAAACUAAAAnAAAAIQAAACcAAAAjAAAAIAAAACQAAAAlAAAAIAAAACUAAAAhAAAAJgAAACIAAAAjAAAAJgAAACMAAAAnAAAAIAAAACEAAAAjAAAAIAAAACMAAAAiAAAAJAAAACYAAAAnAAAAJAAAACcAAAAlAAAAKAAAACoAAAAuAAAAKAAAAC4AAAAsAAAAKQAAAC0AAAAvAAAAKQAAAC8AAAArAAAAKAAAACwAAAAtAAAAKAAAAC0AAAApAAAALgAAACoAAAArAAAALgAAACsAAAAvAAAAKAAAACkAAAArAAAAKAAAACsAAAAqAAAALAAAAC4AAAAvAAAALAAAAC8AAAAtAAAAMAAAADIAAAA2AAAAMAAAADYAAAA0AAAAMQAAADUAAAA3AAAAMQAAADcAAAAzAAAAMAAAADQAAAA1AAAAMAAAADUAAAAxAAAANgAAADIAAAAzAAAANgAAADMAAAA3AAAAMAAAADEAAAAzAAAAMAAAADMAAAAyAAAANAAAADYAAAA3AAAANAAAADcAAAA1AAAAOAAAADoAAAA+AAAAOAAAAD4AAAA8AAAAOQAAAD0AAAA/AAAAOQAAAD8AAAA7AAAAOAAAADwAAAA9AAAAOAAAAD0AAAA5AAAAPgAAADoAAAA7AAAAPgAAADsAAAA/AAAAOAAAADkAAAA7AAAAOAAAADsAAAA6AAAAPAAAAD4AAAA/AAAAPAAAAD8AAAA9AAAAQAAAAEIAAABGAAAAQAAAAEYAAABEAAAAQQAAAEUAAABHAAAAQQAAAEcAAABDAAAAQAAAAEQAAABFAAAAQAAAAEUAAABBAAAARgAAAEIAAABDAAAARgAAAEMAAABHAAAAQAAAAEEAAABDAAAAQAAAAEMAAABCAAAARAAAAEYAAABHAAAARAAAAEcAAABFAAAA",
+      "groups": [
+        {
+          "color": null,
+          "faces": [
+            0,
+            12
+          ],
+          "glazing": false,
+          "name": "Bottom rail"
+        },
+        {
+          "color": null,
+          "faces": [
+            12,
+            48
+          ],
+          "glazing": true,
+          "name": "Glazing"
+        },
+        {
+          "color": null,
+          "faces": [
+            48,
+            72
+          ],
+          "glazing": true,
+          "name": "Glazing bars"
+        },
+        {
+          "color": null,
+          "faces": [
+            72,
+            96
+          ],
+          "glazing": false,
+          "name": "Stiles"
+        },
+        {
+          "color": null,
+          "faces": [
+            96,
+            108
+          ],
+          "glazing": false,
+          "name": "Top rail"
+        }
+      ],
+      "id": "pa-de2395e22909",
+      "name": "Door panel - glazed 766x2030",
+      "region": [
+        -0.28200000000000003,
+        -0.7540000000000001,
+        0.28200000000000003,
+        0.9139999999999999
+      ],
+      "revision": 1,
+      "size": [
+        0.766,
+        0.044,
+        2.0300000000000002
+      ],
+      "source": {
+        "bytes": 6790,
+        "name": "Door panel - glazed 766x2030.sgeo",
+        "sha256": "de2395e22909b099e059e4120ddce98a0aa1b7c5103c4a9f04e0e785d283b27d",
+        "unit": "mm"
+      },
+      "v": "TmKQvlg5tLyF64G/TmKQvlg5tLyuR0G/TmKQvlg5tDyF64G/TmKQvlg5tDyuR0G/TmKQPlg5tLyF64G/TmKQPlg5tLyuR0G/TmKQPlg5tDyF64G/TmKQPlg5tDyuR0G/TmKQvqabRLslBkG/TmKQvqabRLtkO1++TmKQvqabRDslBkG/TmKQvqabRDtkO1++TmKQPqabRLslBkG/TmKQPqabRLtkO1++TmKQPqabRDslBkG/TmKQPqabRDtkO1++TmKQvqabRLsSg0C+TmKQvqabRLsOLbI+TmKQvqabRDsSg0C+TmKQvqabRDsOLbI+TmKQPqabRLsSg0C+TmKQPqabRLsOLbI+TmKQPqabRDsSg0C+TmKQPqabRDsOLbI+TmKQvqabRLs3icE+TmKQvqabRLvn+2k/TmKQvqabRDs3icE+TmKQvqabRDvn+2k/TmKQPqabRLs3icE+TmKQPqabRLvn+2k/TmKQPqabRDs3icE+TmKQPqabRDvn+2k/TmKQvvT9VLw/NV6+TmKQvvT9VLw3iUG+TmKQvvT9VDw/NV6+TmKQvvT9VDw3iUG+TmKQPvT9VLw/NV6+TmKQPvT9VLw3iUG+TmKQPvT9VDw/NV6+TmKQPvT9VDw3iUG+TmKQvvT9VLwhsLI+TmKQvvT9VLwlBsE+TmKQvvT9VDwhsLI+TmKQvvT9VDwlBsE+TmKQPvT9VLwhsLI+TmKQPvT9VLwlBsE+TmKQPvT9VDwhsLI+TmKQPvT9VDwlBsE+kxjEvlg5tLyF64G/kxjEvlg5tLyF64E/kxjEvlg5tDyF64G/kxjEvlg5tDyF64E/YOWQvlg5tLyF64G/YOWQvlg5tLyF64E/YOWQvlg5tDyF64G/YOWQvlg5tDyF64E/YOWQPlg5tLyF64G/YOWQPlg5tLyF64E/YOWQPlg5tDyF64G/YOWQPlg5tDyF64E/kxjEPlg5tLyF64G/kxjEPlg5tLyF64E/kxjEPlg5tDyF64G/kxjEPlg5tDyF64E/TmKQvlg5tLxxPWo/TmKQvlg5tLyF64E/TmKQvlg5tDxxPWo/TmKQvlg5tDyF64E/TmKQPlg5tLxxPWo/TmKQPlg5tLyF64E/TmKQPlg5tDxxPWo/TmKQPlg5tDyF64E/",
+      "warnings": []
+    }
+  },
+  "procedural": [],
+  "reports": [],
+  "revision": 53,
+  "sheets": [],
+  "unit": "mm",
+  "version": 1,
+  "views": [
+    {
+      "id": "7b3ddb361c424e2482f8ae78140ce7dd",
+      "kind": "3d",
+      "name": "3D Model"
+    },
+    {
+      "id": "a2912d2b90284c229f6c6778a1761f10",
+      "kind": "plan",
+      "level_id": "6489e6c82066402fa284c72afbc7e7d6",
+      "name": "Level 01"
+    },
+    {
+      "id": "84f6283e824044519a4b122714ab25b5",
+      "kind": "plan",
+      "level_id": "3d506eb38bf44cb4a3eb63f78fab1c25",
+      "name": "Level 02"
+    },
+    {
+      "id": "657a8ce0556a4b6e824bbcf744a768f2",
+      "kind": "plan",
+      "level_id": "93cff07fca994048a558a65addc41050",
+      "name": "Roof Level"
+    },
+    {
+      "id": "5535bcc74ca147acb7c995fef76b6280",
+      "kind": "elevation",
+      "name": "East",
+      "side": "east"
+    },
+    {
+      "id": "c7535a0e1e93468ca3b16a3282ba0684",
+      "kind": "elevation",
+      "name": "North",
+      "side": "north"
+    },
+    {
+      "id": "bf82c938a3b0477499d06db9f0f1af72",
+      "kind": "elevation",
+      "name": "South",
+      "side": "south"
+    },
+    {
+      "id": "5a6d190b01b54fd3a953435c309a2e6f",
+      "kind": "elevation",
+      "name": "West",
+      "side": "west"
+    }
+  ]
+}

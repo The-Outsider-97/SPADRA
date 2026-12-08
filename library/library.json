@@ -1,0 +1,444 @@
+{
+  "profiles": [
+    {
+      "file": "profiles/door_frame_timber_rebated.sdrw",
+      "name": "Door frame - timber, rebated",
+      "group": "door frame",
+      "description": "Solid timber door lining with a rectangular stop: the leaf closes against the rebate. Parameters: Face, Depth, RebateW, RebateD.",
+      "parameters": {
+        "Face": 70.0,
+        "Depth": 100.0,
+        "RebateW": 16.0,
+        "RebateD": 22.0
+      },
+      "area_mm2": 6648.0,
+      "bytes": 3257
+    },
+    {
+      "file": "profiles/door_frame_timber_architrave.sdrw",
+      "name": "Door frame - timber with architrave",
+      "group": "door frame",
+      "description": "Door lining (jamb) with a bevelled architrave flange that covers the joint with the wall. Parameters: Face, Jamb, Depth, ArchT, Bevel.",
+      "parameters": {
+        "Face": 120.0,
+        "Jamb": 45.0,
+        "Depth": 100.0,
+        "ArchT": 20.0,
+        "Bevel": 6.0
+      },
+      "area_mm2": 5982.0,
+      "bytes": 3683
+    },
+    {
+      "file": "profiles/door_frame_steel_channel.sdrw",
+      "name": "Door frame - pressed steel channel",
+      "group": "door frame",
+      "description": "Folded sheet-steel frame: a channel open towards the wall, as built into masonry. Parameters: Face, Depth, Sheet.",
+      "parameters": {
+        "Face": 64.0,
+        "Depth": 110.0,
+        "Sheet": 2.5
+      },
+      "area_mm2": 582.5,
+      "bytes": 3648
+    },
+    {
+      "file": "profiles/window_frame_timber_casement.sdrw",
+      "name": "Window frame - timber casement",
+      "group": "window frame",
+      "description": "Timber casement frame with a sash rebate and a weathering chamfer on the outside corner. Parameters: Face, Depth, GlassW, GlassD, Drip.",
+      "parameters": {
+        "Face": 68.0,
+        "Depth": 78.0,
+        "GlassW": 20.0,
+        "GlassD": 30.0,
+        "Drip": 10.0
+      },
+      "area_mm2": 4654.0,
+      "bytes": 3533
+    },
+    {
+      "file": "profiles/window_frame_aluminium_stepped.sdrw",
+      "name": "Window frame - aluminium, stepped",
+      "group": "window frame",
+      "description": "Thermal-break aluminium frame seen as one outline with two steps (outer weather lip and glazing seat). Parameters: Face, Depth, Step1, StepW1, Step2, StepW2.",
+      "parameters": {
+        "Face": 60.0,
+        "Depth": 75.0,
+        "Step1": 24.0,
+        "StepW1": 18.0,
+        "Step2": 20.0,
+        "StepW2": 14.0
+      },
+      "area_mm2": 3148.0,
+      "bytes": 3670
+    },
+    {
+      "file": "profiles/window_frame_pvc_bevelled.sdrw",
+      "name": "Window frame - PVC, bevelled",
+      "group": "window frame",
+      "description": "PVC window frame with a glazing rebate and a bevelled inner corner. Parameters: Face, Depth, GlassW, GlassD, Bevel.",
+      "parameters": {
+        "Face": 70.0,
+        "Depth": 80.0,
+        "GlassW": 22.0,
+        "GlassD": 24.0,
+        "Bevel": 12.0
+      },
+      "area_mm2": 5000.0,
+      "bytes": 3546
+    },
+    {
+      "file": "profiles/grid_bar_chamfered_flat.sdrw",
+      "name": "Glazing bar - flat, chamfered",
+      "group": "grid bar",
+      "description": "Rectangular glazing bar with both outer corners chamfered (a flat Georgian muntin). Parameters: Width, Depth, Chamfer.",
+      "parameters": {
+        "Width": 24.0,
+        "Depth": 22.0,
+        "Chamfer": 4.0
+      },
+      "area_mm2": 512.0,
+      "bytes": 3248
+    },
+    {
+      "file": "profiles/grid_bar_georgian_ridge.sdrw",
+      "name": "Glazing bar - Georgian ridge",
+      "group": "grid bar",
+      "description": "Traditional glazing bar with a pitched ridge (a putty-bar section). Parameters: Width, Base, Rise.",
+      "parameters": {
+        "Width": 28.0,
+        "Base": 14.0,
+        "Rise": 10.0
+      },
+      "area_mm2": 532.0,
+      "bytes": 3016
+    },
+    {
+      "file": "profiles/handles/handle_lever_outline.sdrw",
+      "name": "Handle - lever outline",
+      "group": "handle",
+      "description": "Side outline of a door lever handle: a hub at the pivot sloping down into the grip. Parameters: LeverLen, BarW, HubH, Hub, Slope.",
+      "parameters": {
+        "LeverLen": 140.0,
+        "BarW": 20.0,
+        "HubH": 44.0,
+        "Hub": 38.0,
+        "Slope": 28.0
+      },
+      "area_mm2": 4048.0,
+      "bytes": 3340
+    },
+    {
+      "file": "profiles/handles/handle_knob_section.sdrw",
+      "name": "Handle - knob section",
+      "group": "handle",
+      "description": "Half section of a turned door knob (revolve it about its left edge): rose, neck and a round head made of 10 facets. Parameters: KnobR, NeckR, RoseR, RoseT, NeckH.",
+      "parameters": {
+        "KnobR": 28.0,
+        "NeckR": 9.0,
+        "RoseR": 32.0,
+        "RoseT": 7.0,
+        "NeckH": 16.0
+      },
+      "area_mm2": 1552.311635945,
+      "bytes": 6239
+    },
+    {
+      "file": "profiles/handles/handle_window_lever.sdrw",
+      "name": "Handle - window lever outline",
+      "group": "handle",
+      "description": "Side outline of a tilt-and-turn window handle: hub, straight grip and a bent end. Parameters: Len, BarW, Hub, HubH, Toe.",
+      "parameters": {
+        "Len": 110.0,
+        "BarW": 16.0,
+        "Hub": 30.0,
+        "HubH": 30.0,
+        "Toe": 18.0
+      },
+      "area_mm2": 2468.0,
+      "bytes": 3718
+    },
+    {
+      "file": "profiles/handles/handle_window_cockspur.sdrw",
+      "name": "Handle - cockspur plate",
+      "group": "handle",
+      "description": "Back plate of a cockspur window fastener, with chamfered corners. Parameters: PlateL, PlateW, Cut.",
+      "parameters": {
+        "PlateL": 120.0,
+        "PlateW": 24.0,
+        "Cut": 6.0
+      },
+      "area_mm2": 2808.0,
+      "bytes": 3682
+    }
+  ],
+  "models": [
+    {
+      "file": "models/Door panel - plank.sgeo",
+      "name": "Door panel - plank",
+      "category": "envelope",
+      "tags": [
+        "door",
+        "panel",
+        "leaf",
+        "timber",
+        "plank",
+        "ledged"
+      ],
+      "description": "Ledged plank door leaf: boards across the whole width plus three ledges on the back.",
+      "size_mm": [
+        900.0,
+        62.0,
+        2100.0
+      ],
+      "parameters": {
+        "Width": 900,
+        "Height": 2100,
+        "Thickness": 40,
+        "BoardW": 120,
+        "Gap": 3,
+        "LedgeH": 120,
+        "LedgeT": 22,
+        "LedgeEdge": 200
+      }
+    },
+    {
+      "file": "models/Door panel - four panel.sgeo",
+      "name": "Door panel - four panel",
+      "category": "envelope",
+      "tags": [
+        "door",
+        "panel",
+        "leaf",
+        "panelled",
+        "timber",
+        "stile",
+        "rail"
+      ],
+      "description": "Four-panel door leaf: stiles, top, lock and bottom rails, a centre muntin and four recessed panels.",
+      "size_mm": [
+        900.0,
+        44.0,
+        2100.0
+      ],
+      "parameters": {
+        "Width": 900,
+        "Height": 2100,
+        "Thickness": 44,
+        "StileW": 110,
+        "TopRailH": 110,
+        "MidRailH": 150,
+        "BottomRailH": 230,
+        "MuntinW": 110,
+        "Joint": 1,
+        "PanelT": 16,
+        "LowerFrac": 0.42
+      }
+    },
+    {
+      "file": "models/Door panel - glazed.sgeo",
+      "name": "Door panel - glazed",
+      "category": "envelope",
+      "tags": [
+        "door",
+        "panel",
+        "leaf",
+        "glazed",
+        "glass",
+        "bars"
+      ],
+      "description": "Glazed door leaf: stiles, rails, a glazing region made of stacked panes (object Glazing) and the bars between them.",
+      "size_mm": [
+        900.0,
+        44.0,
+        2100.0
+      ],
+      "parameters": {
+        "Width": 900,
+        "Height": 2100,
+        "Thickness": 44,
+        "StileW": 100,
+        "TopRailH": 100,
+        "BottomRailH": 260,
+        "Joint": 1,
+        "GlassT": 6,
+        "Rows": 3,
+        "BarW": 28,
+        "BarT": 26
+      }
+    },
+    {
+      "file": "models/Door handle - lever.sgeo",
+      "name": "Door handle - lever",
+      "category": "detail",
+      "tags": [
+        "door",
+        "handle",
+        "lever",
+        "hardware"
+      ],
+      "description": "Lever door handle: rose, neck and a lever whose outline comes from a Profiler profile. Stands on the door face and points out along +z.",
+      "size_mm": [
+        148.0,
+        54.0,
+        64.0
+      ],
+      "parameters": {
+        "RoseD": 54,
+        "RoseT": 8,
+        "NeckD": 18,
+        "Projection": 46,
+        "LeverLen": 140,
+        "LeverT": 18
+      }
+    },
+    {
+      "file": "models/Door handle - knob.sgeo",
+      "name": "Door handle - knob",
+      "category": "detail",
+      "tags": [
+        "door",
+        "handle",
+        "knob",
+        "hardware"
+      ],
+      "description": "Turned door knob revolved from a Profiler section. Stands on the door face and points out along +z.",
+      "size_mm": [
+        64.0,
+        64.0,
+        75.2
+      ],
+      "parameters": {
+        "KnobD": 56
+      }
+    },
+    {
+      "file": "models/Window handle - tilt and turn.sgeo",
+      "name": "Window handle - tilt and turn",
+      "category": "detail",
+      "tags": [
+        "window",
+        "handle",
+        "tilt and turn",
+        "hardware"
+      ],
+      "description": "Tilt-and-turn window handle: back plate, spindle and a bent grip from a Profiler profile.",
+      "size_mm": [
+        165.0,
+        37.0,
+        55.0
+      ],
+      "parameters": {
+        "PlateL": 140,
+        "PlateW": 36,
+        "PlateT": 5,
+        "Projection": 38,
+        "GripLen": 110,
+        "GripT": 17
+      }
+    },
+    {
+      "file": "models/Window handle - cockspur.sgeo",
+      "name": "Window handle - cockspur",
+      "category": "detail",
+      "tags": [
+        "window",
+        "handle",
+        "cockspur",
+        "fastener",
+        "hardware"
+      ],
+      "description": "Cockspur window fastener: chamfered back plate from a Profiler profile, a pivot post and a thumb piece.",
+      "size_mm": [
+        120.0,
+        24.0,
+        43.0
+      ],
+      "parameters": {
+        "PlateL": 120,
+        "PlateT": 5,
+        "Rise": 30,
+        "ThumbL": 56,
+        "ThumbW": 14
+      }
+    }
+  ],
+  "textures": [
+    {
+      "name": "wood",
+      "file": "wood.png",
+      "pixels": [
+        1024,
+        1024
+      ],
+      "tile_size_mm": [
+        600,
+        600
+      ],
+      "seamless": true,
+      "average_colour": "#A97D50",
+      "description": "Oak, plain-sawn; the grain runs vertically."
+    },
+    {
+      "name": "concrete",
+      "file": "concrete.png",
+      "pixels": [
+        1024,
+        1024
+      ],
+      "tile_size_mm": [
+        1200,
+        1200
+      ],
+      "seamless": true,
+      "average_colour": "#989793",
+      "description": "Cast concrete with formwork joints every half tile."
+    },
+    {
+      "name": "stucco",
+      "file": "stucco.png",
+      "pixels": [
+        1024,
+        1024
+      ],
+      "tile_size_mm": [
+        800,
+        800
+      ],
+      "seamless": true,
+      "average_colour": "#E2D6C0",
+      "description": "Hand-troweled lime stucco."
+    },
+    {
+      "name": "cement",
+      "file": "cement.png",
+      "pixels": [
+        1024,
+        1024
+      ],
+      "tile_size_mm": [
+        1000,
+        1000
+      ],
+      "seamless": true,
+      "average_colour": "#A9A9A4",
+      "description": "Smooth cement render."
+    },
+    {
+      "name": "brick",
+      "file": "brick.png",
+      "pixels": [
+        1024,
+        1024
+      ],
+      "tile_size_mm": [
+        900,
+        900
+      ],
+      "seamless": true,
+      "average_colour": "#975240",
+      "description": "Running-bond clay brick (215 x 65 mm, 10 mm joints): 4 bricks by 12 courses."
+    }
+  ]
+}

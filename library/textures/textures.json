@@ -1,0 +1,79 @@
+{
+  "textures": [
+    {
+      "name": "wood",
+      "file": "wood.png",
+      "pixels": [
+        1024,
+        1024
+      ],
+      "tile_size_mm": [
+        600,
+        600
+      ],
+      "seamless": true,
+      "average_colour": "#A97D50",
+      "description": "Oak, plain-sawn; the grain runs vertically."
+    },
+    {
+      "name": "concrete",
+      "file": "concrete.png",
+      "pixels": [
+        1024,
+        1024
+      ],
+      "tile_size_mm": [
+        1200,
+        1200
+      ],
+      "seamless": true,
+      "average_colour": "#989793",
+      "description": "Cast concrete with formwork joints every half tile."
+    },
+    {
+      "name": "stucco",
+      "file": "stucco.png",
+      "pixels": [
+        1024,
+        1024
+      ],
+      "tile_size_mm": [
+        800,
+        800
+      ],
+      "seamless": true,
+      "average_colour": "#E2D6C0",
+      "description": "Hand-troweled lime stucco."
+    },
+    {
+      "name": "cement",
+      "file": "cement.png",
+      "pixels": [
+        1024,
+        1024
+      ],
+      "tile_size_mm": [
+        1000,
+        1000
+      ],
+      "seamless": true,
+      "average_colour": "#A9A9A4",
+      "description": "Smooth cement render."
+    },
+    {
+      "name": "brick",
+      "file": "brick.png",
+      "pixels": [
+        1024,
+        1024
+      ],
+      "tile_size_mm": [
+        900,
+        900
+      ],
+      "seamless": true,
+      "average_colour": "#975240",
+      "description": "Running-bond clay brick (215 x 65 mm, 10 mm joints): 4 bricks by 12 courses."
+    }
+  ]
+}
