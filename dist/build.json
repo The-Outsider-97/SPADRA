@@ -1,6 +1,6 @@
 {
  "format": 1,
- "built": "2026-12-08T17:36:05+00:00",
+ "built": "2026-12-17T06:54:10+00:00",
  "files": {
   "SPADRA/src/client/agents_ui.ts": "e63795bb2c41d32e4241d17fede3a63daee05ac2d86df6b6ae288c06402a39b1",
   "SPADRA/src/client/animation_export.ts": "42457bbe2f09d4ef8419360a7cbdc274fc61e84f778b5fb0b4ce68b3f9f5c998",
@@ -27,7 +27,7 @@
   "SPADRA/src/client/math3d.ts": "06d0f0b1a355f9af8e6f0c457132c581d63d09f2e0f07719e7a190de69e8886e",
   "SPADRA/src/client/measure_ui.ts": "035425de58e43a56a3813d298868b6d17508580934828af11c4a6e3eee9c0e80",
   "SPADRA/src/client/menus.ts": "774c05701eaf235bca5e8eacf12e8a165eacbe21aee551a35a475de5425dd2b3",
-  "SPADRA/src/client/modeller_api.ts": "5c63bf80d2e8e4beedf76ae01e21dfeb724646c11ec8870745ecbb03a37cf4e6",
+  "SPADRA/src/client/modeller_api.ts": "fa6a33e92a847e501e20e8bf47c3874ba6f78cab150cbf4abe0ed79fe18de187",
   "SPADRA/src/client/modeller_bar.ts": "a100f92d625476b652f75f41aee0dccbcef887202b2c3b9a2665f21356bc7783",
   "SPADRA/src/client/modeller_create.ts": "be3532c5d58b8bb1c80ea63d7300d72df8c6b9f75b9b73a6cd1a1fa1edfb0cb6",
   "SPADRA/src/client/modeller_forms.ts": "42f1487c206b948b6f11b0b4287dd6d38ff8cc9acf1fbfe35a15da68b5b2bedb",
@@ -37,8 +37,8 @@
   "SPADRA/src/client/modeller_pick.ts": "85d876238e1cd5a02c5aae5addcbfd32a10cdb3e8981368e3b8a4bdfa8c18a53",
   "SPADRA/src/client/modeller_plane.ts": "6343a2581d9385d2b02600581c07d05ab1f73c20849ec27b17dee12b165442a9",
   "SPADRA/src/client/modeller_raster.ts": "da333d474855914635ea2f1df26b4abca820e390bc4897739f13ffde6a45dcc0",
-  "SPADRA/src/client/modeller_scene.ts": "a497dd1bdfe3308d9bd3bf8d55437c1a3596a3019c3f8c5d76035524664ae5b9",
-  "SPADRA/src/client/modeller_ui.ts": "efd688f5053e4533f0bff6624248a7415db3120bcb6f00cd8ae3374795a39c53",
+  "SPADRA/src/client/modeller_scene.ts": "2ffcb7dffcfb1bbd831f31d865037480c74cee479820c0addfe0fb0e7a6052d0",
+  "SPADRA/src/client/modeller_ui.ts": "41881a8ddbb53021518bfcb26d1bb333f327c997108505f2948db0ddda912af6",
   "SPADRA/src/client/modeller_viewport.ts": "a036b5fddd7e7354853109e28782703ecf8032a6951c89ee4ca27656c56f928c",
   "SPADRA/src/client/modeller_world.ts": "d204870583c7ccb2591a411c3c3a5605fbdde2d05016bf5c4cce08f82e168011",
   "SPADRA/src/client/palette.ts": "18891cb009b9c22d4ee1c61b58139c156eeec8da81ab909c08eacf987b1ff57a",
@@ -83,14 +83,14 @@
   "SPADRA/src/client/visual_ui.ts": "bf51e060e594189d72e4a3da73cfc30ee469643289692050a4658e7a1b6fa75b",
   "SPADRA/src/client/zip.ts": "cbb77e1cd42d4c31cd6f1348e50c2cb395c311e567ff21c65034ac78af4190bc",
   "SPADRA/tsconfig.build.json": "02849ba3aef67e236135e698148d7e24f6ea4bb21dc86b4243b3f9e7806faf93",
-  "tools/tsconfig.json": "309bf1ceb2061eb8d4891b77e21fc980b7a58dcc1c73600ba632c7e5520cf354",
+  "tools/tsconfig.json": "c5670e783bc632103087ddba21e9df825d679002939603af2d3cd15c13ad6bbd",
   "tools/web/src/api.js": "ffde21dd3ecc2609599536892596237645b4d1828e738e78ad447776677f3963",
-  "tools/web/src/api.ts": "1236a33fef2c3c32263f15749086bc449a4502bde2e2d7e89668ab6e911bf722",
+  "tools/web/src/api.ts": "e8ceff29ce58d43968a808889b3a8f47b3c19883f8abcf55658c5a98cc251bb6",
   "tools/web/src/dom.ts": "0025cb4090b8d3b0c22144f7f7e16fe445b3c34c5119df70b96e3dde1b0d04c0",
   "tools/web/src/icons.ts": "cf95e0b13e788ffda51ff556bab545b0f29e59f3d354198fa483635b60998ee5",
   "tools/web/src/math3d.ts": "e9be91d3eede324c84bf930b79d9ded5499508134f501ca1e53642e4bde900c8",
   "tools/web/src/theme.ts": "5dc34bc781c75dc9b222b7aec0b958861653338db10a99c41b83b3e71ded418d",
-  "tools/web/src/ui.ts": "1bdd455dfbf50922b0a4904852b5e2d0d302cccaf6d977fc0eb3098365ad0dca",
+  "tools/web/src/ui.ts": "dc6de86d4210a170fca5a00c0b180e5afd25daf87710d47a3e0add622ca4ac39",
   "tools/web/src/util.ts": "34010cf1897cba7e18b483cad72151333526ddaf82ed117ad3a793264b9441cd"
  }
 }
