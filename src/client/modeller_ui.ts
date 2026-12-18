@@ -4,7 +4,7 @@
 import { h, replace } from "../../../tools/web/src/dom.js";
 import { glyph } from "../../../tools/web/src/icons.js";
 import { ApiError } from "../../../tools/web/src/api.js";
-import { confirmDialog, promptDialog, toast } from "../../../tools/web/src/ui.js";
+import { confirmDialog, promptDialog, saveBlob, toast } from "../../../tools/web/src/ui.js";
 import { openMenu, type MenuEntry } from "./menus.js";
 import { oneLine, present, presentUnexpected } from "./errors.js";
 import { ModellerApi, type MdAssistant, type MdCatalog, type MdConstraints, type MdInfo, type MdModifier, type MdStack, type MdView, type V3 } from "./modeller_api.js";
@@ -278,7 +278,9 @@ export class ModellerWorkspace {
     switch (r) {
       case "File": return [[
         { label: "New", icon: "plus", run: () => this.newModel() }, { label: "Open", icon: "folder", run: () => this.openOther() }, { label: "Save", icon: "save", run: () => this.save(false) },
-        { label: "Save as", icon: "download", run: () => this.save(true) }, { label: "Fit", icon: "fit", run: () => this.vp.fit() }, { label: "Close", icon: "close", run: () => this.closeWorkspace() }]];
+        { label: "Save as", icon: "download", run: () => this.save(true) },
+        { label: "Export for games", icon: "download", enabled: s.entities.bodies > 0, note: s.entities.bodies > 0 ? "Download the model as a .glb for Blender, Unity, Unreal or Godot. Every object stays a separate part that turns about its own origin, ready for rigging" : "Create something first", run: () => this.exportGame() },
+        { label: "Fit", icon: "fit", run: () => this.vp.fit() }, { label: "Close", icon: "close", run: () => this.closeWorkspace() }]];
       case "Create": {
         const shape = (x: (typeof SHAPES)[number]): Btn => ({ label: x.label, icon: glyphName.shape(x.id), note: `${x.prompts[0] ?? x.label} Esc or a right click cancels.`, active: this.tool.kind === "create" && this.tool.shape === x.id, run: () => this.vp.setTool(this.tool.kind === "create" && this.tool.shape === x.id ? { kind: "select" } : { kind: "create", shape: x.id }) });
         const of = (g: string): Btn[] => SHAPES.filter((x) => x.group === g).map(shape);
@@ -512,6 +514,10 @@ export class ModellerWorkspace {
     if (asNew || !s.path) { const name = await promptDialog({ title: "Save model", label: "File name", value: `${s.name}.sgeo`, confirmLabel: "Save", validate: (v) => (v.trim() ? null : "Write a file name") }); if (!name) return false; path = name.trim().endsWith(".sgeo") ? name.trim() : `${name.trim()}.sgeo`; }
     const r = await this.call(() => this.api.save(this.sid, path ? { path } : {})); if (!r) return false;
     const v = await this.call(() => this.api.state(this.sid)); if (v) this.apply(v); toast(`Saved ${r.path}`, { kind: "info" }); return true;
+  }
+  private async exportGame(): Promise<void> {
+    const file = await this.call(() => store.api.download(`/modeller/${this.sid}/export_game`)); if (!file) return;
+    saveBlob(file.blob, file.filename); toast(`Exported ${file.filename}`, { kind: "info" });
   }
   private async newModel(): Promise<void> {
     if (this.view.status.dirty && !(await confirmDialog({ title: "Start another model", message: "The model has unsaved changes. Close it without saving and start another?", confirmLabel: "Close without saving", danger: true }))) return;

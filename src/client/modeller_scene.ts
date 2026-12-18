@@ -33,7 +33,7 @@ export function placeBodies(scene: MdScene): PlacedBody[] {
       lo = [Math.min(lo[0], p[0]), Math.min(lo[1], p[1]), Math.min(lo[2], p[2])]; hi = [Math.max(hi[0], p[0]), Math.max(hi[1], p[1]), Math.max(hi[2], p[2])];
     }
     out.push({ id: b.id, object: b.object, name: b.name, visible: b.visible, world, indices: Uint32Array.from(b.indices ?? []), triFaces: Uint32Array.from(b.tri_faces ?? []), faceIds: b.face_ids ?? [], vertexIds: b.vertex_ids ?? [], matrix: o?.matrix ?? [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
-      edges: Uint32Array.from(b.edges ?? []), bounds: pos.length ? [lo, hi] : null, objectVisible: o?.visible ?? true, colour: parseHexColour(o?.colour) });
+      edges: Uint32Array.from(b.edges ?? []), bounds: pos.length ? [lo, hi] : null, objectVisible: o?.visible ?? true, colour: parseHexColour(b.colour ?? o?.colour) });
   }
   return out;
 }
@@ -105,6 +105,7 @@ export function pickFace(bodies: readonly PlacedBody[], camera: Camera, width: n
 export function formatLength(value: number, unit: string): string {
   if (!Number.isFinite(value)) return "—";
   const trim = (n: number): string => String(+n.toPrecision(6));
+  if (Math.abs(value) < 1e-9) return `0 ${unit}`;                        // rounding residue from a transform, not a length
   if (unit === "mm" && Math.abs(value) >= 10000) return `${trim(value / 1000)} m`;
   return `${trim(value)} ${unit}`;
 }

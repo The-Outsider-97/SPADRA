@@ -10,7 +10,7 @@ export interface MdObject { id: string; name: string; parent: string | null; vis
 export interface MdStep { id: string; kind: string; name?: string; role?: string; status: string; faces: number; vertices: number; ms?: number; reused?: boolean; error?: string }
 export interface MdBodyReport { class: string | null; ok: boolean; volume: number | null; area: number | null; open_edges: number; non_manifold_edges: number; components: number; self_intersections: number | null;
   volume_deviation: number | null; area_deviation: number | null; representation: string | null; tolerance: number }
-export interface MdBody { id: string; object: string; name: string; visible: boolean; steps: MdStep[]; exact: boolean; class: string | null; representation: string | null; report?: MdBodyReport; issues?: Issue[];
+export interface MdBody { id: string; object: string; name: string; visible: boolean; /** The colour of the body's own material, if it has one; it wins over the object's. */ colour?: string | null; steps: MdStep[]; exact: boolean; class: string | null; representation: string | null; report?: MdBodyReport; issues?: Issue[];
   positions?: number[]; indices?: number[]; tri_faces?: number[]; face_ids?: string[]; vertex_ids?: string[]; edges?: number[]; bounds?: [V3, V3] | null }
 export interface MdScene { revision: number; name: string; unit: string; objects: MdObject[]; bodies: MdBody[]; view: { grid: number; snap: boolean; layout: string } }
 export interface MdParam { key: string; name: string; type: string; scope: string; owner: string | null; group: string; description: string; expression: string | null; min: number | null; max: number | null;
