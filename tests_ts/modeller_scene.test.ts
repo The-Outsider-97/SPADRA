@@ -68,6 +68,7 @@ test("shading is brighter facing the light, never black, and the same from both 
 });
 
 test("lengths are written in the unit of the model, metres for large millimetre values", () => {
+  assert.equal(formatLength(-4.43217e-15, "mm"), "0 mm"); assert.equal(formatLength(0.001, "mm"), "0.001 mm");
   assert.equal(formatLength(1500, "mm"), "1500 mm"); assert.equal(formatLength(12500, "mm"), "12.5 m"); assert.equal(formatLength(3, "m"), "3 m"); assert.equal(formatLength(NaN, "mm"), "—");
 });
 

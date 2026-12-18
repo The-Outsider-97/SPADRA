@@ -65,10 +65,15 @@ after(async () => {
   if (dataDir) rmSync(dataDir, { recursive: true, force: true });
 });
 
+// The plan is a picture: OpenCV finds its lines, the Tesseract program reads its dimensions, and without those there is no scale.
+const unreadable = async () => {
+  const caps = await api("/reconstruct/capabilities");
+  return (!caps.sources.raster?.available && caps.sources.raster?.reason) || (!caps.ocr?.available && caps.ocr?.reason) || null;
+};
+
 describe("reconstruct dialog", () => {
-  it("detects walls, openings, rooms and dimensions from the plan, with named controls", async () => {
-    const caps = await api("/reconstruct/capabilities");
-    if (!caps.sources.raster?.available) return;                    // OpenCV / Tesseract missing: the dialog says so, covered by the unit tests
+  it("detects walls, openings, rooms and dimensions from the plan, with named controls", async (t) => {
+    const missing = await unreadable(); if (missing) return t.skip(missing);
     await menuTab("Insert");
     await page.locator(".ribbon").getByRole("button", { name: "Reconstruct", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Reconstruct from a 2D plan" });
@@ -85,9 +90,8 @@ describe("reconstruct dialog", () => {
     assert.deepEqual(unnamed, []);
   });
 
-  it("changes nothing until Generate, then builds BIM elements in one Undo step", async () => {
-    const caps = await api("/reconstruct/capabilities");
-    if (!caps.sources.raster?.available) return;
+  it("changes nothing until Generate, then builds BIM elements in one Undo step", async (t) => {
+    const missing = await unreadable(); if (missing) return t.skip(missing);
     const dialog = page.getByRole("dialog", { name: "Reconstruct from a 2D plan" });
     const count = async () => (await api("/project/tree")).tree.sections.flatMap(function f(n) { return [n, ...(n.children ?? []).flatMap(f)]; }).length;
     const before = await count();

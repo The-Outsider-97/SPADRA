@@ -116,7 +116,8 @@ describe("a persistent array in a browser", () => {
     await clickAt([400, 0]);                                        // the wall, not its door
     await page.getByRole("tab", { name: "Insert", exact: true }).click(); await settle();
     await page.getByRole("tab", { name: "Modifier", exact: true }).click();
-    await page.getByRole("button", { name: "Array", exact: true }).first().click(); await settle();
+    await page.getByRole("button", { name: "Form & Volume", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Array", exact: true }).click(); await settle();
     await page.getByLabel("Directions").selectOption("Y");
     await page.getByLabel("Y: number of items").fill("3");
     await page.getByLabel(/Y: spacing/).fill("4000");
@@ -177,7 +178,8 @@ describe("a persistent array in a browser", () => {
     await clickAt([400, third.a[1]]);
     await page.getByRole("tab", { name: "Insert", exact: true }).click(); await settle();
     await page.getByRole("tab", { name: "Modifier", exact: true }).click();
-    await page.getByRole("button", { name: "Release array", exact: true }).first().click(); await settle();
+    await page.getByRole("button", { name: "Form & Volume", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Release array", exact: true }).click(); await settle();
     assert.equal(await arrayId(), undefined);
     assert.equal((await walls()).length, 4);
     await page.keyboard.press("Control+z"); await settle();

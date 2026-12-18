@@ -41,12 +41,18 @@ const api = (path, init) => page.evaluate(async ([p, i]) => {
 const command = (op, params) => api("/command", { method: "POST", body: JSON.stringify({ op, params }) });
 
 const settle = () => page.waitForTimeout(350);
+/** A Modifier tool: open its section's dropdown, then choose it. */
+const modifier = async (section, name) => {
+  await page.getByRole("button", { name: section, exact: true }).click();
+  await page.getByRole("menuitem", { name, exact: true }).click();
+};
 const planId = async () => (await api("/project/tree")).tree.sections[0].children[1].children[0].id;
 const drawing = async () => api(`/drawing/${await planId()}`);
 const tool = async (name) => {
   const ribbon = ["Array", "Release array", "Extrude", "Void", "Sweep", "Make void"].includes(name)
     ? "Modifier" : "Model";
   await page.getByRole("tab", { name: ribbon, exact: true }).click();
+  if (ribbon === "Modifier") { await modifier("Form & Volume", name); return; }
   await page.getByRole("button", { name, exact: true }).first().click();
 };
 const canvas = () => page.locator("canvas[aria-label='Drawing canvas']");

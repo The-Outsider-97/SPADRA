@@ -223,7 +223,7 @@ describe("sections, elevations and schedules in a browser", () => {
     await page.locator("table.schedule tbody tr").first().waitFor(); await settle();
     const rows = page.locator("table.schedule tbody tr");
     assert.equal(await rows.count(), 2);
-    assert.deepEqual(await page.locator("table.schedule thead th").allInnerTexts(), ["No.", "Name", "Level", "Host wall", "Width (mm)", "Height (mm)", "Area (m²)", "Material", "Hinge", "Swing", "Assembly Code (UniFormat)", "OmniClass T21", "OmniClass T23", "IFC Type Product", "IFC PredefinedType", "NL-SfB"]);
+    assert.deepEqual(await page.locator("table.schedule thead th").allInnerTexts(), ["No.", "Name", "Level", "Host wall", "Width (mm)", "Height (mm)", "Area (m²)", "Material", "Hinge", "Swing", "Panel", "Assembly Code (UniFormat)", "OmniClass T21", "OmniClass T23", "IFC Type Product", "IFC PredefinedType", "NL-SfB"]);
     assert.match(await page.locator("table.schedule tfoot").innerText(), /Total\s+3\.99/);
     const first = async () => (await rows.first().locator("td").nth(4).innerText());
     assert.equal(await first(), "900");

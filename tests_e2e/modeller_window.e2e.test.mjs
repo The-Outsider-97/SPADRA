@@ -124,6 +124,15 @@ describe("the Modeller window", () => {
     assert.deepEqual(problems, []);
   });
 
+  it("File > Export for games downloads the model as a GLB", async () => {
+    await root().getByRole("tab", { name: "File" }).click();
+    const [download] = await Promise.all([page.waitForEvent("download"), root().getByRole("button", { name: "Export for games" }).click()]);
+    assert.match(download.suggestedFilename(), /\.glb$/);
+    const chunks = []; for await (const c of await download.createReadStream()) chunks.push(c);
+    assert.equal(Buffer.concat(chunks).subarray(0, 4).toString("latin1"), "glTF");
+    await settle();
+  });
+
   it("closes cleanly, leaving the project as it was", async () => {
     const before = await api("/project/tree");
     await root().getByRole("button", { name: "Close Modeller" }).click();

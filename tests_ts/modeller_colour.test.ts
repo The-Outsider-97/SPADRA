@@ -23,3 +23,14 @@ test("a placed body carries its object's material colour", () => {
   assert.deepEqual(a!.colour, parseHexColour("#4C7A2E"));
   assert.equal(b!.colour, null);
 });
+
+test("a body's own material colour wins over its object's, and without one the object's is used", () => {
+  const ident = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0];
+  const object = { id: "o1", name: "eye", parent: null, visible: true, locked: false, category: "generic", material: "white", colour: "#FFFFFF", bodies: ["b1", "b2"], matrix: ident,
+    transform: { pos: [0, 0, 0], rot: [0, 0, 0], scale: [1, 1, 1] }, group: null };
+  const body = (id: string, colour: string | null) => ({ id, object: "o1", name: id, visible: true, colour, steps: [], exact: false, class: null, representation: null, positions: [0, 0, 0, 1, 0, 0, 0, 1, 0], indices: [0, 1, 2] });
+  const scene = { revision: 1, name: "t", unit: "mm", objects: [object], bodies: [body("b1", "#7A4DB0"), body("b2", null)], view: {} } as unknown as MdScene;
+  const [iris, white] = placeBodies(scene);
+  assert.deepEqual(iris!.colour, parseHexColour("#7A4DB0"));
+  assert.deepEqual(white!.colour, parseHexColour("#FFFFFF"));
+});

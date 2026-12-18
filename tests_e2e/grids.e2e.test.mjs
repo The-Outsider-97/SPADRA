@@ -202,7 +202,8 @@ describe("the same grid in a section", () => {
 it("draws a visible model reference polyline on a level and drags it as one element", async () => {
   await reload();
   await page.getByRole("tab", { name: "Modifier", exact: true }).click();
-  await page.getByRole("button", { name: "Reference Polyline", exact: true }).click();
+  await page.getByRole("button", { name: "Boolean & Cutting", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Reference Polyline", exact: true }).click();
   // Between the grid lines the earlier tests left at whole metres: a grid drawn along the segment would hide the colour this test looks for.
   for (const point of [[1300, 1400], [2300, 1400], [2300, 2200]]) await clickAt(point);
   await page.keyboard.press("Enter");

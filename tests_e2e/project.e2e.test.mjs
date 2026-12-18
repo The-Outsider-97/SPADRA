@@ -170,7 +170,23 @@ describe("project properties, backups and recovery", () => {
                      ["Model", "Modifier", "Annotate"]);
     const tools = (await page.locator(".ribbon .tool").allTextContents()).map(s => s.trim());
     await page.getByRole("tab", { name: "Modifier", exact: true }).click(); await settle();
-    const modifiers = (await page.locator(".ribbon .tool").allTextContents()).map(s => s.trim());
+    const sections = page.locator(".ribbon .ribbon-section");
+    assert.deepEqual((await sections.allTextContents()).map(s => s.trim()),
+                     ["Boolean & Cutting", "Edge & Topology", "Deformation", "Transform & Pattern", "Form & Volume", "Links", "Groups", "Hosts"]);
+    const modifiers = [], menu = page.getByRole("menu");
+    for (let i = 0; i < await sections.count(); i++) {
+      await sections.nth(i).click(); await menu.waitFor();
+      modifiers.push(...(await menu.getByRole("menuitem").allTextContents()).map(s => s.trim()));
+      await page.keyboard.press("Escape"); await menu.waitFor({ state: "detached" });
+    }
+    const edge = page.getByRole("button", { name: "Edge & Topology", exact: true });
+    await edge.click(); await menu.waitFor();
+    assert.deepEqual((await menu.getByRole("menuitem").allTextContents()).map(s => s.trim()), ["Chamfer", "Weld", "Subdivision"]);
+    await edge.click(); await menu.waitFor({ state: "detached" });                    // a second press closes it
+    const size = page.viewportSize();
+    await page.setViewportSize({ width: 1000, height: 800 }); await settle();
+    assert.equal(await page.locator(".ribbon .tool-groups").evaluate(el => el.scrollWidth <= el.clientWidth), true, "the sections wrap; nothing scrolls sideways");
+    await page.setViewportSize(size); await settle();
     for (const name of ["Reference Line", "Reference Arc", "Work Plane", "Mirror", "Boolean", "Trim", "Split", "Chamfer", "Weld", "Subdivision", "Bend",
                         "Array", "Release array", "Extrude", "Void", "Sweep", "Make void"]) {
       assert.ok(modifiers.includes(name), name + " belongs to Modifier");
