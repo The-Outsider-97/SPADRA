@@ -143,6 +143,17 @@ def delete(project: Any, cid: Any) -> dict[str, Any]:
     return {"id": cid}
 
 
+def reverse_wall(project: Any, oid: str) -> None:
+    """The wall's path was reversed without moving it: its 'start' and 'end' swap names, and an angle measured from its direction becomes the supplement."""
+    for c in project.manifest.get(KEY, []):
+        mine = [r for r in c["refs"] if r["element"] == oid]
+        if c["kind"] == "angle" and len(mine) == 1 and c["value"] is not None:
+            c["value"] = math.pi - c["value"]
+        for r in mine:
+            if r.get("part"):
+                r["part"] = "end" if r["part"] == "start" else "start"
+
+
 def describe(project: Any) -> list[dict[str, Any]]:
     """The stored constraints with their values in the person's units, and whether every reference still names a wall, beam or column."""
     out = []

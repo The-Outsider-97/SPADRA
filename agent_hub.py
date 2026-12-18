@@ -15,7 +15,7 @@ The standalone launcher does not issue identities or install a Governance servic
 from __future__ import annotations
 
 from collections import deque
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
 import importlib
 from dataclasses import dataclass
@@ -28,6 +28,11 @@ except ModuleNotFoundError as exc:
     if exc.name != "applications.tools.agents":
         raise
     from .utils.agent_host import AGENTS_PACKAGE, MEMORY_MODULE, AgentHub, AgentSpec as SharedSpec
+try:
+    from ..tools.agents import observed_execution
+except ImportError:                                          # standalone, or a SLAI checkout without it: there is no runtime to record into
+    def observed_execution(agent, payload):
+        return nullcontext()
 
 
 __all__ = ["AGENTS_PACKAGE", "MEMORY_MODULE", "AgentSpec", "SPECS", "BY_KEY", "Hub", "HUB", "ROLES", "roles"]
@@ -113,7 +118,15 @@ def _build_animation(module: Any) -> Any:
 
 
 def invoke_task(agent, request):
-    """Apply the host's execution and release policy to the exact native task."""
+    """Apply the host's execution and release policy to the exact native task, and record it once when SLAI Communication is running."""
+    with observed_execution(getattr(agent, "name", None) or type(agent).__name__, request) as observed:
+        result = _perform(agent, request)
+        if observed is not None and isinstance(result, dict) and result.get("status") == "error":
+            observed.failed()
+        return result
+
+
+def _perform(agent, request):
     from ..tools.errors import Forbidden
     try:
         from src.agents.governance.agent_gate import GovernanceDenied, installed_gate

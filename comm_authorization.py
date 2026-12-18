@@ -27,7 +27,8 @@ the same process. See ``docs/SLAI_INTEGRATION.md``.
 Delivery states: ``submitted`` (written, nothing else yet), ``delivered``, ``denied`` (policy, cancellation or Governance refused it; nothing was sent),
 ``not_dispatched`` (the message was journalled but the delivery route was never invoked), ``uncertain`` (the delivery route was invoked and did not return
 normally, so the recipient may or may not have it), ``cancelled``. Only ``denied`` and ``not_dispatched`` may be retried freely; retrying ``uncertain`` can
-deliver twice and needs ``confirm_duplicate=True``.
+deliver twice and needs ``confirm_duplicate=True``. An attempt that a crash left without an outcome is closed as ``uncertain`` or ``not_dispatched``
+when the next bridge opens the ledger.
 """
 from __future__ import annotations
 
@@ -111,13 +112,38 @@ class Ledger:
     def write(self, entry: str, event: str, **fields: Any) -> None:
         row = {"at": datetime.now(timezone.utc).isoformat(), "entry": entry, "event": event, **fields}
         line = json.dumps(row, ensure_ascii=True, separators=(",", ":")) + "\n"
+        data = line.encode("ascii")
         with self._lock:
+            if self._torn():
+                data = b"\n" + data             # keep a half-written line from a crash apart, so this row is not lost with it
             fd = os.open(self.path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
             try:
-                os.write(fd, line.encode("ascii"))
+                view = memoryview(data)
+                while view:
+                    view = view[os.write(fd, view):]
                 os.fsync(fd)
             finally:
                 os.close(fd)
+
+    def _torn(self) -> bool:
+        """Whether the file ends in the middle of a line."""
+        try:
+            with self.path.open("rb") as stream:
+                stream.seek(-1, os.SEEK_END)
+                return stream.read(1) != b"\n"
+        except OSError:                              # no file yet, or an empty one
+            return False
+
+    def recover_interrupted(self) -> None:
+        """Close every attempt an earlier run left without an outcome. Call only before this process sends anything.
+
+        ``dispatch_started`` is written before the route is touched: with it the recipient may have the message (``uncertain``), without it the route was
+        never invoked (``not_dispatched``).
+        """
+        for entry, cur in self.entries().items():
+            if cur["state"] == "submitted" and "recipient" in cur:
+                state = "uncertain" if cur["dispatch_started"] else "not_dispatched"
+                self.write(entry, "outcome", state=state, reason="interrupted before the outcome was recorded")
 
     def rows(self) -> list[dict[str, Any]]:
         with self._lock:
@@ -178,6 +204,7 @@ class CommunicationBridge:
         self.sender = sender
         self.policy_path = Path(policy_path)
         self.ledger = Ledger(outbox_dir)
+        self.ledger.recover_interrupted()
         self.max_attempts = max_attempts
         self._deliver = deliver
         self._journal = journal

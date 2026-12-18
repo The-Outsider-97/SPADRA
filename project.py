@@ -529,7 +529,7 @@ class Project:
                     PP.recompute_all(self)
             if key.startswith("drawing:"):
                 E.refresh_opening_profiles_for_drawing(self, key.split(":", 1)[1],
-                                                       MM_PER[self.manifest["unit"]] / 1000.0)
+                                                       MM_PER[self.manifest["unit"]] / 1000.0, before)
             if model_edit:
                 if self.manifest.get("reference_hosts"):
                     from .reference_lines import reconcile

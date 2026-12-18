@@ -217,6 +217,21 @@ def _enforce(project: Any, rec: dict[str, Any]) -> bool:
     return True
 
 
+def reverse_wall(project: Any, wid: str) -> None:
+    """The wall's path was reversed without moving it: keep every lock holding the same physical end, face and line, so that nothing is dragged after it."""
+    for rec in (project.manifest.get(KEY) or {}).values():
+        if wid not in (rec["wall"], rec["target"]):
+            continue
+        if rec["target"] == wid:                                                        # the line's own left normal turned round
+            rec["side"] = -rec.get("side", 1)
+        elif rec["part"] in ("start", "end"):
+            rec["part"] = "end" if rec["part"] == "start" else "start"
+        else:                                                                           # left and right swap, and "toward the wall's left" is now the other way
+            rec["part"] = {"left": "right", "right": "left"}.get(rec["part"], rec["part"])
+            rec["side"], rec["offset"] = -rec.get("side", 1), -rec["offset"] or 0.0
+        rec["snap"] = snapshot(project, rec)
+
+
 def reconcile(project: Any) -> None:
     """After every command: drop locks whose wall or line is gone, hold the rest, and remember how things stand. A lock that cannot be held refuses the command."""
     locks = _locks(project)

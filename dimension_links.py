@@ -342,6 +342,22 @@ def _run(project: Any, move: bool) -> int:
     return changed
 
 
+def reverse_wall(project: Any, oid: str) -> None:
+    """The wall's path was reversed without moving it: references to it must keep naming the same physical face and place (the two faces and ends swap names)."""
+    for vid, doc, ids in _plans_with_dimensions(project):
+        pending = []
+        for eid in ids:
+            ent = doc.get(eid)
+            anchors = _anchors_of(ent)
+            turned = [{**a, "t": 1.0 - float(a["t"]), "face": -int(a["face"])} if isinstance(a, dict) and _eid(a) == oid and a.get("t") is not None else a
+                      for a in anchors]
+            if turned != anchors:
+                pending.append({"op": "update", "id": eid, "value": {"geometry": dict(ent["geometry"]), "metadata": {**(ent.get("metadata") or {}), KEY: turned}}})
+        if pending:
+            project.touch(f"drawing:{vid}")
+            doc.apply(pending)
+
+
 def _chain_members(doc: Any, ids: Sequence[str]) -> dict[str, list[tuple[int, str]]]:
     """chain id -> its segments' (index, entity id) in order; the overall dimension is returned under ``"<id>#overall"``."""
     out: dict[str, list[tuple[int, str]]] = {}

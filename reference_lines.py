@@ -293,6 +293,13 @@ def move_hosted_references(project, moved, delta):
         link["points"] = [[x+du, y+dv, z] for x, y, z in link["points"]]
 
 
+def reverse_wall(project, oid):
+    """A hosted wall's path was reversed: its stored work-plane points swap too, or re-evaluating the host would turn the wall back (but not its openings)."""
+    link = project.manifest.get("reference_hosts", {}).get(oid)
+    if link:
+        link["points"] = link["points"][::-1]
+
+
 def reconcile(project):
     """Re-evaluate a hosted baseline after its parent. Cycles and lost hosts abort the transaction."""
     links = project.manifest.get("reference_hosts", {})

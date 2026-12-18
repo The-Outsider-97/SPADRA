@@ -42,6 +42,11 @@ def _files(folder: Path, suffixes: set[str] | None = None, *, skip: set[str] = f
             yield path
 
 
+def _runtime_state(rel: Path) -> bool:
+    """A file an agent writes while it runs (a checkpoint). It is not part of the program, and it can be deleted while the zip is being written."""
+    return "checkpoints" in rel.parts[:-1] and rel.suffix.lower() not in CODE
+
+
 def collect(root: Path) -> list[Path]:
     """Every file of the bundle, as paths in the checkout ``root``."""
     apps = root / "applications"
@@ -57,7 +62,8 @@ def collect(root: Path) -> list[Path]:
     for package in ("src", "checkpointing", "logs"):
         folder = root / package
         if folder.is_dir():
-            picked += [p for p in _files(folder, DATA if package == "src" else CODE) if p.stat().st_size <= LIBRARY_MAX_BYTES]
+            picked += [p for p in _files(folder, DATA if package == "src" else CODE)
+                       if not _runtime_state(p.relative_to(folder)) and p.stat().st_size <= LIBRARY_MAX_BYTES]
     return [p for p in dict.fromkeys(picked) if p.is_file()]
 
 

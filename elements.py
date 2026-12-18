@@ -156,6 +156,27 @@ def _attach(project: Any, oid: str, values: Mapping[str, Any]) -> None:
     project.model.attach_semantics(oid, dict(values), namespace=NS)
 
 
+def _unchanged(old: Any, new: Any) -> bool:
+    return type(old) is type(new) and old == new
+
+
+def _refresh_meta(project: Any, oid: str, values: Mapping[str, Any]) -> None:
+    """:func:`_attach` for derived values, written only when they differ. Every write to the model re-validates the whole document, so a rebuild that
+    rewrote what was already there made each edit cost the square of the number of openings in the wall."""
+    have = project.model.get(oid)["metadata"]
+    if not all(f"{NS}:{k}" in have and _unchanged(have[f"{NS}:{k}"], v) for k, v in values.items()):
+        _attach(project, oid, values)
+
+
+def _refresh_solid(project: Any, oid: str, geometry: Mapping[str, Any], transform: list[float] | None = None) -> None:
+    """Store a rebuilt solid and, when given, its transform: only the parts that differ from what is stored."""
+    have = project.model.get(oid)
+    if have.get("geometry") != geometry:
+        project.model.set_geometry(oid, dict(geometry))
+    if transform is not None and list(have.get("transform") or IDENTITY) != list(transform):
+        project.model.set_transform(oid, transform)
+
+
 def _rot(angle: float, cx: float, cy: float, cz: float) -> list[float]:
     c, s = math.cos(angle), math.sin(angle)
     return [c, -s, 0.0, cx, s, c, 0.0, cy, 0.0, 0.0, 1.0, cz, 0.0, 0.0, 0.0, 1.0]
@@ -181,8 +202,7 @@ def _set_mesh(project: Any, oid: str, mesh: G.Mesh, transform: list[float] | Non
         c = [(lo[i] + hi[i]) / 2 for i in range(3)]
         verts = [(v[0] - c[0], v[1] - c[1], v[2] - c[2]) for v in verts]
         transform = [1.0, 0.0, 0.0, c[0], 0.0, 1.0, 0.0, c[1], 0.0, 0.0, 1.0, c[2], 0.0, 0.0, 0.0, 1.0]
-    project.model.set_geometry(oid, {"kind": "mesh", "vertices": [list(v) for v in verts], "faces": [list(f) for f in faces]})
-    project.model.set_transform(oid, transform or IDENTITY)
+    _refresh_solid(project, oid, {"kind": "mesh", "vertices": [list(v) for v in verts], "faces": [list(f) for f in faces]}, transform or IDENTITY)
 
 
 # ------------------------------------------------------------------------------------------------------------------------ walls
@@ -729,6 +749,9 @@ def flip_wall(project: Any, oid: str) -> None:
         corners.clear()
         corners.update(remapped)
     regenerate_wall(project, oid)
+    from . import dimension_links, model_constraints, reference_lines, wall_locks      # records that name this wall's ends or faces by its direction
+    for module in (dimension_links, wall_locks, reference_lines, model_constraints):
+        module.reverse_wall(project, oid)
 
 
 def regenerate_wall(project: Any, oid: str) -> None:
@@ -779,7 +802,7 @@ def _build_wall(project: Any, oid: str, table: Mapping[str, _WallRow]) -> None:
     if f["thickness"] <= 0 or f["height"] <= 0:
         raise BadRequest("Wall thickness and height must be positive")
     joined = wall_joins(project, oid, table)
-    _attach(project, oid, {"ends": [list(joined["ends"][0]), list(joined["ends"][1])], "joins": joined["with"]})
+    _refresh_meta(project, oid, {"ends": [list(joined["ends"][0]), list(joined["ends"][1])], "joins": joined["with"]})
     f = wall_frame(project, oid)
     # A collinear continuation is a real connection even though its resolved
     # end offsets are both zero. Layer extension validation therefore needs
@@ -849,8 +872,8 @@ def _build_wall(project: Any, oid: str, table: Mapping[str, _WallRow]) -> None:
             _set_mesh(project, oid, leaned(G.wall_mesh(length, f["thickness"], height, (), f["ends"])),
                       _rot(f["angle"], f["mid"][0], f["mid"][1], f["base"] + height / 2))
         else:
-            project.model.set_geometry(oid, {"kind": "box", "center": [0.0, 0.0, 0.0], "size": [length, f["thickness"], height]})
-            project.model.set_transform(oid, _rot(f["angle"], f["mid"][0], f["mid"][1], f["base"] + height / 2))
+            _refresh_solid(project, oid, {"kind": "box", "center": [0.0, 0.0, 0.0], "size": [length, f["thickness"], height]},
+                           _rot(f["angle"], f["mid"][0], f["mid"][1], f["base"] + height / 2))
     except G.GeometryError as exc:
         raise BadRequest(str(exc)) from exc
     for hid in (s[4] for s in spans):
@@ -927,9 +950,9 @@ def _place_opening(project: Any, oid: str, frame: Mapping[str, Any]) -> None:
                     faces += [[a + len(verts), b + len(verts), c_ + len(verts)] for a, b, c_ in hf]
                     verts += hv
                     n_handle += len(hf)
-        _attach(project, oid, {"handle_faces": n_handle})
+        _refresh_meta(project, oid, {"handle_faces": n_handle})
         _set_mesh(project, oid, (verts, faces), _rot(frame["angle"], frame["start"][0] + c * x0, frame["start"][1] + s * x0, frame["base"] + (z0 + z1) / 2))
-        _attach(project, oid, {"level": m(frame["meta"], "level")})
+        _refresh_meta(project, oid, {"level": m(frame["meta"], "level")})
         return
     if not door and not simple_window(meta):                                      # several sashes, another family, a custom panel or a grid: one baked mesh, sash by sash
         _place_window(project, oid, meta, frame, lay)
@@ -953,18 +976,20 @@ def _place_opening(project: Any, oid: str, frame: Mapping[str, Any]) -> None:
             faces += [[a + len(verts), b + len(verts), c_ + len(verts)] for a, b, c_ in hf]
             verts += hv
             n_handle += len(hf)
-        project.model.set_geometry(oid, {"kind": "mesh", "vertices": verts, "faces": faces})
+        _refresh_solid(project, oid, {"kind": "mesh", "vertices": verts, "faces": faces})
     elif custom is not None:
-        project.model.set_geometry(oid, {"kind": "mesh", "vertices": [[v[0] - hinge_x, v[1] - yh, v[2] - cz] for v in custom[0]], "faces": custom[1]})
+        _refresh_solid(project, oid, {"kind": "mesh", "vertices": [[v[0] - hinge_x, v[1] - yh, v[2] - cz] for v in custom[0]], "faces": custom[1]})
     else:
-        project.model.set_geometry(oid, {"kind": "box", "center": [(x0 + x1) / 2 - hinge_x, yd - yh, 0.0], "size": [x1 - x0, thickness, z1 - z0]})
-    _attach(project, oid, {"handle_faces": n_handle})
+        _refresh_solid(project, oid, {"kind": "box", "center": [(x0 + x1) / 2 - hinge_x, yd - yh, 0.0], "size": [x1 - x0, thickness, z1 - z0]})
+    _refresh_meta(project, oid, {"handle_faces": n_handle})
     turn = 0.0
     if bool(m(meta, "show_open", False)) and opens(meta):                         # shown open in 3D: turned about its hinge by its opening angle
         from .door_swing import turn_sign
         turn = turn_sign(str(m(meta, "hinge", "start")), int(m(meta, "swing", 1))) * math.radians(float(m(meta, "opening_angle", DEFAULT_OPENING_ANGLE)))
-    project.model.set_transform(oid, _rot(frame["angle"] + turn, frame["start"][0] + c * hinge_x - s * yh, frame["start"][1] + s * hinge_x + c * yh, frame["base"] + (z0 + z1) / 2))
-    _attach(project, oid, {"level": m(frame["meta"], "level")})
+    transform = (_rot(frame["angle"] + turn, frame["start"][0] + c * hinge_x - s * yh, frame["start"][1] + s * hinge_x + c * yh, frame["base"] + (z0 + z1) / 2))
+    if list(project.model.get(oid)["transform"]) != list(transform):
+        project.model.set_transform(oid, transform)
+    _refresh_meta(project, oid, {"level": m(frame["meta"], "level")})
 
 
 def opening_profile(project: Any, opening_id: str) -> str | None:
@@ -1126,7 +1151,7 @@ def remove_opening_profile(project: Any, opening_id: str) -> str:
     return profile
 
 
-def refresh_opening_profiles_for_drawing(project: Any, drawing_id: str, to_m: float) -> None:
+def refresh_opening_profiles_for_drawing(project: Any, drawing_id: str, to_m: float, before: Any = None) -> None:
     """Synchronize referenced SDRW sections after a drawing edit, in the same undoable transaction.
 
     References are snapshots of the source *shape*, not its absolute drawing position.
@@ -1153,6 +1178,41 @@ def refresh_opening_profiles_for_drawing(project: Any, drawing_id: str, to_m: fl
         regenerate_opening_profile(project, oid)
         opid = str(m(meta, "opening"))
         regenerate_wall(project, str(m(meta_of(project, opid), "host")))
+    _refresh_grid_profiles_for_drawing(project, drawing_id, to_m, before)
+
+
+def _refresh_grid_profiles_for_drawing(project: Any, drawing_id: str, to_m: float, before: Any) -> None:
+    """The same for glazing bars made from a drawn profile. ``before`` is the drawing as it was: a source that was already unusable there (projects saved
+    before bar profiles followed their drawing) keeps its last section and does not block unrelated edits."""
+    from . import glazing_grid as GG
+    for oid in all_ids(project.model):
+        meta = meta_of(project, oid)
+        source = m(meta, "grid_section_source")
+        if m(meta, "category") != "window" or m(meta, "grid_profile") != "sdrw" or not isinstance(source, Mapping) or source.get("drawing") != drawing_id:
+            continue
+        try:
+            values = GG.values(project, meta, "grid_profile_source", source, to_m)
+        except BadRequest as exc:
+            if before is not None and _usable_bar_profile(before, source.get("entity"), to_m):
+                raise BadRequest("This drawn shape is the glazing-bar profile of a window, so it must stay a closed profile of a usable size: " + exc.message,
+                                 hint="Make the window's bar profile a rectangle first") from exc
+            continue
+        if all(m(meta, key) == value for key, value in values.items()):
+            continue
+        project.touch("model")
+        _attach(project, oid, values)
+        regenerate_wall(project, str(m(meta, "host")))
+
+
+def _usable_bar_profile(drawing: Any, entity: Any, to_m: float) -> bool:
+    from . import glazing_grid as GG
+    try:
+        shape = drawing.get(str(entity))
+        geom = shape.get("geometry") or {}
+        _, width, depth = _opening_section(geom.get("points"), to_m)
+    except Exception:                                    # noqa: BLE001 - missing or invalid: it was not usable
+        return False
+    return shape.get("kind") == "polyline" and GG.MIN_BAR <= width <= GG.MAX_BAR and GG.MIN_BAR <= depth <= GG.MAX_BAR
 
 
 # ------------------------------------------------------------------------------------------------------------------------ door panels
@@ -4845,10 +4905,10 @@ def _place_window(project: Any, oid: str, meta: Mapping[str, Any], frame: Mappin
                 verts.append([q[0] - x0, q[1], q[2] - zc])
             faces += [[a + base, b + base, c_ + base] for a, b, c_ in pf]
             n_handle += len(pf)
-    _attach(project, oid, {"handle_faces": n_handle})
+    _refresh_meta(project, oid, {"handle_faces": n_handle})
     c, s = math.cos(frame["angle"]), math.sin(frame["angle"])
     _set_mesh(project, oid, (verts, faces), _rot(frame["angle"], frame["start"][0] + c * x0, frame["start"][1] + s * x0, frame["base"] + zc))
-    _attach(project, oid, {"level": m(frame["meta"], "level")})
+    _refresh_meta(project, oid, {"level": m(frame["meta"], "level")})
 
 
 def _window_symbol(meta: Mapping[str, Any], fr: Mapping[str, Any], f: float, out: dict[str, Any], lay: Mapping[str, Any], show_opening: bool, shapes: bool,
@@ -4938,7 +4998,8 @@ def _window_values(project: Any, oid: str, meta: Mapping[str, Any], key: str, va
     """The parameters one Operation control writes. Nothing is clamped: a value outside what the type allows is refused when the window is rebuilt, with the limit named."""
     if key.startswith("grid_") or key == "panel_glazing":
         from . import glazing_grid as GG
-        return GG.values(project, meta, key, value)
+        from .utils.spadra_helpers import MM_PER
+        return GG.values(project, meta, key, value, MM_PER[project.manifest["unit"]] / 1000.0)     # a .sdrw profile is in the drawing's unit
     if key in WO.MOTION_KEYS and WO.window_type(meta) == "fixed":
         raise BadRequest("A fixed window has no moving sash", hint="Change the window's type to casement, tilt-and-turn, awning, hopper or sliding first")
     t = WO.window_type(meta)

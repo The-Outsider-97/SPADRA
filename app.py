@@ -242,6 +242,21 @@ def build_server(settings: Settings, token: str, *, root: Path | None, client_di
     return LocalServer(app, Identity(SLUG, TITLE), router, options), app
 
 
+def start_communication() -> tuple[Any, str | None]:
+    """``(host, notice)`` from SLAI Communication's own launcher hook, before SPADRA serves a request or loads an agent.
+
+    ``host`` is None when the mode is ``off`` (the default), when there is no SLAI checkout, or when ``diagnostic`` mode could not start.
+    Mode ``required`` never degrades: every failure, including a missing package, is raised."""
+    try:
+        from ..tools.communication import start_for_application
+        from .agent_hub import HUB
+        return start_for_application(HUB)
+    except ImportError as exc:
+        if os.environ.get("SLAI_COMMUNICATION_MODE", "").strip().lower() == "required":
+            raise RuntimeError(f"Protected communication is required but cannot be loaded: {exc}") from exc
+        return None, None
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m applications.SPADRA", description=f"{TITLE}: CAD, BIM and parametric design on SLAI.")
     add_server_arguments(parser, title=TITLE, default_port=DEFAULT_PORT)
@@ -285,10 +300,16 @@ def main(argv: list[str] | None = None) -> int:
     except OSError as exc:
         print(f"{TITLE} could not start: {exc.strerror or exc}. Is another copy already running? Try --port.", file=sys.stderr)
         return 1
-    notes = [settings.note] if settings.note else []
+    try:
+        host, notice = start_communication()
+    except Exception as exc:                                   # CommunicationStartupError in required mode: do not serve without it
+        server.server_close()
+        print(exc, file=sys.stderr)
+        return 1
+    notes = [n for n in (settings.note, notice) if n]
     stale = ST.check_client(HERE, client_dir)
     if stale.status == "warn":
         notes.append(f"{stale.detail}. {stale.fix}")
     details = [("Data", str(settings.data_dir)), ("SLAI", str(root) if root else "not found"), ("Config", str(settings.config_path)), ("Plan", settings.plan.display_name)]
     return serve(server, title=TITLE, version=__version__, url=f"http://127.0.0.1:{server.port}/?token={token}", details=details,
-                 notes=notes, open_browser=not args.no_browser)
+                 notes=notes, open_browser=not args.no_browser, on_close=None if host is None else host.stop)
