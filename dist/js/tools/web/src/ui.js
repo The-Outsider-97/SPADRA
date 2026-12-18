@@ -126,7 +126,8 @@ export function promptDialog(options) {
     return handle.result;
 }
 let closeOpenMenu = null;
-/** Open a popup menu next to `anchor`. Arrow keys move, Enter/Space choose, Escape or an outside click closes and returns focus. */
+/** Open a popup menu next to `anchor`. Arrow keys move, Enter/Space choose, Escape or an outside click closes and returns focus.
+ *  `at` opens it at a point (a right-click) instead; `anchor` still gets the focus back. */
 export function openMenu(anchor, entries, options = {}) {
     closeOpenMenu?.();
     const menu = h("div", { class: "menu", attrs: { role: "menu", "aria-label": options.label ?? "Actions" } });
@@ -152,7 +153,7 @@ export function openMenu(anchor, entries, options = {}) {
         if (anchor.isConnected)
             anchor.focus();
     };
-    const outside = (event) => { if (!menu.contains(event.target) && !anchor.contains(event.target))
+    const outside = (event) => { if (!menu.contains(event.target) && (options.at !== undefined || !anchor.contains(event.target)))
         close(); };
     const keys = (event) => {
         const enabled = items.filter((item) => !item.disabled);
@@ -182,7 +183,8 @@ export function openMenu(anchor, entries, options = {}) {
     };
     // A modal <dialog> lives in the browser's top layer and covers everything outside it, so a menu opened from inside one must be inside it too.
     (anchor.closest("dialog[open]") ?? document.body).appendChild(menu);
-    const a = anchor.getBoundingClientRect();
+    const point = options.at;
+    const a = point ? { left: point.x, right: point.x, top: point.y, bottom: point.y - 6 } : anchor.getBoundingClientRect();
     const m = menu.getBoundingClientRect();
     const margin = 8;
     let left = options.align === "end" ? a.right - m.width : a.left;

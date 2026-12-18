@@ -84,7 +84,9 @@ export function createClient(options) {
         del: (path) => json("DELETE", path),
         upload: (path, body, contentType = "application/octet-stream") => json("POST", path, undefined, undefined, { body, type: contentType }),
         async download(path, query, body) {
-            const response = await request(body === undefined ? "GET" : "POST", path, body, query);
+            // A Blob is sent as it is (a file with its type); anything else as JSON.
+            const raw = typeof Blob !== "undefined" && body instanceof Blob ? { body, type: body.type || "application/octet-stream" } : undefined;
+            const response = await request(body === undefined ? "GET" : "POST", path, raw ? undefined : body, query, raw);
             if (!response.ok) {
                 let parsed = null;
                 try {
