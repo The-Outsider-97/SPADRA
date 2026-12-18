@@ -144,16 +144,18 @@ class Delivery(Base):
 
 class RevokeCancelRetry(Base):
     def _between_journal_and_delivery(self, action):
-        """Run ``action`` once, after the message is in the journal and before the delivery route is touched (SLAI's own audit step sits exactly there)."""
-        real = self.journal.audit_delivery
+        """Run ``action`` once, after the message and its delivery claim are committed and before the delivery route is touched
+        (SLAI's ``append(..., dispatch=True)`` commits both in one ledger entry)."""
+        real = self.journal.append
         done = []
 
-        def hook(record, status):
-            real(record, status)
-            if status == "intent" and not done:
+        def hook(record, *args, **kwargs):
+            path = real(record, *args, **kwargs)
+            if kwargs.get("dispatch") and not done:
                 done.append(1)
                 action()
-        return patch.object(self.journal, "audit_delivery", side_effect=hook)
+            return path
+        return patch.object(self.journal, "append", side_effect=hook)
 
     def test_a_revocation_between_the_journal_and_the_delivery_stops_the_delivery_and_a_retry_recovers(self):
         with self._between_journal_and_delivery(lambda: self.write_policy(policy(revoked=True))):
@@ -166,6 +168,46 @@ class RevokeCancelRetry(Base):
         self.assertEqual(again["state"], "delivered", again)
         entry = self.states()[out["entry"]]
         self.assertEqual((entry["attempts"], len(entry["message_ids"]), len(self.delivered)), (2, 2, 1))
+
+    def _restart(self):
+        return CA.CommunicationBridge(self.journal, self.route, self.policy_path, self.outbox)
+
+    def test_a_crash_after_delivery_is_uncertain_after_restart_not_stuck(self):
+        class Died(BaseException):
+            pass
+
+        def route(recipient, record):
+            self.delivered.append(record)
+            raise Died()
+        self.bridge = CA.CommunicationBridge(self.journal, route, self.policy_path, self.outbox)
+        with self.assertRaises(Died):
+            self.send()
+        self.bridge = self._restart()
+        entry = self.bridge.entries()[0]
+        self.assertEqual(entry["state"], "uncertain")
+        payload = {"element": "w1", "action": "moved", "note": "internal remark"}
+        self.assertFalse(self.bridge.retry(entry["id"], payload)["ok"], "a possible duplicate needs an explicit yes")
+        self.assertEqual(self.bridge.retry(entry["id"], payload, confirm_duplicate=True)["state"], "delivered")
+        self.assertEqual(len(self.delivered), 2)
+
+    def test_a_crash_before_the_route_is_free_to_retry_after_restart(self):
+        class Died(BaseException):
+            pass
+        with patch.object(self.bridge._client, "send", side_effect=Died()), self.assertRaises(Died):
+            self.send()
+        self.bridge = self._restart()
+        entry = self.bridge.entries()[0]
+        self.assertEqual((entry["state"], self.delivered), ("not_dispatched", []))
+        again = self.bridge.retry(entry["id"], {"element": "w1", "action": "moved", "note": "internal remark"})
+        self.assertEqual((again["state"], len(self.delivered)), ("delivered", 1))
+
+    def test_a_cancel_written_after_a_torn_line_is_not_lost(self):
+        self.fail_route = True
+        out = self.send()
+        with open(self.bridge.ledger.path, "ab") as stream:
+            stream.write(b'{"at":"2026","entry":"x","ev')                               # a crash in the middle of a write
+        self.bridge.cancel(out["entry"])
+        self.assertEqual(self.states()[out["entry"]]["state"], "cancelled")
 
     def test_a_cancel_between_the_journal_and_the_delivery_is_final(self):
         holder = {}
@@ -257,13 +299,13 @@ class UnderGovernance(Base):
         self.assertEqual(len(self.delivered), 1)
 
     def test_a_lease_withdrawn_while_the_message_is_in_flight_stops_delivery(self):
-        real = self.journal.audit_delivery
+        real = self.journal.append
 
-        def hook(record, status):
-            real(record, status)
-            if status == "intent":
-                self.engine.terminate(self.lease.auth_id, "permission withdrawn")
-        with self.scope(), patch.object(self.journal, "audit_delivery", side_effect=hook):
+        def hook(record, *args, **kwargs):
+            path = real(record, *args, **kwargs)
+            self.engine.terminate(self.lease.auth_id, "permission withdrawn")
+            return path
+        with self.scope(), patch.object(self.journal, "append", side_effect=hook):
             out = self.send()
         self.assertEqual(out["state"], "not_dispatched")
         self.assertEqual(self.delivered, [])

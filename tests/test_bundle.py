@@ -137,5 +137,19 @@ class Bundle(unittest.TestCase):
         self.assertEqual(len(walls()), 4, "the saved project reopens with its walls")
 
 
+class Collecting(unittest.TestCase):
+    def test_files_agents_write_while_running_are_not_packed(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for rel in ("applications/__init__.py", "pyproject.toml", "src/agents/planning/planner.py", "src/agents/planning/data.json",
+                        "src/agents/planning/checkpoints/checkpoint_1.json", "src/agents/planning/checkpoints/loader.py"):
+                (root / rel).parent.mkdir(parents=True, exist_ok=True)
+                (root / rel).write_text("{}", encoding="utf-8")
+            packed = {p.relative_to(root).as_posix() for p in B.collect(root)}
+        self.assertNotIn("src/agents/planning/checkpoints/checkpoint_1.json", packed)
+        for kept in ("src/agents/planning/planner.py", "src/agents/planning/data.json", "src/agents/planning/checkpoints/loader.py"):
+            self.assertIn(kept, packed)
+
+
 if __name__ == "__main__":
     unittest.main()
