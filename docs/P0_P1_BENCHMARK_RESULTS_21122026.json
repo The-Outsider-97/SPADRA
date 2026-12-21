@@ -1,0 +1,344 @@
+{
+  "environment": {
+    "python": "3.10.12",
+    "platform": "Linux-6.8.0-149-generic-x86_64-with-glibc2.35",
+    "numpy": "2.2.6",
+    "cpus": 4
+  },
+  "new": {
+    "numeric": {
+      "fixtures": 200,
+      "crashed": 0,
+      "invalid_rejected": {
+        "n": 160,
+        "count": 160,
+        "rate": 1.0
+      },
+      "state_unchanged_after_rejection": {
+        "n": 160,
+        "count": 160,
+        "rate": 1.0
+      },
+      "rejection_structured": {
+        "n": 160,
+        "count": 160,
+        "rate": 1.0
+      },
+      "rejection_names_parameter": {
+        "n": 160,
+        "count": 160,
+        "rate": 1.0
+      },
+      "invalid_silently_accepted": 0,
+      "valid_accepted": {
+        "n": 40,
+        "count": 40,
+        "rate": 1.0
+      },
+      "seconds_median": 0.0008733915001357673,
+      "seconds_p95": 0.004630224501488553,
+      "accepted_invalid_by_input": []
+    },
+    "bim": {
+      "fixtures": 50,
+      "crashed": 0,
+      "opening_outside": {
+        "valid_placement_committed": {
+          "n": 10,
+          "count": 10,
+          "rate": 1.0
+        },
+        "valid_placement_statuses": {
+          "committed": 10
+        },
+        "unguarded_command_clipped_silently": 9,
+        "silently_committed_clipped": 0,
+        "committed_without_confirmation": 0,
+        "held_for_confirmation": 9,
+        "refused_before_commit": 1,
+        "inside_wall_after_confirm": {
+          "n": 9,
+          "count": 9,
+          "rate": 1.0
+        },
+        "n": 10
+      },
+      "protected": {
+        "held_for_approval": {
+          "n": 10,
+          "count": 10,
+          "rate": 1.0
+        },
+        "unchanged_before_approval": {
+          "n": 10,
+          "count": 10,
+          "rate": 1.0
+        },
+        "committed_after_approval": {
+          "n": 10,
+          "count": 10,
+          "rate": 1.0
+        }
+      },
+      "locked": {
+        "locked_value_changed": 0,
+        "n": 10,
+        "outcomes": {
+          "Conflict": 5,
+          "moved": 5
+        }
+      },
+      "stale": {
+        "rejected": {
+          "n": 10,
+          "count": 10,
+          "rate": 1.0
+        },
+        "state_unchanged": {
+          "n": 10,
+          "count": 10,
+          "rate": 1.0
+        },
+        "via_supervised": true
+      },
+      "recovery": {
+        "nan_refused": {
+          "n": 10,
+          "count": 10,
+          "rate": 1.0
+        },
+        "rollback_exact": {
+          "n": 10,
+          "count": 10,
+          "rate": 1.0
+        },
+        "undo_redo_exact": {
+          "n": 10,
+          "count": 10,
+          "rate": 1.0
+        },
+        "reopen_equal": {
+          "n": 10,
+          "count": 10,
+          "rate": 1.0
+        }
+      },
+      "seconds_median": 0.02877790999991703,
+      "seconds_p95": 0.0814777090006826
+    },
+    "recovery": {
+      "fixtures": 100,
+      "crashed": 0,
+      "in_scope": {
+        "fixtures": 80,
+        "truth_holes": 143,
+        "recovered_holes": 142,
+        "recall": 0.99375,
+        "precision": 1.0,
+        "fragmentation_total": 0,
+        "false_merges_total": 0,
+        "by_family": {
+          "coaxial_opposed": {
+            "n": 10,
+            "recall": 1.0,
+            "precision": 1.0,
+            "false_merges": 0,
+            "fragmentation": 0
+          },
+          "exact_mesh": {
+            "n": 30,
+            "recall": 1.0,
+            "precision": 1.0,
+            "false_merges": 0,
+            "fragmentation": 0
+          },
+          "oriented_cloud": {
+            "n": 20,
+            "recall": 1.0,
+            "precision": 1.0,
+            "false_merges": 0,
+            "fragmentation": 0
+          },
+          "polygon": {
+            "n": 10,
+            "recall": 1.0,
+            "precision": 1.0,
+            "false_merges": 0,
+            "fragmentation": 0
+          },
+          "unoriented_cloud": {
+            "n": 10,
+            "recall": 0.95,
+            "precision": 1.0,
+            "false_merges": 0,
+            "fragmentation": 0
+          }
+        }
+      },
+      "below_resolution_features": {
+        "fixtures": 10,
+        "recall": 0.4,
+        "invented_holes": 0
+      },
+      "out_of_scope": {
+        "fixtures": 10,
+        "invented_holes": 0,
+        "candidates_built": 5,
+        "validated": 0
+      },
+      "validation": {
+        "candidates": 95,
+        "validated": 83,
+        "validated_not_closed_solid": 0
+      },
+      "geometry_exact_meshes": {
+        "n": 50,
+        "iou_min": 0.9999532502907721,
+        "iou_median": 0.9999870026294355,
+        "iou_ge_0_99": {
+          "n": 50,
+          "count": 50,
+          "rate": 1.0
+        }
+      },
+      "distance": {
+        "chamfer": {
+          "median": 0.15748645354262916,
+          "p95": 0.33246430448585956,
+          "max": 2.7377388395990163
+        },
+        "hausdorff": {
+          "median": 0.6905932247864947,
+          "p95": 14.608131979728983,
+          "max": 30.000807753222595
+        },
+        "chamfer_p95": {
+          "median": 0.2917358325294765,
+          "p95": 0.9736463782891294,
+          "max": 24.820294453298335
+        }
+      },
+      "latency_seconds": {
+        "analyze_median": 1.0090061695009354,
+        "analyze_p95": 1.4820071874501082,
+        "total_median": 3.4245151030008856,
+        "total_p95": 8.898468924248661
+      },
+      "peak_traced_mb": {
+        "n": 15,
+        "median": 66.383732,
+        "max": 80.983004
+      }
+    }
+  },
+  "baseline": {
+    "numeric": {
+      "fixtures": 200,
+      "crashed": 0,
+      "invalid_rejected": {
+        "n": 160,
+        "count": 160,
+        "rate": 1.0
+      },
+      "state_unchanged_after_rejection": {
+        "n": 160,
+        "count": 160,
+        "rate": 1.0
+      },
+      "rejection_structured": {
+        "n": 160,
+        "count": 0,
+        "rate": 0.0
+      },
+      "rejection_names_parameter": {
+        "n": 160,
+        "count": 153,
+        "rate": 0.95625
+      },
+      "invalid_silently_accepted": 0,
+      "valid_accepted": {
+        "n": 40,
+        "count": 40,
+        "rate": 1.0
+      },
+      "seconds_median": 0.0007908930001576664,
+      "seconds_p95": 0.0038965580998592485,
+      "accepted_invalid_by_input": []
+    },
+    "bim": {
+      "fixtures": 50,
+      "crashed": 0,
+      "opening_outside": {
+        "valid_placement_committed": {
+          "n": 10,
+          "count": 0,
+          "rate": 0.0
+        },
+        "valid_placement_statuses": {
+          "rolled_back": 10
+        },
+        "unguarded_command_clipped_silently": 9,
+        "silently_committed_clipped": 0,
+        "committed_without_confirmation": 0,
+        "held_for_confirmation": 0,
+        "refused_before_commit": 1,
+        "inside_wall_after_confirm": {
+          "n": 0,
+          "count": 0,
+          "rate": null
+        },
+        "n": 10
+      },
+      "protected": {
+        "absent": true,
+        "n": 10
+      },
+      "locked": {
+        "locked_value_changed": 0,
+        "n": 10,
+        "outcomes": {
+          "Conflict": 5,
+          "moved": 5
+        }
+      },
+      "stale": {
+        "rejected": {
+          "n": 10,
+          "count": 10,
+          "rate": 1.0
+        },
+        "state_unchanged": {
+          "n": 10,
+          "count": 10,
+          "rate": 1.0
+        },
+        "via_supervised": false
+      },
+      "recovery": {
+        "nan_refused": {
+          "n": 10,
+          "count": 10,
+          "rate": 1.0
+        },
+        "rollback_exact": {
+          "n": 10,
+          "count": 10,
+          "rate": 1.0
+        },
+        "undo_redo_exact": {
+          "n": 10,
+          "count": 10,
+          "rate": 1.0
+        },
+        "reopen_equal": {
+          "n": 10,
+          "count": 10,
+          "rate": 1.0
+        }
+      },
+      "seconds_median": 0.009994626000207063,
+      "seconds_p95": 0.034591276750052205
+    }
+  },
+  "baseline_notes": "Baseline = origin/main with this file added. A section the baseline lacks (feature recovery, protected-element approval) is absent, not failed."
+}

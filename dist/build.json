@@ -1,6 +1,6 @@
 {
  "format": 1,
- "built": "2026-12-17T06:54:10+00:00",
+ "built": "2026-12-21T06:55:50+00:00",
  "files": {
   "SPADRA/src/client/agents_ui.ts": "e63795bb2c41d32e4241d17fede3a63daee05ac2d86df6b6ae288c06402a39b1",
   "SPADRA/src/client/animation_export.ts": "42457bbe2f09d4ef8419360a7cbdc274fc61e84f778b5fb0b4ce68b3f9f5c998",
@@ -55,6 +55,7 @@
   "SPADRA/src/client/projection.ts": "215f957f4a09365bb54fa33aa31a6d5146cb09e1e8a3b99f1ebf81079b5f3ecb",
   "SPADRA/src/client/properties.ts": "dcca8f435cfc6a4f3643f38f46dba3372fb44a680f1a66624aeeaef7310251f3",
   "SPADRA/src/client/quantities.ts": "e0bccee5d7c28dd67970832be7ceacd92abc112287a923f10cf4ae49e06c6af2",
+  "SPADRA/src/client/recon_features_ui.ts": "9d41452606a0023bac5f6c91b46794fa724aef4471e38454f4735bbab20613d8",
   "SPADRA/src/client/reconstruct_ui.ts": "d73f5477a086e72dd1d862101fbe16a83107b90c8ff089cd15f8555266295c8a",
   "SPADRA/src/client/reference_ui.ts": "16dd3f1d3a935afa5e3b90cdd9ba67701e60f295bc783b90b5449609fa3beb7e",
   "SPADRA/src/client/regulation_alerts.ts": "5d8f31741a99011a8db6a3ebeeeec286e97e0e8618f913a0ba5304953342a4d7",
@@ -64,7 +65,7 @@
   "SPADRA/src/client/report_layout.ts": "c851f67a96cb63e793f654bfe0c4bef3ff9e2282f91e278a660e77aaa01be876",
   "SPADRA/src/client/schedule.ts": "3601d8f20712e160e0fdbfb54435455631f47cdd731d69d3c7e37a3fe7161547",
   "SPADRA/src/client/sheet.ts": "e76a7b81ee704ed4035fb5c43332b03ad27974a1ba6013c56224973cadf5f9d0",
-  "SPADRA/src/client/shell.ts": "93084c32f32ad3db58145d06f9fd43093d23b802387cd4394685eec622dd1404",
+  "SPADRA/src/client/shell.ts": "8645994bf7494c6bc70c8554e35addbfc2d78968583c8354693383ec087ed9cb",
   "SPADRA/src/client/shortcuts.ts": "9637fd6f86e8e4b823085c3da2c883215c58c33f1c49e2f402eb0f4b5ba8317c",
   "SPADRA/src/client/snapshot_render.ts": "d823a06f2bc6ebd152e70d8ad17736fb67d779a6dac2e890fd2df4aa7126cb0e",
   "SPADRA/src/client/snapshot_ui.ts": "84dbf49f56a3cb6d295ddabc4e81bd34055517570958868544659b9c235fab9c",

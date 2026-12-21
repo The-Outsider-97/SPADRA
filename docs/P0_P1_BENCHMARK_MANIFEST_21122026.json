@@ -1,0 +1,7357 @@
+{
+ "seed": 20261218,
+ "counts": {
+  "numeric": 200,
+  "recovery": 100,
+  "bim": 50,
+  "total": 350
+ },
+ "fixtures": [
+  {
+   "id": "N001",
+   "group": "numeric",
+   "digest": "d422af08e2092143",
+   "spec": {
+    "id": "N001",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_wall",
+    "command_index": 0,
+    "path": [
+     "end",
+     0
+    ],
+    "bad": "huge"
+   }
+  },
+  {
+   "id": "N002",
+   "group": "numeric",
+   "digest": "e196eb4b214755ab",
+   "spec": {
+    "id": "N002",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_wall",
+    "command_index": 0,
+    "path": [
+     "end",
+     0
+    ],
+    "bad": "text"
+   }
+  },
+  {
+   "id": "N003",
+   "group": "numeric",
+   "digest": "d04ee93ec1ad8d57",
+   "spec": {
+    "id": "N003",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_wall",
+    "command_index": 0,
+    "path": [
+     "end",
+     1
+    ],
+    "bad": "-inf"
+   }
+  },
+  {
+   "id": "N004",
+   "group": "numeric",
+   "digest": "f5bae37f6144e292",
+   "spec": {
+    "id": "N004",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_wall",
+    "command_index": 0,
+    "path": [
+     "end",
+     1
+    ],
+    "bad": "text"
+   }
+  },
+  {
+   "id": "N005",
+   "group": "numeric",
+   "digest": "09af790af5a5f935",
+   "spec": {
+    "id": "N005",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_wall",
+    "command_index": 0,
+    "path": [
+     "height"
+    ],
+    "bad": "-inf"
+   }
+  },
+  {
+   "id": "N006",
+   "group": "numeric",
+   "digest": "e6e8b7d287cb0a69",
+   "spec": {
+    "id": "N006",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_wall",
+    "command_index": 0,
+    "path": [
+     "height"
+    ],
+    "bad": "inf"
+   }
+  },
+  {
+   "id": "N007",
+   "group": "numeric",
+   "digest": "0d77ade2795f8e01",
+   "spec": {
+    "id": "N007",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_wall",
+    "command_index": 0,
+    "path": [
+     "height"
+    ],
+    "bad": "nan"
+   }
+  },
+  {
+   "id": "N008",
+   "group": "numeric",
+   "digest": "6535bfa244e6eecc",
+   "spec": {
+    "id": "N008",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_wall",
+    "command_index": 0,
+    "path": [
+     "height"
+    ],
+    "bad": "text"
+   }
+  },
+  {
+   "id": "N009",
+   "group": "numeric",
+   "digest": "631ae49f90d9a1e5",
+   "spec": {
+    "id": "N009",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_wall",
+    "command_index": 0,
+    "path": [
+     "start",
+     0
+    ],
+    "bad": "bool"
+   }
+  },
+  {
+   "id": "N010",
+   "group": "numeric",
+   "digest": "890c18dbf96f7f22",
+   "spec": {
+    "id": "N010",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_wall",
+    "command_index": 0,
+    "path": [
+     "start",
+     0
+    ],
+    "bad": "huge"
+   }
+  },
+  {
+   "id": "N011",
+   "group": "numeric",
+   "digest": "795508812176a083",
+   "spec": {
+    "id": "N011",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_wall",
+    "command_index": 0,
+    "path": [
+     "start",
+     0
+    ],
+    "bad": "inf"
+   }
+  },
+  {
+   "id": "N012",
+   "group": "numeric",
+   "digest": "742a24e4ad86843e",
+   "spec": {
+    "id": "N012",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_wall",
+    "command_index": 0,
+    "path": [
+     "start",
+     1
+    ],
+    "bad": "-inf"
+   }
+  },
+  {
+   "id": "N013",
+   "group": "numeric",
+   "digest": "9b3bf4588439d6a8",
+   "spec": {
+    "id": "N013",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_wall",
+    "command_index": 0,
+    "path": [
+     "start",
+     1
+    ],
+    "bad": "bool"
+   }
+  },
+  {
+   "id": "N014",
+   "group": "numeric",
+   "digest": "d2564e2de57ddd37",
+   "spec": {
+    "id": "N014",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_wall",
+    "command_index": 0,
+    "path": [
+     "start",
+     1
+    ],
+    "bad": "inf"
+   }
+  },
+  {
+   "id": "N015",
+   "group": "numeric",
+   "digest": "63c2807df12a8b7c",
+   "spec": {
+    "id": "N015",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_wall",
+    "command_index": 0,
+    "path": [
+     "start",
+     1
+    ],
+    "bad": "nan"
+   }
+  },
+  {
+   "id": "N016",
+   "group": "numeric",
+   "digest": "496a4b730710ba47",
+   "spec": {
+    "id": "N016",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_wall",
+    "command_index": 0,
+    "path": [
+     "thickness"
+    ],
+    "bad": "-inf"
+   }
+  },
+  {
+   "id": "N017",
+   "group": "numeric",
+   "digest": "0aba72117cf3435c",
+   "spec": {
+    "id": "N017",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_wall",
+    "command_index": 0,
+    "path": [
+     "thickness"
+    ],
+    "bad": "bool"
+   }
+  },
+  {
+   "id": "N018",
+   "group": "numeric",
+   "digest": "41d6f60e549ed43b",
+   "spec": {
+    "id": "N018",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_wall",
+    "command_index": 0,
+    "path": [
+     "thickness"
+    ],
+    "bad": "inf"
+   }
+  },
+  {
+   "id": "N019",
+   "group": "numeric",
+   "digest": "b2e70ec345b42ebc",
+   "spec": {
+    "id": "N019",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_wall",
+    "command_index": 0,
+    "path": [
+     "thickness"
+    ],
+    "bad": "none"
+   }
+  },
+  {
+   "id": "N020",
+   "group": "numeric",
+   "digest": "ebb147ed2dae8b32",
+   "spec": {
+    "id": "N020",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_door",
+    "command_index": 1,
+    "path": [
+     "height"
+    ],
+    "bad": "bool"
+   }
+  },
+  {
+   "id": "N021",
+   "group": "numeric",
+   "digest": "ceabe8c087890688",
+   "spec": {
+    "id": "N021",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_door",
+    "command_index": 1,
+    "path": [
+     "height"
+    ],
+    "bad": "inf"
+   }
+  },
+  {
+   "id": "N022",
+   "group": "numeric",
+   "digest": "9227d28af589a06b",
+   "spec": {
+    "id": "N022",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_door",
+    "command_index": 1,
+    "path": [
+     "height"
+    ],
+    "bad": "text"
+   }
+  },
+  {
+   "id": "N023",
+   "group": "numeric",
+   "digest": "aa29ce257e64154c",
+   "spec": {
+    "id": "N023",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_door",
+    "command_index": 1,
+    "path": [
+     "offset"
+    ],
+    "bad": "bool"
+   }
+  },
+  {
+   "id": "N024",
+   "group": "numeric",
+   "digest": "aafb91d54ccc72c8",
+   "spec": {
+    "id": "N024",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_door",
+    "command_index": 1,
+    "path": [
+     "offset"
+    ],
+    "bad": "huge"
+   }
+  },
+  {
+   "id": "N025",
+   "group": "numeric",
+   "digest": "67f01409e04a0dde",
+   "spec": {
+    "id": "N025",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_door",
+    "command_index": 1,
+    "path": [
+     "offset"
+    ],
+    "bad": "nan"
+   }
+  },
+  {
+   "id": "N026",
+   "group": "numeric",
+   "digest": "d13faa99a8ff56d3",
+   "spec": {
+    "id": "N026",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_door",
+    "command_index": 1,
+    "path": [
+     "offset"
+    ],
+    "bad": "text"
+   }
+  },
+  {
+   "id": "N027",
+   "group": "numeric",
+   "digest": "7ca6675272288488",
+   "spec": {
+    "id": "N027",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_door",
+    "command_index": 1,
+    "path": [
+     "width"
+    ],
+    "bad": "bool"
+   }
+  },
+  {
+   "id": "N028",
+   "group": "numeric",
+   "digest": "e370ee7792f9b9e1",
+   "spec": {
+    "id": "N028",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_door",
+    "command_index": 1,
+    "path": [
+     "width"
+    ],
+    "bad": "huge"
+   }
+  },
+  {
+   "id": "N029",
+   "group": "numeric",
+   "digest": "5ba05b991f90e4ca",
+   "spec": {
+    "id": "N029",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_door",
+    "command_index": 1,
+    "path": [
+     "width"
+    ],
+    "bad": "inf"
+   }
+  },
+  {
+   "id": "N030",
+   "group": "numeric",
+   "digest": "ae8044c05f4fd085",
+   "spec": {
+    "id": "N030",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_window",
+    "command_index": 2,
+    "path": [
+     "height"
+    ],
+    "bad": "inf"
+   }
+  },
+  {
+   "id": "N031",
+   "group": "numeric",
+   "digest": "20f6b847cb5d527e",
+   "spec": {
+    "id": "N031",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_window",
+    "command_index": 2,
+    "path": [
+     "height"
+    ],
+    "bad": "nan"
+   }
+  },
+  {
+   "id": "N032",
+   "group": "numeric",
+   "digest": "ba577505d00794fa",
+   "spec": {
+    "id": "N032",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_window",
+    "command_index": 2,
+    "path": [
+     "offset"
+    ],
+    "bad": "-inf"
+   }
+  },
+  {
+   "id": "N033",
+   "group": "numeric",
+   "digest": "50893817b55cd4d8",
+   "spec": {
+    "id": "N033",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_window",
+    "command_index": 2,
+    "path": [
+     "sill"
+    ],
+    "bad": "huge"
+   }
+  },
+  {
+   "id": "N034",
+   "group": "numeric",
+   "digest": "4a4cb4a742401e0d",
+   "spec": {
+    "id": "N034",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_window",
+    "command_index": 2,
+    "path": [
+     "sill"
+    ],
+    "bad": "none"
+   }
+  },
+  {
+   "id": "N035",
+   "group": "numeric",
+   "digest": "1bc4c1e294f19c35",
+   "spec": {
+    "id": "N035",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_window",
+    "command_index": 2,
+    "path": [
+     "width"
+    ],
+    "bad": "-inf"
+   }
+  },
+  {
+   "id": "N036",
+   "group": "numeric",
+   "digest": "0749caeace69e0c2",
+   "spec": {
+    "id": "N036",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_window",
+    "command_index": 2,
+    "path": [
+     "width"
+    ],
+    "bad": "bool"
+   }
+  },
+  {
+   "id": "N037",
+   "group": "numeric",
+   "digest": "db6b8b4ac8c8f21c",
+   "spec": {
+    "id": "N037",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_window",
+    "command_index": 2,
+    "path": [
+     "width"
+    ],
+    "bad": "inf"
+   }
+  },
+  {
+   "id": "N038",
+   "group": "numeric",
+   "digest": "d9404bcb697e4fdd",
+   "spec": {
+    "id": "N038",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_window",
+    "command_index": 2,
+    "path": [
+     "width"
+    ],
+    "bad": "nan"
+   }
+  },
+  {
+   "id": "N039",
+   "group": "numeric",
+   "digest": "379016962afa41a3",
+   "spec": {
+    "id": "N039",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_floor",
+    "command_index": 3,
+    "path": [
+     "points",
+     0,
+     0
+    ],
+    "bad": "-inf"
+   }
+  },
+  {
+   "id": "N040",
+   "group": "numeric",
+   "digest": "6928ef00d7d50033",
+   "spec": {
+    "id": "N040",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_floor",
+    "command_index": 3,
+    "path": [
+     "points",
+     0,
+     1
+    ],
+    "bad": "bool"
+   }
+  },
+  {
+   "id": "N041",
+   "group": "numeric",
+   "digest": "55860161c04a505b",
+   "spec": {
+    "id": "N041",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_floor",
+    "command_index": 3,
+    "path": [
+     "points",
+     1,
+     0
+    ],
+    "bad": "inf"
+   }
+  },
+  {
+   "id": "N042",
+   "group": "numeric",
+   "digest": "d914843b7079a271",
+   "spec": {
+    "id": "N042",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_floor",
+    "command_index": 3,
+    "path": [
+     "points",
+     1,
+     0
+    ],
+    "bad": "nan"
+   }
+  },
+  {
+   "id": "N043",
+   "group": "numeric",
+   "digest": "b90aa2863670b836",
+   "spec": {
+    "id": "N043",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_floor",
+    "command_index": 3,
+    "path": [
+     "points",
+     1,
+     0
+    ],
+    "bad": "text"
+   }
+  },
+  {
+   "id": "N044",
+   "group": "numeric",
+   "digest": "dc02253df0beae9f",
+   "spec": {
+    "id": "N044",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_floor",
+    "command_index": 3,
+    "path": [
+     "points",
+     1,
+     1
+    ],
+    "bad": "bool"
+   }
+  },
+  {
+   "id": "N045",
+   "group": "numeric",
+   "digest": "9c1fb11fd9f2b4a5",
+   "spec": {
+    "id": "N045",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_floor",
+    "command_index": 3,
+    "path": [
+     "points",
+     2,
+     0
+    ],
+    "bad": "text"
+   }
+  },
+  {
+   "id": "N046",
+   "group": "numeric",
+   "digest": "d3e7511aadffd337",
+   "spec": {
+    "id": "N046",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_floor",
+    "command_index": 3,
+    "path": [
+     "points",
+     2,
+     1
+    ],
+    "bad": "-inf"
+   }
+  },
+  {
+   "id": "N047",
+   "group": "numeric",
+   "digest": "f24abcdc821f4c1e",
+   "spec": {
+    "id": "N047",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_floor",
+    "command_index": 3,
+    "path": [
+     "points",
+     2,
+     1
+    ],
+    "bad": "bool"
+   }
+  },
+  {
+   "id": "N048",
+   "group": "numeric",
+   "digest": "a959430f59016e8a",
+   "spec": {
+    "id": "N048",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_floor",
+    "command_index": 3,
+    "path": [
+     "points",
+     2,
+     1
+    ],
+    "bad": "nan"
+   }
+  },
+  {
+   "id": "N049",
+   "group": "numeric",
+   "digest": "ea5cecbc84963ab5",
+   "spec": {
+    "id": "N049",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_floor",
+    "command_index": 3,
+    "path": [
+     "points",
+     3,
+     0
+    ],
+    "bad": "bool"
+   }
+  },
+  {
+   "id": "N050",
+   "group": "numeric",
+   "digest": "8f82eec5c3455d8e",
+   "spec": {
+    "id": "N050",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_floor",
+    "command_index": 3,
+    "path": [
+     "points",
+     3,
+     0
+    ],
+    "bad": "inf"
+   }
+  },
+  {
+   "id": "N051",
+   "group": "numeric",
+   "digest": "fe668c18cafcc979",
+   "spec": {
+    "id": "N051",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_floor",
+    "command_index": 3,
+    "path": [
+     "points",
+     3,
+     0
+    ],
+    "bad": "nan"
+   }
+  },
+  {
+   "id": "N052",
+   "group": "numeric",
+   "digest": "358f5d3aef897ab4",
+   "spec": {
+    "id": "N052",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_floor",
+    "command_index": 3,
+    "path": [
+     "points",
+     3,
+     1
+    ],
+    "bad": "-inf"
+   }
+  },
+  {
+   "id": "N053",
+   "group": "numeric",
+   "digest": "3ff15cf1bac318dc",
+   "spec": {
+    "id": "N053",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_floor",
+    "command_index": 3,
+    "path": [
+     "points",
+     3,
+     1
+    ],
+    "bad": "huge"
+   }
+  },
+  {
+   "id": "N054",
+   "group": "numeric",
+   "digest": "23a5bdc06876a55a",
+   "spec": {
+    "id": "N054",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_floor",
+    "command_index": 3,
+    "path": [
+     "points",
+     3,
+     1
+    ],
+    "bad": "text"
+   }
+  },
+  {
+   "id": "N055",
+   "group": "numeric",
+   "digest": "324d9742b5080f45",
+   "spec": {
+    "id": "N055",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_floor",
+    "command_index": 3,
+    "path": [
+     "thickness"
+    ],
+    "bad": "bool"
+   }
+  },
+  {
+   "id": "N056",
+   "group": "numeric",
+   "digest": "ab38f7e5c7ebaa99",
+   "spec": {
+    "id": "N056",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_floor",
+    "command_index": 3,
+    "path": [
+     "thickness"
+    ],
+    "bad": "nan"
+   }
+  },
+  {
+   "id": "N057",
+   "group": "numeric",
+   "digest": "42403bc750b3e589",
+   "spec": {
+    "id": "N057",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_floor",
+    "command_index": 3,
+    "path": [
+     "thickness"
+    ],
+    "bad": "none"
+   }
+  },
+  {
+   "id": "N058",
+   "group": "numeric",
+   "digest": "396583b19e7e351c",
+   "spec": {
+    "id": "N058",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_floor",
+    "command_index": 3,
+    "path": [
+     "thickness"
+    ],
+    "bad": "text"
+   }
+  },
+  {
+   "id": "N059",
+   "group": "numeric",
+   "digest": "edb16f50add37ca9",
+   "spec": {
+    "id": "N059",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_roof",
+    "command_index": 4,
+    "path": [
+     "points",
+     0,
+     0
+    ],
+    "bad": "huge"
+   }
+  },
+  {
+   "id": "N060",
+   "group": "numeric",
+   "digest": "6f34466810a8b314",
+   "spec": {
+    "id": "N060",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_roof",
+    "command_index": 4,
+    "path": [
+     "points",
+     0,
+     0
+    ],
+    "bad": "inf"
+   }
+  },
+  {
+   "id": "N061",
+   "group": "numeric",
+   "digest": "743600ecf734d903",
+   "spec": {
+    "id": "N061",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_roof",
+    "command_index": 4,
+    "path": [
+     "points",
+     0,
+     0
+    ],
+    "bad": "text"
+   }
+  },
+  {
+   "id": "N062",
+   "group": "numeric",
+   "digest": "a2ccfd5bb2622b1d",
+   "spec": {
+    "id": "N062",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_roof",
+    "command_index": 4,
+    "path": [
+     "points",
+     0,
+     1
+    ],
+    "bad": "inf"
+   }
+  },
+  {
+   "id": "N063",
+   "group": "numeric",
+   "digest": "b6260fd65d4e542d",
+   "spec": {
+    "id": "N063",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_roof",
+    "command_index": 4,
+    "path": [
+     "points",
+     0,
+     1
+    ],
+    "bad": "text"
+   }
+  },
+  {
+   "id": "N064",
+   "group": "numeric",
+   "digest": "4a85c114efe80208",
+   "spec": {
+    "id": "N064",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_roof",
+    "command_index": 4,
+    "path": [
+     "points",
+     1,
+     0
+    ],
+    "bad": "inf"
+   }
+  },
+  {
+   "id": "N065",
+   "group": "numeric",
+   "digest": "1ec4987e8ad36eef",
+   "spec": {
+    "id": "N065",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_roof",
+    "command_index": 4,
+    "path": [
+     "points",
+     1,
+     0
+    ],
+    "bad": "text"
+   }
+  },
+  {
+   "id": "N066",
+   "group": "numeric",
+   "digest": "26d4dd9c4d09cf55",
+   "spec": {
+    "id": "N066",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_roof",
+    "command_index": 4,
+    "path": [
+     "points",
+     1,
+     1
+    ],
+    "bad": "-inf"
+   }
+  },
+  {
+   "id": "N067",
+   "group": "numeric",
+   "digest": "af2414720474405a",
+   "spec": {
+    "id": "N067",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_roof",
+    "command_index": 4,
+    "path": [
+     "points",
+     1,
+     1
+    ],
+    "bad": "inf"
+   }
+  },
+  {
+   "id": "N068",
+   "group": "numeric",
+   "digest": "a2246413334498cb",
+   "spec": {
+    "id": "N068",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_roof",
+    "command_index": 4,
+    "path": [
+     "points",
+     1,
+     1
+    ],
+    "bad": "nan"
+   }
+  },
+  {
+   "id": "N069",
+   "group": "numeric",
+   "digest": "5c3ef52c9e61e74a",
+   "spec": {
+    "id": "N069",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_roof",
+    "command_index": 4,
+    "path": [
+     "points",
+     1,
+     1
+    ],
+    "bad": "none"
+   }
+  },
+  {
+   "id": "N070",
+   "group": "numeric",
+   "digest": "44903c081ba471cb",
+   "spec": {
+    "id": "N070",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_roof",
+    "command_index": 4,
+    "path": [
+     "points",
+     2,
+     1
+    ],
+    "bad": "-inf"
+   }
+  },
+  {
+   "id": "N071",
+   "group": "numeric",
+   "digest": "d1f710075130f6a8",
+   "spec": {
+    "id": "N071",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_roof",
+    "command_index": 4,
+    "path": [
+     "points",
+     2,
+     1
+    ],
+    "bad": "huge"
+   }
+  },
+  {
+   "id": "N072",
+   "group": "numeric",
+   "digest": "6b30f6b3427b64da",
+   "spec": {
+    "id": "N072",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_roof",
+    "command_index": 4,
+    "path": [
+     "points",
+     2,
+     1
+    ],
+    "bad": "nan"
+   }
+  },
+  {
+   "id": "N073",
+   "group": "numeric",
+   "digest": "e41cfe0a2c588c25",
+   "spec": {
+    "id": "N073",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_roof",
+    "command_index": 4,
+    "path": [
+     "points",
+     2,
+     1
+    ],
+    "bad": "text"
+   }
+  },
+  {
+   "id": "N074",
+   "group": "numeric",
+   "digest": "1030629484ccf0b8",
+   "spec": {
+    "id": "N074",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_roof",
+    "command_index": 4,
+    "path": [
+     "points",
+     3,
+     0
+    ],
+    "bad": "-inf"
+   }
+  },
+  {
+   "id": "N075",
+   "group": "numeric",
+   "digest": "9d2cbf4f4b84469b",
+   "spec": {
+    "id": "N075",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_roof",
+    "command_index": 4,
+    "path": [
+     "points",
+     3,
+     0
+    ],
+    "bad": "inf"
+   }
+  },
+  {
+   "id": "N076",
+   "group": "numeric",
+   "digest": "1fff3a663539c060",
+   "spec": {
+    "id": "N076",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_roof",
+    "command_index": 4,
+    "path": [
+     "points",
+     3,
+     0
+    ],
+    "bad": "none"
+   }
+  },
+  {
+   "id": "N077",
+   "group": "numeric",
+   "digest": "669158d51b7ae39b",
+   "spec": {
+    "id": "N077",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_roof",
+    "command_index": 4,
+    "path": [
+     "points",
+     3,
+     1
+    ],
+    "bad": "-inf"
+   }
+  },
+  {
+   "id": "N078",
+   "group": "numeric",
+   "digest": "f1b0a3b8c018b6b2",
+   "spec": {
+    "id": "N078",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_roof",
+    "command_index": 4,
+    "path": [
+     "points",
+     3,
+     1
+    ],
+    "bad": "bool"
+   }
+  },
+  {
+   "id": "N079",
+   "group": "numeric",
+   "digest": "5aacf47524eebf2d",
+   "spec": {
+    "id": "N079",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_roof",
+    "command_index": 4,
+    "path": [
+     "points",
+     3,
+     1
+    ],
+    "bad": "huge"
+   }
+  },
+  {
+   "id": "N080",
+   "group": "numeric",
+   "digest": "9bbf07582c6214a0",
+   "spec": {
+    "id": "N080",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_roof",
+    "command_index": 4,
+    "path": [
+     "points",
+     3,
+     1
+    ],
+    "bad": "inf"
+   }
+  },
+  {
+   "id": "N081",
+   "group": "numeric",
+   "digest": "b1fa7fa9f99b3cde",
+   "spec": {
+    "id": "N081",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_roof",
+    "command_index": 4,
+    "path": [
+     "points",
+     3,
+     1
+    ],
+    "bad": "text"
+   }
+  },
+  {
+   "id": "N082",
+   "group": "numeric",
+   "digest": "41cc8b3a29fd55f2",
+   "spec": {
+    "id": "N082",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_roof",
+    "command_index": 4,
+    "path": [
+     "thickness"
+    ],
+    "bad": "inf"
+   }
+  },
+  {
+   "id": "N083",
+   "group": "numeric",
+   "digest": "7dd85174942354f7",
+   "spec": {
+    "id": "N083",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_roof",
+    "command_index": 4,
+    "path": [
+     "thickness"
+    ],
+    "bad": "nan"
+   }
+  },
+  {
+   "id": "N084",
+   "group": "numeric",
+   "digest": "13f44e6a8ced3b6a",
+   "spec": {
+    "id": "N084",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_beam",
+    "command_index": 5,
+    "path": [
+     "depth"
+    ],
+    "bad": "inf"
+   }
+  },
+  {
+   "id": "N085",
+   "group": "numeric",
+   "digest": "0873478e1752614d",
+   "spec": {
+    "id": "N085",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_beam",
+    "command_index": 5,
+    "path": [
+     "depth"
+    ],
+    "bad": "none"
+   }
+  },
+  {
+   "id": "N086",
+   "group": "numeric",
+   "digest": "c3ca9cb279b54263",
+   "spec": {
+    "id": "N086",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_beam",
+    "command_index": 5,
+    "path": [
+     "depth"
+    ],
+    "bad": "text"
+   }
+  },
+  {
+   "id": "N087",
+   "group": "numeric",
+   "digest": "d0b072d1b2543e8b",
+   "spec": {
+    "id": "N087",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_beam",
+    "command_index": 5,
+    "path": [
+     "end",
+     0
+    ],
+    "bad": "inf"
+   }
+  },
+  {
+   "id": "N088",
+   "group": "numeric",
+   "digest": "93a4652a5461275b",
+   "spec": {
+    "id": "N088",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_beam",
+    "command_index": 5,
+    "path": [
+     "end",
+     0
+    ],
+    "bad": "none"
+   }
+  },
+  {
+   "id": "N089",
+   "group": "numeric",
+   "digest": "803d5a407a2430b1",
+   "spec": {
+    "id": "N089",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_beam",
+    "command_index": 5,
+    "path": [
+     "end",
+     0
+    ],
+    "bad": "text"
+   }
+  },
+  {
+   "id": "N090",
+   "group": "numeric",
+   "digest": "2b1d00ab7454c06a",
+   "spec": {
+    "id": "N090",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_beam",
+    "command_index": 5,
+    "path": [
+     "end",
+     1
+    ],
+    "bad": "bool"
+   }
+  },
+  {
+   "id": "N091",
+   "group": "numeric",
+   "digest": "c78958b9c0814229",
+   "spec": {
+    "id": "N091",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_beam",
+    "command_index": 5,
+    "path": [
+     "end",
+     1
+    ],
+    "bad": "huge"
+   }
+  },
+  {
+   "id": "N092",
+   "group": "numeric",
+   "digest": "26bdb2b15da64156",
+   "spec": {
+    "id": "N092",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_beam",
+    "command_index": 5,
+    "path": [
+     "end",
+     1
+    ],
+    "bad": "inf"
+   }
+  },
+  {
+   "id": "N093",
+   "group": "numeric",
+   "digest": "c44800653e4f10a3",
+   "spec": {
+    "id": "N093",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_beam",
+    "command_index": 5,
+    "path": [
+     "end",
+     1
+    ],
+    "bad": "text"
+   }
+  },
+  {
+   "id": "N094",
+   "group": "numeric",
+   "digest": "e02ed96e570d8a72",
+   "spec": {
+    "id": "N094",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_beam",
+    "command_index": 5,
+    "path": [
+     "start",
+     0
+    ],
+    "bad": "bool"
+   }
+  },
+  {
+   "id": "N095",
+   "group": "numeric",
+   "digest": "4fe968f033df0c97",
+   "spec": {
+    "id": "N095",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_beam",
+    "command_index": 5,
+    "path": [
+     "start",
+     0
+    ],
+    "bad": "text"
+   }
+  },
+  {
+   "id": "N096",
+   "group": "numeric",
+   "digest": "a58116247b323b19",
+   "spec": {
+    "id": "N096",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_beam",
+    "command_index": 5,
+    "path": [
+     "start",
+     1
+    ],
+    "bad": "bool"
+   }
+  },
+  {
+   "id": "N097",
+   "group": "numeric",
+   "digest": "d3b9a9f51e271301",
+   "spec": {
+    "id": "N097",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_beam",
+    "command_index": 5,
+    "path": [
+     "start",
+     1
+    ],
+    "bad": "huge"
+   }
+  },
+  {
+   "id": "N098",
+   "group": "numeric",
+   "digest": "348ddd62e5ac47c0",
+   "spec": {
+    "id": "N098",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_beam",
+    "command_index": 5,
+    "path": [
+     "start",
+     1
+    ],
+    "bad": "inf"
+   }
+  },
+  {
+   "id": "N099",
+   "group": "numeric",
+   "digest": "e1df2e06566945b9",
+   "spec": {
+    "id": "N099",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_beam",
+    "command_index": 5,
+    "path": [
+     "start",
+     1
+    ],
+    "bad": "none"
+   }
+  },
+  {
+   "id": "N100",
+   "group": "numeric",
+   "digest": "cc4918fde3984178",
+   "spec": {
+    "id": "N100",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_beam",
+    "command_index": 5,
+    "path": [
+     "top"
+    ],
+    "bad": "huge"
+   }
+  },
+  {
+   "id": "N101",
+   "group": "numeric",
+   "digest": "409313694705b278",
+   "spec": {
+    "id": "N101",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_beam",
+    "command_index": 5,
+    "path": [
+     "width"
+    ],
+    "bad": "text"
+   }
+  },
+  {
+   "id": "N102",
+   "group": "numeric",
+   "digest": "a2f7ead5de497959",
+   "spec": {
+    "id": "N102",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_column",
+    "command_index": 6,
+    "path": [
+     "base"
+    ],
+    "bad": "inf"
+   }
+  },
+  {
+   "id": "N103",
+   "group": "numeric",
+   "digest": "09be7a40b3e9501b",
+   "spec": {
+    "id": "N103",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_column",
+    "command_index": 6,
+    "path": [
+     "point",
+     0
+    ],
+    "bad": "bool"
+   }
+  },
+  {
+   "id": "N104",
+   "group": "numeric",
+   "digest": "2493bd8fc8dbc36b",
+   "spec": {
+    "id": "N104",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_column",
+    "command_index": 6,
+    "path": [
+     "point",
+     1
+    ],
+    "bad": "nan"
+   }
+  },
+  {
+   "id": "N105",
+   "group": "numeric",
+   "digest": "fa852bb6fc51902b",
+   "spec": {
+    "id": "N105",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_column",
+    "command_index": 6,
+    "path": [
+     "top"
+    ],
+    "bad": "bool"
+   }
+  },
+  {
+   "id": "N106",
+   "group": "numeric",
+   "digest": "a568a0ea62fbba5b",
+   "spec": {
+    "id": "N106",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_column",
+    "command_index": 6,
+    "path": [
+     "top"
+    ],
+    "bad": "huge"
+   }
+  },
+  {
+   "id": "N107",
+   "group": "numeric",
+   "digest": "02ce3549f49d1424",
+   "spec": {
+    "id": "N107",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_column",
+    "command_index": 6,
+    "path": [
+     "top"
+    ],
+    "bad": "none"
+   }
+  },
+  {
+   "id": "N108",
+   "group": "numeric",
+   "digest": "83b2651fe4f947d2",
+   "spec": {
+    "id": "N108",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_column",
+    "command_index": 6,
+    "path": [
+     "width"
+    ],
+    "bad": "-inf"
+   }
+  },
+  {
+   "id": "N109",
+   "group": "numeric",
+   "digest": "80863840296d7ace",
+   "spec": {
+    "id": "N109",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_column",
+    "command_index": 6,
+    "path": [
+     "width"
+    ],
+    "bad": "huge"
+   }
+  },
+  {
+   "id": "N110",
+   "group": "numeric",
+   "digest": "21e46c5e05856212",
+   "spec": {
+    "id": "N110",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_column",
+    "command_index": 6,
+    "path": [
+     "width"
+    ],
+    "bad": "inf"
+   }
+  },
+  {
+   "id": "N111",
+   "group": "numeric",
+   "digest": "095193cecfec18e7",
+   "spec": {
+    "id": "N111",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_column",
+    "command_index": 6,
+    "path": [
+     "width"
+    ],
+    "bad": "text"
+   }
+  },
+  {
+   "id": "N112",
+   "group": "numeric",
+   "digest": "094687c06e642e7e",
+   "spec": {
+    "id": "N112",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_extrusion",
+    "command_index": 7,
+    "path": [
+     "base"
+    ],
+    "bad": "inf"
+   }
+  },
+  {
+   "id": "N113",
+   "group": "numeric",
+   "digest": "f8f74f322e1ac80d",
+   "spec": {
+    "id": "N113",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_extrusion",
+    "command_index": 7,
+    "path": [
+     "base"
+    ],
+    "bad": "nan"
+   }
+  },
+  {
+   "id": "N114",
+   "group": "numeric",
+   "digest": "38b48497d96c97a9",
+   "spec": {
+    "id": "N114",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_extrusion",
+    "command_index": 7,
+    "path": [
+     "base"
+    ],
+    "bad": "none"
+   }
+  },
+  {
+   "id": "N115",
+   "group": "numeric",
+   "digest": "44acfef81ae9b82d",
+   "spec": {
+    "id": "N115",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_extrusion",
+    "command_index": 7,
+    "path": [
+     "depth"
+    ],
+    "bad": "bool"
+   }
+  },
+  {
+   "id": "N116",
+   "group": "numeric",
+   "digest": "6b220a3a4edf60a8",
+   "spec": {
+    "id": "N116",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_extrusion",
+    "command_index": 7,
+    "path": [
+     "depth"
+    ],
+    "bad": "none"
+   }
+  },
+  {
+   "id": "N117",
+   "group": "numeric",
+   "digest": "36a2a5085664a967",
+   "spec": {
+    "id": "N117",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_extrusion",
+    "command_index": 7,
+    "path": [
+     "points",
+     0,
+     0
+    ],
+    "bad": "huge"
+   }
+  },
+  {
+   "id": "N118",
+   "group": "numeric",
+   "digest": "ef4ddd9f886b9a06",
+   "spec": {
+    "id": "N118",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_extrusion",
+    "command_index": 7,
+    "path": [
+     "points",
+     0,
+     0
+    ],
+    "bad": "inf"
+   }
+  },
+  {
+   "id": "N119",
+   "group": "numeric",
+   "digest": "0ae36291ade3cbce",
+   "spec": {
+    "id": "N119",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_extrusion",
+    "command_index": 7,
+    "path": [
+     "points",
+     0,
+     0
+    ],
+    "bad": "none"
+   }
+  },
+  {
+   "id": "N120",
+   "group": "numeric",
+   "digest": "d8d3f93ae1bd6e45",
+   "spec": {
+    "id": "N120",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_extrusion",
+    "command_index": 7,
+    "path": [
+     "points",
+     0,
+     0
+    ],
+    "bad": "text"
+   }
+  },
+  {
+   "id": "N121",
+   "group": "numeric",
+   "digest": "d8f0ca64c5c42a7b",
+   "spec": {
+    "id": "N121",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_extrusion",
+    "command_index": 7,
+    "path": [
+     "points",
+     0,
+     1
+    ],
+    "bad": "inf"
+   }
+  },
+  {
+   "id": "N122",
+   "group": "numeric",
+   "digest": "56c0f2d3e1bd5ecf",
+   "spec": {
+    "id": "N122",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_extrusion",
+    "command_index": 7,
+    "path": [
+     "points",
+     0,
+     1
+    ],
+    "bad": "none"
+   }
+  },
+  {
+   "id": "N123",
+   "group": "numeric",
+   "digest": "b0022ad269113c04",
+   "spec": {
+    "id": "N123",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_extrusion",
+    "command_index": 7,
+    "path": [
+     "points",
+     1,
+     0
+    ],
+    "bad": "inf"
+   }
+  },
+  {
+   "id": "N124",
+   "group": "numeric",
+   "digest": "c69134341c0c2c7d",
+   "spec": {
+    "id": "N124",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_extrusion",
+    "command_index": 7,
+    "path": [
+     "points",
+     1,
+     0
+    ],
+    "bad": "nan"
+   }
+  },
+  {
+   "id": "N125",
+   "group": "numeric",
+   "digest": "f8370c753d1106f8",
+   "spec": {
+    "id": "N125",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_extrusion",
+    "command_index": 7,
+    "path": [
+     "points",
+     1,
+     0
+    ],
+    "bad": "none"
+   }
+  },
+  {
+   "id": "N126",
+   "group": "numeric",
+   "digest": "3fc2fada11c8a6a5",
+   "spec": {
+    "id": "N126",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_extrusion",
+    "command_index": 7,
+    "path": [
+     "points",
+     1,
+     1
+    ],
+    "bad": "-inf"
+   }
+  },
+  {
+   "id": "N127",
+   "group": "numeric",
+   "digest": "8cde8f66f1ddba20",
+   "spec": {
+    "id": "N127",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_extrusion",
+    "command_index": 7,
+    "path": [
+     "points",
+     1,
+     1
+    ],
+    "bad": "nan"
+   }
+  },
+  {
+   "id": "N128",
+   "group": "numeric",
+   "digest": "2618ab56961196c3",
+   "spec": {
+    "id": "N128",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_extrusion",
+    "command_index": 7,
+    "path": [
+     "points",
+     2,
+     0
+    ],
+    "bad": "-inf"
+   }
+  },
+  {
+   "id": "N129",
+   "group": "numeric",
+   "digest": "276c0969880feb13",
+   "spec": {
+    "id": "N129",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_extrusion",
+    "command_index": 7,
+    "path": [
+     "points",
+     2,
+     0
+    ],
+    "bad": "bool"
+   }
+  },
+  {
+   "id": "N130",
+   "group": "numeric",
+   "digest": "122aa6a7b40c9487",
+   "spec": {
+    "id": "N130",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_extrusion",
+    "command_index": 7,
+    "path": [
+     "points",
+     2,
+     1
+    ],
+    "bad": "bool"
+   }
+  },
+  {
+   "id": "N131",
+   "group": "numeric",
+   "digest": "827f47ebdb6e3b25",
+   "spec": {
+    "id": "N131",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_extrusion",
+    "command_index": 7,
+    "path": [
+     "points",
+     2,
+     1
+    ],
+    "bad": "inf"
+   }
+  },
+  {
+   "id": "N132",
+   "group": "numeric",
+   "digest": "6782db0cc3d6c6ea",
+   "spec": {
+    "id": "N132",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_extrusion",
+    "command_index": 7,
+    "path": [
+     "points",
+     2,
+     1
+    ],
+    "bad": "nan"
+   }
+  },
+  {
+   "id": "N133",
+   "group": "numeric",
+   "digest": "a5524d750d658b0a",
+   "spec": {
+    "id": "N133",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_extrusion",
+    "command_index": 7,
+    "path": [
+     "points",
+     2,
+     1
+    ],
+    "bad": "text"
+   }
+  },
+  {
+   "id": "N134",
+   "group": "numeric",
+   "digest": "c5f37e770cf40bdf",
+   "spec": {
+    "id": "N134",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_extrusion",
+    "command_index": 7,
+    "path": [
+     "points",
+     3,
+     0
+    ],
+    "bad": "nan"
+   }
+  },
+  {
+   "id": "N135",
+   "group": "numeric",
+   "digest": "02c0c5ad438468c1",
+   "spec": {
+    "id": "N135",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_extrusion",
+    "command_index": 7,
+    "path": [
+     "points",
+     3,
+     1
+    ],
+    "bad": "-inf"
+   }
+  },
+  {
+   "id": "N136",
+   "group": "numeric",
+   "digest": "1db08688ce68ac32",
+   "spec": {
+    "id": "N136",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_extrusion",
+    "command_index": 7,
+    "path": [
+     "points",
+     3,
+     1
+    ],
+    "bad": "bool"
+   }
+  },
+  {
+   "id": "N137",
+   "group": "numeric",
+   "digest": "57dbf31bd3391fcb",
+   "spec": {
+    "id": "N137",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.add_extrusion",
+    "command_index": 7,
+    "path": [
+     "points",
+     3,
+     1
+    ],
+    "bad": "huge"
+   }
+  },
+  {
+   "id": "N138",
+   "group": "numeric",
+   "digest": "566db0b8ebda34ad",
+   "spec": {
+    "id": "N138",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.move",
+    "command_index": 8,
+    "path": [
+     "dx"
+    ],
+    "bad": "-inf"
+   }
+  },
+  {
+   "id": "N139",
+   "group": "numeric",
+   "digest": "1e444038c8010805",
+   "spec": {
+    "id": "N139",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.move",
+    "command_index": 8,
+    "path": [
+     "dx"
+    ],
+    "bad": "bool"
+   }
+  },
+  {
+   "id": "N140",
+   "group": "numeric",
+   "digest": "f0af6f49c55be8e0",
+   "spec": {
+    "id": "N140",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.move",
+    "command_index": 8,
+    "path": [
+     "dx"
+    ],
+    "bad": "huge"
+   }
+  },
+  {
+   "id": "N141",
+   "group": "numeric",
+   "digest": "4e6a3e4671a30561",
+   "spec": {
+    "id": "N141",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.move",
+    "command_index": 8,
+    "path": [
+     "dx"
+    ],
+    "bad": "inf"
+   }
+  },
+  {
+   "id": "N142",
+   "group": "numeric",
+   "digest": "0c8f0666416984a0",
+   "spec": {
+    "id": "N142",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.move",
+    "command_index": 8,
+    "path": [
+     "dx"
+    ],
+    "bad": "none"
+   }
+  },
+  {
+   "id": "N143",
+   "group": "numeric",
+   "digest": "095d805448e784db",
+   "spec": {
+    "id": "N143",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.move",
+    "command_index": 8,
+    "path": [
+     "dy"
+    ],
+    "bad": "inf"
+   }
+  },
+  {
+   "id": "N144",
+   "group": "numeric",
+   "digest": "b42b5c9a1b0c4f76",
+   "spec": {
+    "id": "N144",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.move",
+    "command_index": 8,
+    "path": [
+     "dz"
+    ],
+    "bad": "-inf"
+   }
+  },
+  {
+   "id": "N145",
+   "group": "numeric",
+   "digest": "137000b817eb2202",
+   "spec": {
+    "id": "N145",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.move",
+    "command_index": 8,
+    "path": [
+     "dz"
+    ],
+    "bad": "bool"
+   }
+  },
+  {
+   "id": "N146",
+   "group": "numeric",
+   "digest": "314c5b6a3c135020",
+   "spec": {
+    "id": "N146",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.move",
+    "command_index": 8,
+    "path": [
+     "dz"
+    ],
+    "bad": "none"
+   }
+  },
+  {
+   "id": "N147",
+   "group": "numeric",
+   "digest": "bae6339b8e18bee8",
+   "spec": {
+    "id": "N147",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.move",
+    "command_index": 8,
+    "path": [
+     "dz"
+    ],
+    "bad": "text"
+   }
+  },
+  {
+   "id": "N148",
+   "group": "numeric",
+   "digest": "3583051fa4b45e1f",
+   "spec": {
+    "id": "N148",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.rotate",
+    "command_index": 9,
+    "path": [
+     "angle"
+    ],
+    "bad": "-inf"
+   }
+  },
+  {
+   "id": "N149",
+   "group": "numeric",
+   "digest": "43421e83e1ce5548",
+   "spec": {
+    "id": "N149",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.rotate",
+    "command_index": 9,
+    "path": [
+     "angle"
+    ],
+    "bad": "bool"
+   }
+  },
+  {
+   "id": "N150",
+   "group": "numeric",
+   "digest": "026ad82999bca5f0",
+   "spec": {
+    "id": "N150",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.rotate",
+    "command_index": 9,
+    "path": [
+     "angle"
+    ],
+    "bad": "nan"
+   }
+  },
+  {
+   "id": "N151",
+   "group": "numeric",
+   "digest": "0b5a2fd34fd76026",
+   "spec": {
+    "id": "N151",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.rotate",
+    "command_index": 9,
+    "path": [
+     "centre",
+     0
+    ],
+    "bad": "-inf"
+   }
+  },
+  {
+   "id": "N152",
+   "group": "numeric",
+   "digest": "3d6ea14bc00d4cb5",
+   "spec": {
+    "id": "N152",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.rotate",
+    "command_index": 9,
+    "path": [
+     "centre",
+     0
+    ],
+    "bad": "inf"
+   }
+  },
+  {
+   "id": "N153",
+   "group": "numeric",
+   "digest": "92342fbcecb1de23",
+   "spec": {
+    "id": "N153",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.rotate",
+    "command_index": 9,
+    "path": [
+     "centre",
+     0
+    ],
+    "bad": "nan"
+   }
+  },
+  {
+   "id": "N154",
+   "group": "numeric",
+   "digest": "74bab984d53cd49e",
+   "spec": {
+    "id": "N154",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.rotate",
+    "command_index": 9,
+    "path": [
+     "centre",
+     0
+    ],
+    "bad": "none"
+   }
+  },
+  {
+   "id": "N155",
+   "group": "numeric",
+   "digest": "103391cb08359507",
+   "spec": {
+    "id": "N155",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.rotate",
+    "command_index": 9,
+    "path": [
+     "centre",
+     0
+    ],
+    "bad": "text"
+   }
+  },
+  {
+   "id": "N156",
+   "group": "numeric",
+   "digest": "a654dcb622b573e5",
+   "spec": {
+    "id": "N156",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.rotate",
+    "command_index": 9,
+    "path": [
+     "centre",
+     1
+    ],
+    "bad": "huge"
+   }
+  },
+  {
+   "id": "N157",
+   "group": "numeric",
+   "digest": "e29a2cfa4c364e0b",
+   "spec": {
+    "id": "N157",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.rotate",
+    "command_index": 9,
+    "path": [
+     "centre",
+     1
+    ],
+    "bad": "inf"
+   }
+  },
+  {
+   "id": "N158",
+   "group": "numeric",
+   "digest": "2845a5a5e199d4b3",
+   "spec": {
+    "id": "N158",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.set_property",
+    "command_index": 10,
+    "path": [
+     "value"
+    ],
+    "bad": "-inf"
+   }
+  },
+  {
+   "id": "N159",
+   "group": "numeric",
+   "digest": "71f96be2d0e5dc42",
+   "spec": {
+    "id": "N159",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.set_property",
+    "command_index": 10,
+    "path": [
+     "value"
+    ],
+    "bad": "huge"
+   }
+  },
+  {
+   "id": "N160",
+   "group": "numeric",
+   "digest": "9806e963c0f39b6f",
+   "spec": {
+    "id": "N160",
+    "group": "numeric",
+    "kind": "invalid",
+    "command": "model.set_property",
+    "command_index": 10,
+    "path": [
+     "value"
+    ],
+    "bad": "nan"
+   }
+  },
+  {
+   "id": "N161",
+   "group": "numeric",
+   "digest": "a295c031dfc7c781",
+   "spec": {
+    "id": "N161",
+    "group": "numeric",
+    "kind": "valid",
+    "command": "model.set_property",
+    "command_index": 10,
+    "path": [
+     "value"
+    ],
+    "factor": 0.9
+   }
+  },
+  {
+   "id": "N162",
+   "group": "numeric",
+   "digest": "39353b2fc7cb7f23",
+   "spec": {
+    "id": "N162",
+    "group": "numeric",
+    "kind": "valid",
+    "command": "model.add_wall",
+    "command_index": 0,
+    "path": [
+     "end",
+     0
+    ],
+    "factor": 0.5
+   }
+  },
+  {
+   "id": "N163",
+   "group": "numeric",
+   "digest": "95898c91fd68adce",
+   "spec": {
+    "id": "N163",
+    "group": "numeric",
+    "kind": "valid",
+    "command": "model.set_property",
+    "command_index": 11,
+    "path": [
+     "value"
+    ],
+    "factor": 0.5
+   }
+  },
+  {
+   "id": "N164",
+   "group": "numeric",
+   "digest": "e27849b8c37c15ff",
+   "spec": {
+    "id": "N164",
+    "group": "numeric",
+    "kind": "valid",
+    "command": "model.add_column",
+    "command_index": 6,
+    "path": [
+     "point",
+     1
+    ],
+    "factor": 10.0
+   }
+  },
+  {
+   "id": "N165",
+   "group": "numeric",
+   "digest": "a331c28cf7d7a746",
+   "spec": {
+    "id": "N165",
+    "group": "numeric",
+    "kind": "valid",
+    "command": "model.set_property",
+    "command_index": 10,
+    "path": [
+     "value"
+    ],
+    "factor": 0.9
+   }
+  },
+  {
+   "id": "N166",
+   "group": "numeric",
+   "digest": "61792b28279d01be",
+   "spec": {
+    "id": "N166",
+    "group": "numeric",
+    "kind": "valid",
+    "command": "model.set_property",
+    "command_index": 11,
+    "path": [
+     "value"
+    ],
+    "factor": 1.1
+   }
+  },
+  {
+   "id": "N167",
+   "group": "numeric",
+   "digest": "ec176b16f6e0542e",
+   "spec": {
+    "id": "N167",
+    "group": "numeric",
+    "kind": "valid",
+    "command": "model.add_beam",
+    "command_index": 5,
+    "path": [
+     "end",
+     0
+    ],
+    "factor": 10.0
+   }
+  },
+  {
+   "id": "N168",
+   "group": "numeric",
+   "digest": "66bd6f4ed92db4dc",
+   "spec": {
+    "id": "N168",
+    "group": "numeric",
+    "kind": "valid",
+    "command": "model.set_property",
+    "command_index": 11,
+    "path": [
+     "value"
+    ],
+    "factor": 0.9
+   }
+  },
+  {
+   "id": "N169",
+   "group": "numeric",
+   "digest": "aaaf504ae1003199",
+   "spec": {
+    "id": "N169",
+    "group": "numeric",
+    "kind": "valid",
+    "command": "model.set_property",
+    "command_index": 10,
+    "path": [
+     "value"
+    ],
+    "factor": 0.1
+   }
+  },
+  {
+   "id": "N170",
+   "group": "numeric",
+   "digest": "6fea0f8b11d10baa",
+   "spec": {
+    "id": "N170",
+    "group": "numeric",
+    "kind": "valid",
+    "command": "model.set_property",
+    "command_index": 11,
+    "path": [
+     "value"
+    ],
+    "factor": 1.1
+   }
+  },
+  {
+   "id": "N171",
+   "group": "numeric",
+   "digest": "5e1c2f503e7ede3d",
+   "spec": {
+    "id": "N171",
+    "group": "numeric",
+    "kind": "valid",
+    "command": "model.set_property",
+    "command_index": 11,
+    "path": [
+     "value"
+    ],
+    "factor": 1.5
+   }
+  },
+  {
+   "id": "N172",
+   "group": "numeric",
+   "digest": "ef1ac672f3f5d193",
+   "spec": {
+    "id": "N172",
+    "group": "numeric",
+    "kind": "valid",
+    "command": "model.add_column",
+    "command_index": 6,
+    "path": [
+     "width"
+    ],
+    "factor": 0.1
+   }
+  },
+  {
+   "id": "N173",
+   "group": "numeric",
+   "digest": "6ec6192236ab67ee",
+   "spec": {
+    "id": "N173",
+    "group": "numeric",
+    "kind": "valid",
+    "command": "model.add_wall",
+    "command_index": 0,
+    "path": [
+     "start",
+     1
+    ],
+    "factor": 0.1
+   }
+  },
+  {
+   "id": "N174",
+   "group": "numeric",
+   "digest": "82e063c1792e589e",
+   "spec": {
+    "id": "N174",
+    "group": "numeric",
+    "kind": "valid",
+    "command": "model.add_wall",
+    "command_index": 0,
+    "path": [
+     "start",
+     1
+    ],
+    "factor": 0.5
+   }
+  },
+  {
+   "id": "N175",
+   "group": "numeric",
+   "digest": "aa164677a93c25eb",
+   "spec": {
+    "id": "N175",
+    "group": "numeric",
+    "kind": "valid",
+    "command": "model.add_column",
+    "command_index": 6,
+    "path": [
+     "point",
+     1
+    ],
+    "factor": 0.1
+   }
+  },
+  {
+   "id": "N176",
+   "group": "numeric",
+   "digest": "cc3a56903e57a72e",
+   "spec": {
+    "id": "N176",
+    "group": "numeric",
+    "kind": "valid",
+    "command": "model.add_wall",
+    "command_index": 0,
+    "path": [
+     "height"
+    ],
+    "factor": 0.9
+   }
+  },
+  {
+   "id": "N177",
+   "group": "numeric",
+   "digest": "784e85222bfcda34",
+   "spec": {
+    "id": "N177",
+    "group": "numeric",
+    "kind": "valid",
+    "command": "model.add_beam",
+    "command_index": 5,
+    "path": [
+     "start",
+     1
+    ],
+    "factor": 0.1
+   }
+  },
+  {
+   "id": "N178",
+   "group": "numeric",
+   "digest": "12685e3b030f95a6",
+   "spec": {
+    "id": "N178",
+    "group": "numeric",
+    "kind": "valid",
+    "command": "model.set_property",
+    "command_index": 10,
+    "path": [
+     "value"
+    ],
+    "factor": 0.1
+   }
+  },
+  {
+   "id": "N179",
+   "group": "numeric",
+   "digest": "c26ab74c0b640641",
+   "spec": {
+    "id": "N179",
+    "group": "numeric",
+    "kind": "valid",
+    "command": "model.set_property",
+    "command_index": 11,
+    "path": [
+     "value"
+    ],
+    "factor": 10.0
+   }
+  },
+  {
+   "id": "N180",
+   "group": "numeric",
+   "digest": "be242554c47e52df",
+   "spec": {
+    "id": "N180",
+    "group": "numeric",
+    "kind": "valid",
+    "command": "model.set_property",
+    "command_index": 10,
+    "path": [
+     "value"
+    ],
+    "factor": 1.1
+   }
+  },
+  {
+   "id": "N181",
+   "group": "numeric",
+   "digest": "3f03e42bfce0262d",
+   "spec": {
+    "id": "N181",
+    "group": "numeric",
+    "kind": "valid",
+    "command": "model.set_property",
+    "command_index": 10,
+    "path": [
+     "value"
+    ],
+    "factor": 3.0
+   }
+  },
+  {
+   "id": "N182",
+   "group": "numeric",
+   "digest": "f31aed96bed45e5f",
+   "spec": {
+    "id": "N182",
+    "group": "numeric",
+    "kind": "valid",
+    "command": "model.set_property",
+    "command_index": 11,
+    "path": [
+     "value"
+    ],
+    "factor": 1.1
+   }
+  },
+  {
+   "id": "N183",
+   "group": "numeric",
+   "digest": "19462ea29955b6cb",
+   "spec": {
+    "id": "N183",
+    "group": "numeric",
+    "kind": "valid",
+    "command": "model.set_property",
+    "command_index": 10,
+    "path": [
+     "value"
+    ],
+    "factor": 1.1
+   }
+  },
+  {
+   "id": "N184",
+   "group": "numeric",
+   "digest": "1f4580815610aac7",
+   "spec": {
+    "id": "N184",
+    "group": "numeric",
+    "kind": "valid",
+    "command": "model.add_wall",
+    "command_index": 0,
+    "path": [
+     "height"
+    ],
+    "factor": 1.5
+   }
+  },
+  {
+   "id": "N185",
+   "group": "numeric",
+   "digest": "5f599b51becb8601",
+   "spec": {
+    "id": "N185",
+    "group": "numeric",
+    "kind": "valid",
+    "command": "model.add_beam",
+    "command_index": 5,
+    "path": [
+     "start",
+     1
+    ],
+    "factor": 10.0
+   }
+  },
+  {
+   "id": "N186",
+   "group": "numeric",
+   "digest": "f225333fbd4e590a",
+   "spec": {
+    "id": "N186",
+    "group": "numeric",
+    "kind": "valid",
+    "command": "model.add_wall",
+    "command_index": 0,
+    "path": [
+     "start",
+     1
+    ],
+    "factor": 0.9
+   }
+  },
+  {
+   "id": "N187",
+   "group": "numeric",
+   "digest": "6a92cce5752238fb",
+   "spec": {
+    "id": "N187",
+    "group": "numeric",
+    "kind": "valid",
+    "command": "model.add_wall",
+    "command_index": 0,
+    "path": [
+     "end",
+     1
+    ],
+    "factor": 0.1
+   }
+  },
+  {
+   "id": "N188",
+   "group": "numeric",
+   "digest": "78149347d59a4ddf",
+   "spec": {
+    "id": "N188",
+    "group": "numeric",
+    "kind": "valid",
+    "command": "model.set_property",
+    "command_index": 11,
+    "path": [
+     "value"
+    ],
+    "factor": 0.9
+   }
+  },
+  {
+   "id": "N189",
+   "group": "numeric",
+   "digest": "48cfa36b224aacd2",
+   "spec": {
+    "id": "N189",
+    "group": "numeric",
+    "kind": "valid",
+    "command": "model.add_beam",
+    "command_index": 5,
+    "path": [
+     "width"
+    ],
+    "factor": 1.1
+   }
+  },
+  {
+   "id": "N190",
+   "group": "numeric",
+   "digest": "6946386f0441ccfe",
+   "spec": {
+    "id": "N190",
+    "group": "numeric",
+    "kind": "valid",
+    "command": "model.add_column",
+    "command_index": 6,
+    "path": [
+     "point",
+     1
+    ],
+    "factor": 3.0
+   }
+  },
+  {
+   "id": "N191",
+   "group": "numeric",
+   "digest": "3d108eff848808e1",
+   "spec": {
+    "id": "N191",
+    "group": "numeric",
+    "kind": "valid",
+    "command": "model.add_beam",
+    "command_index": 5,
+    "path": [
+     "depth"
+    ],
+    "factor": 1.1
+   }
+  },
+  {
+   "id": "N192",
+   "group": "numeric",
+   "digest": "bfcbd0e60c1da1eb",
+   "spec": {
+    "id": "N192",
+    "group": "numeric",
+    "kind": "valid",
+    "command": "model.set_property",
+    "command_index": 10,
+    "path": [
+     "value"
+    ],
+    "factor": 1.1
+   }
+  },
+  {
+   "id": "N193",
+   "group": "numeric",
+   "digest": "610502839c628a39",
+   "spec": {
+    "id": "N193",
+    "group": "numeric",
+    "kind": "valid",
+    "command": "model.add_wall",
+    "command_index": 0,
+    "path": [
+     "start",
+     1
+    ],
+    "factor": 1.5
+   }
+  },
+  {
+   "id": "N194",
+   "group": "numeric",
+   "digest": "1ff71d775c147163",
+   "spec": {
+    "id": "N194",
+    "group": "numeric",
+    "kind": "valid",
+    "command": "model.add_beam",
+    "command_index": 5,
+    "path": [
+     "end",
+     0
+    ],
+    "factor": 1.1
+   }
+  },
+  {
+   "id": "N195",
+   "group": "numeric",
+   "digest": "941bc4c0f537594a",
+   "spec": {
+    "id": "N195",
+    "group": "numeric",
+    "kind": "valid",
+    "command": "model.add_column",
+    "command_index": 6,
+    "path": [
+     "width"
+    ],
+    "factor": 0.5
+   }
+  },
+  {
+   "id": "N196",
+   "group": "numeric",
+   "digest": "9136577ba766fa0a",
+   "spec": {
+    "id": "N196",
+    "group": "numeric",
+    "kind": "valid",
+    "command": "model.add_beam",
+    "command_index": 5,
+    "path": [
+     "end",
+     1
+    ],
+    "factor": 1.5
+   }
+  },
+  {
+   "id": "N197",
+   "group": "numeric",
+   "digest": "fef972f0b125cb81",
+   "spec": {
+    "id": "N197",
+    "group": "numeric",
+    "kind": "valid",
+    "command": "model.add_column",
+    "command_index": 6,
+    "path": [
+     "point",
+     1
+    ],
+    "factor": 10.0
+   }
+  },
+  {
+   "id": "N198",
+   "group": "numeric",
+   "digest": "3c7adf4fde0cdfca",
+   "spec": {
+    "id": "N198",
+    "group": "numeric",
+    "kind": "valid",
+    "command": "model.add_beam",
+    "command_index": 5,
+    "path": [
+     "end",
+     1
+    ],
+    "factor": 0.5
+   }
+  },
+  {
+   "id": "N199",
+   "group": "numeric",
+   "digest": "e79a961d66815204",
+   "spec": {
+    "id": "N199",
+    "group": "numeric",
+    "kind": "valid",
+    "command": "model.add_column",
+    "command_index": 6,
+    "path": [
+     "point",
+     0
+    ],
+    "factor": 1.1
+   }
+  },
+  {
+   "id": "N200",
+   "group": "numeric",
+   "digest": "17ad85f4c9b90f76",
+   "spec": {
+    "id": "N200",
+    "group": "numeric",
+    "kind": "valid",
+    "command": "model.add_wall",
+    "command_index": 0,
+    "path": [
+     "start",
+     1
+    ],
+    "factor": 0.5
+   }
+  },
+  {
+   "id": "R001",
+   "group": "recovery",
+   "digest": "da95e81dab5aab5c",
+   "spec": {
+    "id": "R001",
+    "group": "recovery",
+    "family": "exact_mesh",
+    "rotated": false,
+    "seed": 0,
+    "dims": [
+     176.24781111909556,
+     80.21222452059453,
+     56.96861972679288
+    ],
+    "holes": [
+     [
+      161.34326214096467,
+      23.754316553932508,
+      3.4023524536707184,
+      "through"
+     ],
+     [
+      95.5904470880172,
+      54.520659204991404,
+      8.332284196336527,
+      "top:14.75"
+     ],
+     [
+      68.80742347475424,
+      27.568808973541966,
+      8.031927217653767,
+      "through"
+     ]
+    ],
+    "tol": null,
+    "form": "mesh"
+   }
+  },
+  {
+   "id": "R002",
+   "group": "recovery",
+   "digest": "0a38f40fac0b0966",
+   "spec": {
+    "id": "R002",
+    "group": "recovery",
+    "family": "exact_mesh",
+    "rotated": true,
+    "seed": 1,
+    "dims": [
+     171.24732531131096,
+     69.81080289543723,
+     59.88578107267577
+    ],
+    "holes": [
+     [
+      44.701428215216694,
+      36.2594217399028,
+      8.503586084965317,
+      "through"
+     ],
+     [
+      31.224167754280522,
+      15.270311593483271,
+      7.469109310806562,
+      "through"
+     ],
+     [
+      133.6928762434537,
+      47.07153648757435,
+      6.722976203250072,
+      "bottom:21.07"
+     ],
+     [
+      13.821119067786665,
+      46.01780288438435,
+      7.194587390101476,
+      "top:35.24"
+     ]
+    ],
+    "tol": null,
+    "form": "mesh"
+   }
+  },
+  {
+   "id": "R003",
+   "group": "recovery",
+   "digest": "9fc79090bef37238",
+   "spec": {
+    "id": "R003",
+    "group": "recovery",
+    "family": "exact_mesh",
+    "rotated": false,
+    "seed": 2,
+    "dims": [
+     163.14498972692036,
+     97.0314386742055,
+     15.897980740190034
+    ],
+    "holes": [
+     [
+      145.92068384446947,
+      22.678616147644952,
+      5.49691612741605,
+      "through"
+     ]
+    ],
+    "tol": null,
+    "form": "mesh"
+   }
+  },
+  {
+   "id": "R004",
+   "group": "recovery",
+   "digest": "98e1f38e7fda4a01",
+   "spec": {
+    "id": "R004",
+    "group": "recovery",
+    "family": "exact_mesh",
+    "rotated": true,
+    "seed": 3,
+    "dims": [
+     167.45448788460112,
+     112.33026501205403,
+     31.016046697169834
+    ],
+    "holes": [],
+    "tol": null,
+    "form": "mesh"
+   }
+  },
+  {
+   "id": "R005",
+   "group": "recovery",
+   "digest": "8eab815f705b240a",
+   "spec": {
+    "id": "R005",
+    "group": "recovery",
+    "family": "exact_mesh",
+    "rotated": false,
+    "seed": 4,
+    "dims": [
+     119.65848551758214,
+     111.87770935137478,
+     31.486392310600596
+    ],
+    "holes": [
+     [
+      30.059108718532155,
+      59.96834155639266,
+      4.102796173620725,
+      "through"
+     ]
+    ],
+    "tol": null,
+    "form": "mesh"
+   }
+  },
+  {
+   "id": "R006",
+   "group": "recovery",
+   "digest": "b690c8456bf98f6f",
+   "spec": {
+    "id": "R006",
+    "group": "recovery",
+    "family": "exact_mesh",
+    "rotated": true,
+    "seed": 5,
+    "dims": [
+     198.94600081992763,
+     46.75652088562987,
+     17.468005049068864
+    ],
+    "holes": [
+     [
+      40.499117758918814,
+      31.09274806273705,
+      5.576483638596539,
+      "top:4.44"
+     ],
+     [
+      62.76973138002734,
+      20.33819632255404,
+      8.235203587778223,
+      "bottom:6.72"
+     ]
+    ],
+    "tol": null,
+    "form": "mesh"
+   }
+  },
+  {
+   "id": "R007",
+   "group": "recovery",
+   "digest": "7a8b7a7e37b87f48",
+   "spec": {
+    "id": "R007",
+    "group": "recovery",
+    "family": "exact_mesh",
+    "rotated": false,
+    "seed": 6,
+    "dims": [
+     137.1070670256151,
+     80.4416643179429,
+     59.34760481796907
+    ],
+    "holes": [
+     [
+      55.18854253696083,
+      51.66844654551109,
+      6.860807750994495,
+      "through"
+     ]
+    ],
+    "tol": null,
+    "form": "mesh"
+   }
+  },
+  {
+   "id": "R008",
+   "group": "recovery",
+   "digest": "e1048e8c35269068",
+   "spec": {
+    "id": "R008",
+    "group": "recovery",
+    "family": "exact_mesh",
+    "rotated": true,
+    "seed": 7,
+    "dims": [
+     134.05945613151255,
+     54.43608069484024,
+     59.7092505513154
+    ],
+    "holes": [
+     [
+      62.24781177678381,
+      30.67718049221241,
+      5.3433504259274685,
+      "top:32.09"
+     ],
+     [
+      25.31957974881788,
+      16.96258128643572,
+      8.170268897688981,
+      "bottom:28.74"
+     ],
+     [
+      89.15846312967176,
+      18.00443013260071,
+      4.843165431466987,
+      "through"
+     ]
+    ],
+    "tol": null,
+    "form": "mesh"
+   }
+  },
+  {
+   "id": "R009",
+   "group": "recovery",
+   "digest": "f076ad3eb4ab34f6",
+   "spec": {
+    "id": "R009",
+    "group": "recovery",
+    "family": "exact_mesh",
+    "rotated": false,
+    "seed": 8,
+    "dims": [
+     166.88641754505397,
+     94.02200490431836,
+     14.376759970461856
+    ],
+    "holes": [
+     [
+      124.3938246195271,
+      74.5306877596297,
+      9.228649852319167,
+      "top:7.81"
+     ],
+     [
+      72.509410801745,
+      50.00108076958709,
+      7.213478188844445,
+      "through"
+     ],
+     [
+      93.22412060610287,
+      71.45276321191314,
+      4.41180120298157,
+      "top:5.44"
+     ]
+    ],
+    "tol": null,
+    "form": "mesh"
+   }
+  },
+  {
+   "id": "R010",
+   "group": "recovery",
+   "digest": "e1edd58121882093",
+   "spec": {
+    "id": "R010",
+    "group": "recovery",
+    "family": "exact_mesh",
+    "rotated": true,
+    "seed": 9,
+    "dims": [
+     159.04647248734636,
+     75.90003633767138,
+     47.670107213776234
+    ],
+    "holes": [
+     [
+      100.7584794857113,
+      51.32593108364791,
+      8.342905885968856,
+      "through"
+     ]
+    ],
+    "tol": null,
+    "form": "mesh"
+   }
+  },
+  {
+   "id": "R011",
+   "group": "recovery",
+   "digest": "e997f8c12ad1fd38",
+   "spec": {
+    "id": "R011",
+    "group": "recovery",
+    "family": "exact_mesh",
+    "rotated": false,
+    "seed": 10,
+    "dims": [
+     83.28475729200042,
+     92.83359458634196,
+     48.1187944348431
+    ],
+    "holes": [
+     [
+      10.572556879515854,
+      38.76525398108167,
+      3.924603690163364,
+      "bottom:18.84"
+     ],
+     [
+      45.854655113234095,
+      48.248015339358666,
+      6.110771723585536,
+      "bottom:23.91"
+     ],
+     [
+      33.90541410376287,
+      24.879558280765046,
+      9.731227220757665,
+      "bottom:22.12"
+     ]
+    ],
+    "tol": null,
+    "form": "mesh"
+   }
+  },
+  {
+   "id": "R012",
+   "group": "recovery",
+   "digest": "91a0e3018ca8ce2b",
+   "spec": {
+    "id": "R012",
+    "group": "recovery",
+    "family": "exact_mesh",
+    "rotated": true,
+    "seed": 11,
+    "dims": [
+     156.5704993563306,
+     117.81883889447481,
+     26.894870836733148
+    ],
+    "holes": [],
+    "tol": null,
+    "form": "mesh"
+   }
+  },
+  {
+   "id": "R013",
+   "group": "recovery",
+   "digest": "2cc6c5312e449778",
+   "spec": {
+    "id": "R013",
+    "group": "recovery",
+    "family": "exact_mesh",
+    "rotated": false,
+    "seed": 12,
+    "dims": [
+     129.2790157133764,
+     50.82544636482332,
+     42.483605998712434
+    ],
+    "holes": [
+     [
+      44.00216042639411,
+      39.9238889472675,
+      4.552874879344858,
+      "through"
+     ],
+     [
+      49.856319344206895,
+      16.948033418148892,
+      8.818251848726629,
+      "through"
+     ],
+     [
+      106.27187429793766,
+      23.234438136511926,
+      7.341156814521287,
+      "bottom:20.79"
+     ],
+     [
+      81.73204663531533,
+      38.23000050994838,
+      4.181145061436133,
+      "bottom:11.33"
+     ]
+    ],
+    "tol": null,
+    "form": "mesh"
+   }
+  },
+  {
+   "id": "R014",
+   "group": "recovery",
+   "digest": "eef037964d73498f",
+   "spec": {
+    "id": "R014",
+    "group": "recovery",
+    "family": "exact_mesh",
+    "rotated": true,
+    "seed": 13,
+    "dims": [
+     171.753362613862,
+     54.665157329854736,
+     26.176027286956316
+    ],
+    "holes": [
+     [
+      63.47433804765706,
+      23.466760916645562,
+      6.089843428870522,
+      "bottom:10.23"
+     ],
+     [
+      105.69896554143206,
+      35.694854310967514,
+      6.500030001137715,
+      "bottom:10.84"
+     ],
+     [
+      56.91963472907292,
+      42.38743243321358,
+      3.9562199399263713,
+      "top:8.34"
+     ],
+     [
+      159.05694150694995,
+      12.296783675771167,
+      3.0536754468214187,
+      "through"
+     ]
+    ],
+    "tol": null,
+    "form": "mesh"
+   }
+  },
+  {
+   "id": "R015",
+   "group": "recovery",
+   "digest": "746ed2b628d9719b",
+   "spec": {
+    "id": "R015",
+    "group": "recovery",
+    "family": "exact_mesh",
+    "rotated": false,
+    "seed": 14,
+    "dims": [
+     83.04677408013657,
+     111.74913731914711,
+     42.57993558375814
+    ],
+    "holes": [],
+    "tol": null,
+    "form": "mesh"
+   }
+  },
+  {
+   "id": "R016",
+   "group": "recovery",
+   "digest": "a3a0c85727c5dcbd",
+   "spec": {
+    "id": "R016",
+    "group": "recovery",
+    "family": "exact_mesh",
+    "rotated": true,
+    "seed": 15,
+    "dims": [
+     103.69553955011462,
+     75.43608753463062,
+     38.59290054575918
+    ],
+    "holes": [],
+    "tol": null,
+    "form": "mesh"
+   }
+  },
+  {
+   "id": "R017",
+   "group": "recovery",
+   "digest": "91447a27e5477224",
+   "spec": {
+    "id": "R017",
+    "group": "recovery",
+    "family": "exact_mesh",
+    "rotated": false,
+    "seed": 16,
+    "dims": [
+     134.86455884262213,
+     74.76554046728583,
+     29.08420772976101
+    ],
+    "holes": [
+     [
+      53.342808460363344,
+      19.66702271979146,
+      4.792076640160142,
+      "bottom:11.14"
+     ],
+     [
+      80.92675140153594,
+      23.02089172557146,
+      3.0799105638813957,
+      "through"
+     ],
+     [
+      37.64833290449195,
+      43.96642967236934,
+      8.692236307011843,
+      "through"
+     ]
+    ],
+    "tol": null,
+    "form": "mesh"
+   }
+  },
+  {
+   "id": "R018",
+   "group": "recovery",
+   "digest": "c41545fe23fbcd85",
+   "spec": {
+    "id": "R018",
+    "group": "recovery",
+    "family": "exact_mesh",
+    "rotated": true,
+    "seed": 17,
+    "dims": [
+     146.10252064016632,
+     59.459187641265494,
+     48.068486558242626
+    ],
+    "holes": [
+     [
+      31.643374302916698,
+      31.3662236360472,
+      9.985411794902316,
+      "bottom:28.03"
+     ]
+    ],
+    "tol": null,
+    "form": "mesh"
+   }
+  },
+  {
+   "id": "R019",
+   "group": "recovery",
+   "digest": "26e8dbd5bfb79e94",
+   "spec": {
+    "id": "R019",
+    "group": "recovery",
+    "family": "exact_mesh",
+    "rotated": false,
+    "seed": 18,
+    "dims": [
+     173.9023041206696,
+     68.1523139463929,
+     38.43336028666558
+    ],
+    "holes": [],
+    "tol": null,
+    "form": "mesh"
+   }
+  },
+  {
+   "id": "R020",
+   "group": "recovery",
+   "digest": "bb21e5edfb68279c",
+   "spec": {
+    "id": "R020",
+    "group": "recovery",
+    "family": "exact_mesh",
+    "rotated": true,
+    "seed": 19,
+    "dims": [
+     148.5930991913397,
+     88.6706585190041,
+     33.35169333200408
+    ],
+    "holes": [],
+    "tol": null,
+    "form": "mesh"
+   }
+  },
+  {
+   "id": "R021",
+   "group": "recovery",
+   "digest": "e4d7a0a5e4d01679",
+   "spec": {
+    "id": "R021",
+    "group": "recovery",
+    "family": "exact_mesh",
+    "rotated": false,
+    "seed": 20,
+    "dims": [
+     66.78349769267778,
+     86.7553730652963,
+     35.753055702643735
+    ],
+    "holes": [
+     [
+      42.64217938450062,
+      59.73726203323369,
+      9.780613772540883,
+      "through"
+     ],
+     [
+      56.14404973828696,
+      44.27476726035517,
+      4.255583656540855,
+      "top:12.43"
+     ]
+    ],
+    "tol": null,
+    "form": "mesh"
+   }
+  },
+  {
+   "id": "R022",
+   "group": "recovery",
+   "digest": "6dd688d2d75685f5",
+   "spec": {
+    "id": "R022",
+    "group": "recovery",
+    "family": "exact_mesh",
+    "rotated": true,
+    "seed": 21,
+    "dims": [
+     84.62359540281366,
+     85.43230966875429,
+     29.855658245418848
+    ],
+    "holes": [
+     [
+      48.59383909755365,
+      68.04991585553091,
+      8.096401502808995,
+      "bottom:11.45"
+     ]
+    ],
+    "tol": null,
+    "form": "mesh"
+   }
+  },
+  {
+   "id": "R023",
+   "group": "recovery",
+   "digest": "2ac3a8fc10887003",
+   "spec": {
+    "id": "R023",
+    "group": "recovery",
+    "family": "exact_mesh",
+    "rotated": false,
+    "seed": 22,
+    "dims": [
+     102.82987363815036,
+     48.06047278966085,
+     48.45281715763389
+    ],
+    "holes": [
+     [
+      62.43425921261856,
+      20.09416552463904,
+      4.855339940529379,
+      "top:26.53"
+     ],
+     [
+      10.89273771969995,
+      30.636166986465483,
+      4.298386679331675,
+      "top:25.57"
+     ]
+    ],
+    "tol": null,
+    "form": "mesh"
+   }
+  },
+  {
+   "id": "R024",
+   "group": "recovery",
+   "digest": "fd7e0940df5c3ba3",
+   "spec": {
+    "id": "R024",
+    "group": "recovery",
+    "family": "exact_mesh",
+    "rotated": true,
+    "seed": 23,
+    "dims": [
+     110.32059712886607,
+     61.808634403703735,
+     18.34701379069579
+    ],
+    "holes": [
+     [
+      82.64361555672747,
+      23.838052105169687,
+      9.46334725017065,
+      "top:7.33"
+     ],
+     [
+      52.03711947497313,
+      24.05962765608895,
+      4.792125863739763,
+      "through"
+     ],
+     [
+      27.57368545180715,
+      24.691577780488913,
+      5.111536407026402,
+      "bottom:6.09"
+     ]
+    ],
+    "tol": null,
+    "form": "mesh"
+   }
+  },
+  {
+   "id": "R025",
+   "group": "recovery",
+   "digest": "96edabc6128738b8",
+   "spec": {
+    "id": "R025",
+    "group": "recovery",
+    "family": "exact_mesh",
+    "rotated": false,
+    "seed": 24,
+    "dims": [
+     145.13323240092262,
+     52.73745988655844,
+     52.20154314618869
+    ],
+    "holes": [
+     [
+      39.94529660012505,
+      21.639259307279215,
+      4.67809351931436,
+      "through"
+     ],
+     [
+      100.92014451222997,
+      40.87838415825709,
+      3.7351123998180302,
+      "through"
+     ],
+     [
+      133.46626325297328,
+      12.374775425475246,
+      5.389775221492409,
+      "through"
+     ],
+     [
+      81.9992910803475,
+      35.12841835333974,
+      8.281680012637276,
+      "top:29.38"
+     ]
+    ],
+    "tol": null,
+    "form": "mesh"
+   }
+  },
+  {
+   "id": "R026",
+   "group": "recovery",
+   "digest": "cea6e1c1ddb6844b",
+   "spec": {
+    "id": "R026",
+    "group": "recovery",
+    "family": "exact_mesh",
+    "rotated": true,
+    "seed": 25,
+    "dims": [
+     114.57708495900073,
+     79.48382788251642,
+     40.19647432578181
+    ],
+    "holes": [
+     [
+      69.61579334953134,
+      18.537455413338645,
+      9.367915447734802,
+      "through"
+     ]
+    ],
+    "tol": null,
+    "form": "mesh"
+   }
+  },
+  {
+   "id": "R027",
+   "group": "recovery",
+   "digest": "3d63bfcd00dd9a0c",
+   "spec": {
+    "id": "R027",
+    "group": "recovery",
+    "family": "exact_mesh",
+    "rotated": false,
+    "seed": 26,
+    "dims": [
+     134.91844598863662,
+     59.49523539639894,
+     26.67152557694231
+    ],
+    "holes": [
+     [
+      99.38237517688806,
+      43.17955610097523,
+      5.622982167052385,
+      "bottom:14.27"
+     ],
+     [
+      74.1664425771421,
+      38.73969332419878,
+      8.682020255141143,
+      "through"
+     ],
+     [
+      52.31452842131908,
+      22.12940029709318,
+      3.094622148049913,
+      "through"
+     ],
+     [
+      90.98530746084543,
+      11.79248943964135,
+      3.170033326570238,
+      "top:14.56"
+     ]
+    ],
+    "tol": null,
+    "form": "mesh"
+   }
+  },
+  {
+   "id": "R028",
+   "group": "recovery",
+   "digest": "90c96ddb6ee179ea",
+   "spec": {
+    "id": "R028",
+    "group": "recovery",
+    "family": "exact_mesh",
+    "rotated": true,
+    "seed": 27,
+    "dims": [
+     121.30292202404542,
+     86.86657643077157,
+     22.880979278160332
+    ],
+    "holes": [
+     [
+      101.55003470577674,
+      34.45917439502443,
+      6.38613633434888,
+      "through"
+     ]
+    ],
+    "tol": null,
+    "form": "mesh"
+   }
+  },
+  {
+   "id": "R029",
+   "group": "recovery",
+   "digest": "d7c12f082358aa3c",
+   "spec": {
+    "id": "R029",
+    "group": "recovery",
+    "family": "exact_mesh",
+    "rotated": false,
+    "seed": 28,
+    "dims": [
+     85.2500477907679,
+     82.95517187676371,
+     59.630732581324864
+    ],
+    "holes": [
+     [
+      12.473958222970449,
+      21.513680914876893,
+      5.140178123449269,
+      "bottom:30.97"
+     ]
+    ],
+    "tol": null,
+    "form": "mesh"
+   }
+  },
+  {
+   "id": "R030",
+   "group": "recovery",
+   "digest": "82bd0d1f95b8a652",
+   "spec": {
+    "id": "R030",
+    "group": "recovery",
+    "family": "exact_mesh",
+    "rotated": true,
+    "seed": 29,
+    "dims": [
+     102.74415131657383,
+     53.26460676799001,
+     28.93377332374557
+    ],
+    "holes": [],
+    "tol": null,
+    "form": "mesh"
+   }
+  },
+  {
+   "id": "R031",
+   "group": "recovery",
+   "digest": "5dca50649e252d91",
+   "spec": {
+    "id": "R031",
+    "group": "recovery",
+    "family": "polygon",
+    "rotated": true,
+    "seed": 0,
+    "polygon": [
+     [
+      98.29696502019459,
+      64.94000202687415
+     ],
+     [
+      73.58693473236559,
+      94.71528822065255
+     ],
+     [
+      35.059997973125846,
+      98.29696502019459
+     ],
+     [
+      5.284711779347447,
+      73.58693473236562
+     ],
+     [
+      1.7030349798054019,
+      35.05999797312586
+     ],
+     [
+      26.413065267634387,
+      5.284711779347447
+     ],
+     [
+      64.94000202687414,
+      1.7030349798054019
+     ],
+     [
+      94.71528822065255,
+      26.413065267634384
+     ]
+    ],
+    "dims": [
+     0,
+     0,
+     19.594280672240338
+    ],
+    "holes": [
+     [
+      50.0,
+      50.0,
+      5.9245568727904505,
+      "through"
+     ]
+    ],
+    "tol": null,
+    "form": "mesh"
+   }
+  },
+  {
+   "id": "R032",
+   "group": "recovery",
+   "digest": "4e6dc6325fb587d7",
+   "spec": {
+    "id": "R032",
+    "group": "recovery",
+    "family": "polygon",
+    "rotated": false,
+    "seed": 1,
+    "polygon": [
+     [
+      96.1973508612476,
+      64.29051525731823
+     ],
+     [
+      50.684678854539804,
+      98.35230364504886
+     ],
+     [
+      4.225803942236347,
+      65.59285182967741
+     ],
+     [
+      21.025312174060797,
+      11.284608767232768
+     ],
+     [
+      77.86685416791542,
+      10.479720500722742
+     ]
+    ],
+    "dims": [
+     0,
+     0,
+     17.391767144846817
+    ],
+    "holes": [
+     [
+      50.0,
+      50.0,
+      4.383755020515016,
+      "through"
+     ],
+     [
+      71.76071795037251,
+      50.0,
+      3.0,
+      "top:6.96"
+     ]
+    ],
+    "tol": null,
+    "form": "mesh"
+   }
+  },
+  {
+   "id": "R033",
+   "group": "recovery",
+   "digest": "4209b2657a1e863d",
+   "spec": {
+    "id": "R033",
+    "group": "recovery",
+    "family": "polygon",
+    "rotated": true,
+    "seed": 2,
+    "polygon": [
+     [
+      93.65644739268035,
+      63.504521707731556
+     ],
+     [
+      66.66108950794104,
+      92.55191654805733
+     ],
+     [
+      27.119591399433233,
+      89.55685032678372
+     ],
+     [
+      4.807507642430473,
+      56.77466899674659
+     ],
+     [
+      16.52629238952006,
+      18.891023734096347
+     ],
+     [
+      53.45146170649888,
+      4.433072107140781
+     ],
+     [
+      87.77760996149594,
+      24.287946579443666
+     ]
+    ],
+    "dims": [
+     0,
+     0,
+     17.020292686482527
+    ],
+    "holes": [
+     [
+      50.0,
+      50.0,
+      5.051717289016679,
+      "through"
+     ]
+    ],
+    "tol": null,
+    "form": "mesh"
+   }
+  },
+  {
+   "id": "R034",
+   "group": "recovery",
+   "digest": "8778bf0f802add1b",
+   "spec": {
+    "id": "R034",
+    "group": "recovery",
+    "family": "polygon",
+    "rotated": false,
+    "seed": 3,
+    "polygon": [
+     [
+      89.1070716818549,
+      62.0972348872797
+     ],
+     [
+      59.07702311299586,
+      89.91633498774524
+     ],
+     [
+      19.969951431140956,
+      77.81910010046555
+     ],
+     [
+      10.892928318145081,
+      37.90276511272031
+     ],
+     [
+      40.92297688700412,
+      10.083665012254762
+     ],
+     [
+      80.03004856885906,
+      22.18089989953446
+     ]
+    ],
+    "dims": [
+     0,
+     0,
+     20.92200614650413
+    ],
+    "holes": [
+     [
+      50.0,
+      50.0,
+      4.625904581185952,
+      "through"
+     ],
+     [
+      68.42092546150086,
+      50.0,
+      3.0,
+      "top:8.37"
+     ]
+    ],
+    "tol": null,
+    "form": "mesh"
+   }
+  },
+  {
+   "id": "R035",
+   "group": "recovery",
+   "digest": "9f731fb0725d5d03",
+   "spec": {
+    "id": "R035",
+    "group": "recovery",
+    "family": "polygon",
+    "rotated": true,
+    "seed": 4,
+    "polygon": [
+     [
+      99.33122934288761,
+      65.25993747356105
+     ],
+     [
+      61.45012115917781,
+      100.35206654763752
+     ],
+     [
+      12.118891816290216,
+      85.09212907407648
+     ],
+     [
+      0.6687706571123826,
+      34.74006252643896
+     ],
+     [
+      38.54987884082216,
+      -0.3520665476375129
+     ],
+     [
+      87.8811081837098,
+      14.907870925923525
+     ]
+    ],
+    "dims": [
+     0,
+     0,
+     34.91907248494993
+    ],
+    "holes": [
+     [
+      50.0,
+      50.0,
+      8.136491711543325,
+      "through"
+     ]
+    ],
+    "tol": null,
+    "form": "mesh"
+   }
+  },
+  {
+   "id": "R036",
+   "group": "recovery",
+   "digest": "9ad3dc94ef40d441",
+   "spec": {
+    "id": "R036",
+    "group": "recovery",
+    "family": "polygon",
+    "rotated": false,
+    "seed": 5,
+    "polygon": [
+     [
+      98.34568649055797,
+      64.95507334379182
+     ],
+     [
+      61.22136981409577,
+      99.34612933611726
+     ],
+     [
+      12.875683323537821,
+      84.39105599232545
+     ],
+     [
+      1.6543135094420265,
+      35.04492665620819
+     ],
+     [
+      38.7786301859042,
+      0.6538706638827492
+     ],
+     [
+      87.1243166764622,
+      15.608944007674566
+     ]
+    ],
+    "dims": [
+     0,
+     0,
+     35.02907511006637
+    ],
+    "holes": [
+     [
+      50.0,
+      50.0,
+      6.363148766381471,
+      "through"
+     ],
+     [
+      72.77266614265238,
+      50.0,
+      3.0,
+      "top:14.01"
+     ]
+    ],
+    "tol": null,
+    "form": "mesh"
+   }
+  },
+  {
+   "id": "R037",
+   "group": "recovery",
+   "digest": "8dc9445ae636eacc",
+   "spec": {
+    "id": "R037",
+    "group": "recovery",
+    "family": "polygon",
+    "rotated": true,
+    "seed": 6,
+    "polygon": [
+     [
+      101.37596512646088,
+      65.8924483722942
+     ],
+     [
+      61.924718544491014,
+      102.43911512960563
+     ],
+     [
+      10.548753418030138,
+      86.54666675731144
+     ],
+     [
+      -1.3759651264608905,
+      34.10755162770581
+     ],
+     [
+      38.07528145550896,
+      -2.439115129605625
+     ],
+     [
+      89.45124658196987,
+      13.453333242688565
+     ]
+    ],
+    "dims": [
+     0,
+     0,
+     30.883533053035627
+    ],
+    "holes": [
+     [
+      50.0,
+      50.0,
+      8.846250157085137,
+      "through"
+     ]
+    ],
+    "tol": null,
+    "form": "mesh"
+   }
+  },
+  {
+   "id": "R038",
+   "group": "recovery",
+   "digest": "89b30ff9b60da5b9",
+   "spec": {
+    "id": "R038",
+    "group": "recovery",
+    "family": "polygon",
+    "rotated": false,
+    "seed": 7,
+    "polygon": [
+     [
+      93.07982553844971,
+      63.326151665900895
+     ],
+     [
+      66.4410269765317,
+      91.9898835269022
+     ],
+     [
+      27.421799765454,
+      89.03437665461821
+     ],
+     [
+      5.404417842340486,
+      56.68518800523197
+     ],
+     [
+      16.968418868037993,
+      19.30191643492271
+     ],
+     [
+      53.40587420756417,
+      5.034927915902259
+     ],
+     [
+      87.27863680162191,
+      24.627555796521747
+     ]
+    ],
+    "dims": [
+     0,
+     0,
+     28.05747117430393
+    ],
+    "holes": [
+     [
+      50.0,
+      50.0,
+      5.933776850540745,
+      "through"
+     ],
+     [
+      70.2922443693591,
+      50.0,
+      3.0,
+      "top:11.22"
+     ]
+    ],
+    "tol": null,
+    "form": "mesh"
+   }
+  },
+  {
+   "id": "R039",
+   "group": "recovery",
+   "digest": "84a9d6f3bda4391b",
+   "spec": {
+    "id": "R039",
+    "group": "recovery",
+    "family": "polygon",
+    "rotated": true,
+    "seed": 8,
+    "polygon": [
+     [
+      98.9053399558537,
+      65.12819444782744
+     ],
+     [
+      50.72481325265648,
+      101.1866114252318
+     ],
+     [
+      1.5426192697843675,
+      66.50687118189953
+     ],
+     [
+      19.32687845027604,
+      9.015196013098247
+     ],
+     [
+      79.50034907142938,
+      8.16312693194299
+     ]
+    ],
+    "dims": [
+     0,
+     0,
+     19.91954615953516
+    ],
+    "holes": [
+     [
+      50.0,
+      50.0,
+      7.099392304654522,
+      "through"
+     ]
+    ],
+    "tol": null,
+    "form": "mesh"
+   }
+  },
+  {
+   "id": "R040",
+   "group": "recovery",
+   "digest": "cb82429935834035",
+   "spec": {
+    "id": "R040",
+    "group": "recovery",
+    "family": "polygon",
+    "rotated": false,
+    "seed": 9,
+    "polygon": [
+     [
+      85.231899315014,
+      60.89850360073029
+     ],
+     [
+      50.52216276510566,
+      86.87535025088104
+     ],
+     [
+      15.090815021480928,
+      61.89171620137117
+     ],
+     [
+      27.90277439861227,
+      20.47413454613413
+     ],
+     [
+      71.25234849978712,
+      19.86029540088338
+     ]
+    ],
+    "dims": [
+     0,
+     0,
+     16.209952965681175
+    ],
+    "holes": [
+     [
+      50.0,
+      50.0,
+      4.2824344521972995,
+      "through"
+     ],
+     [
+      66.59557116494878,
+      50.0,
+      3.0,
+      "top:6.48"
+     ]
+    ],
+    "tol": null,
+    "form": "mesh"
+   }
+  },
+  {
+   "id": "R041",
+   "group": "recovery",
+   "digest": "935864f7ede0626b",
+   "spec": {
+    "id": "R041",
+    "group": "recovery",
+    "family": "coaxial_opposed",
+    "rotated": true,
+    "seed": 0,
+    "dims": [
+     90,
+     60,
+     27.781458231969427
+    ],
+    "holes": [
+     [
+      45,
+      30,
+      7.343663839531201,
+      "top:8.75"
+     ],
+     [
+      45,
+      30,
+      0,
+      "bottom:7.58"
+     ]
+    ],
+    "tol": null,
+    "form": "mesh",
+    "same_radius": true
+   }
+  },
+  {
+   "id": "R042",
+   "group": "recovery",
+   "digest": "a142330763a8a6e5",
+   "spec": {
+    "id": "R042",
+    "group": "recovery",
+    "family": "coaxial_opposed",
+    "rotated": false,
+    "seed": 1,
+    "dims": [
+     90,
+     60,
+     26.672905876038815
+    ],
+    "holes": [
+     [
+      45,
+      30,
+      5.118494270618092,
+      "top:9.14"
+     ],
+     [
+      45,
+      30,
+      0,
+      "bottom:8.65"
+     ]
+    ],
+    "tol": null,
+    "form": "mesh",
+    "same_radius": true
+   }
+  },
+  {
+   "id": "R043",
+   "group": "recovery",
+   "digest": "5261ece85c04cb77",
+   "spec": {
+    "id": "R043",
+    "group": "recovery",
+    "family": "coaxial_opposed",
+    "rotated": true,
+    "seed": 2,
+    "dims": [
+     90,
+     60,
+     48.95927126149833
+    ],
+    "holes": [
+     [
+      45,
+      30,
+      5.084899582957534,
+      "top:18.79"
+     ],
+     [
+      45,
+      30,
+      0,
+      "bottom:18.78"
+     ]
+    ],
+    "tol": null,
+    "form": "mesh",
+    "same_radius": true
+   }
+  },
+  {
+   "id": "R044",
+   "group": "recovery",
+   "digest": "9daf49d62a04a2b8",
+   "spec": {
+    "id": "R044",
+    "group": "recovery",
+    "family": "coaxial_opposed",
+    "rotated": false,
+    "seed": 3,
+    "dims": [
+     90,
+     60,
+     25.304374310868504
+    ],
+    "holes": [
+     [
+      45,
+      30,
+      6.67716300953189,
+      "top:9.83"
+     ],
+     [
+      45,
+      30,
+      0,
+      "bottom:6.77"
+     ]
+    ],
+    "tol": null,
+    "form": "mesh",
+    "same_radius": true
+   }
+  },
+  {
+   "id": "R045",
+   "group": "recovery",
+   "digest": "6119665c379d50b0",
+   "spec": {
+    "id": "R045",
+    "group": "recovery",
+    "family": "coaxial_opposed",
+    "rotated": true,
+    "seed": 4,
+    "dims": [
+     90,
+     60,
+     38.49727611875487
+    ],
+    "holes": [
+     [
+      45,
+      30,
+      7.010359177291727,
+      "top:12.33"
+     ],
+     [
+      45,
+      30,
+      0,
+      "bottom:14.12"
+     ]
+    ],
+    "tol": null,
+    "form": "mesh",
+    "same_radius": true
+   }
+  },
+  {
+   "id": "R046",
+   "group": "recovery",
+   "digest": "59b82363aa8d7319",
+   "spec": {
+    "id": "R046",
+    "group": "recovery",
+    "family": "coaxial_opposed",
+    "rotated": false,
+    "seed": 5,
+    "dims": [
+     90,
+     60,
+     30.450279712305164
+    ],
+    "holes": [
+     [
+      45,
+      30,
+      5.2544202249064575,
+      "top:8.08"
+     ],
+     [
+      45,
+      30,
+      0,
+      "bottom:6.99"
+     ]
+    ],
+    "tol": null,
+    "form": "mesh",
+    "same_radius": true
+   }
+  },
+  {
+   "id": "R047",
+   "group": "recovery",
+   "digest": "aa0de351c4c59115",
+   "spec": {
+    "id": "R047",
+    "group": "recovery",
+    "family": "coaxial_opposed",
+    "rotated": true,
+    "seed": 6,
+    "dims": [
+     90,
+     60,
+     40.45862816879004
+    ],
+    "holes": [
+     [
+      45,
+      30,
+      7.2907424315158815,
+      "top:10.38"
+     ],
+     [
+      45,
+      30,
+      0,
+      "bottom:11.04"
+     ]
+    ],
+    "tol": null,
+    "form": "mesh",
+    "same_radius": true
+   }
+  },
+  {
+   "id": "R048",
+   "group": "recovery",
+   "digest": "3e1d8a0bc94135bb",
+   "spec": {
+    "id": "R048",
+    "group": "recovery",
+    "family": "coaxial_opposed",
+    "rotated": false,
+    "seed": 7,
+    "dims": [
+     90,
+     60,
+     44.20167357763958
+    ],
+    "holes": [
+     [
+      45,
+      30,
+      7.57065405871224,
+      "top:11.04"
+     ],
+     [
+      45,
+      30,
+      0,
+      "bottom:11.10"
+     ]
+    ],
+    "tol": null,
+    "form": "mesh",
+    "same_radius": true
+   }
+  },
+  {
+   "id": "R049",
+   "group": "recovery",
+   "digest": "389dc993cf139397",
+   "spec": {
+    "id": "R049",
+    "group": "recovery",
+    "family": "coaxial_opposed",
+    "rotated": true,
+    "seed": 8,
+    "dims": [
+     90,
+     60,
+     28.52101079233578
+    ],
+    "holes": [
+     [
+      45,
+      30,
+      5.174489102202049,
+      "top:9.98"
+     ],
+     [
+      45,
+      30,
+      0,
+      "bottom:8.24"
+     ]
+    ],
+    "tol": null,
+    "form": "mesh",
+    "same_radius": true
+   }
+  },
+  {
+   "id": "R050",
+   "group": "recovery",
+   "digest": "9e0edde06ba5a451",
+   "spec": {
+    "id": "R050",
+    "group": "recovery",
+    "family": "coaxial_opposed",
+    "rotated": false,
+    "seed": 9,
+    "dims": [
+     90,
+     60,
+     40.24257491793473
+    ],
+    "holes": [
+     [
+      45,
+      30,
+      6.611349433582481,
+      "top:15.82"
+     ],
+     [
+      45,
+      30,
+      0,
+      "bottom:12.11"
+     ]
+    ],
+    "tol": null,
+    "form": "mesh",
+    "same_radius": true
+   }
+  },
+  {
+   "id": "R051",
+   "group": "recovery",
+   "digest": "74b7d4b45a7c32af",
+   "spec": {
+    "id": "R051",
+    "group": "recovery",
+    "family": "oriented_cloud",
+    "rotated": true,
+    "seed": 0,
+    "dims": [
+     127.75605096376137,
+     60.89114513407265,
+     24.82243549297853
+    ],
+    "holes": [
+     [
+      112.854886831497,
+      27.567983773964936,
+      8.841045793177598,
+      "bottom:14.07"
+     ],
+     [
+      18.26121492394441,
+      21.72702991291009,
+      7.9085269138530645,
+      "bottom:8.85"
+     ]
+    ],
+    "noise": 0.0,
+    "tol": 0.3,
+    "form": "points",
+    "oriented": true
+   }
+  },
+  {
+   "id": "R052",
+   "group": "recovery",
+   "digest": "78c0b3e0df035ebe",
+   "spec": {
+    "id": "R052",
+    "group": "recovery",
+    "family": "oriented_cloud",
+    "rotated": false,
+    "seed": 1,
+    "dims": [
+     85.1874770775602,
+     51.810703890150826,
+     19.3401074254615
+    ],
+    "holes": [
+     [
+      52.01007555668474,
+      16.496089137396737,
+      3.416101054913833,
+      "bottom:6.68"
+     ],
+     [
+      67.14085452945713,
+      11.86468525299268,
+      3.521800562641624,
+      "through"
+     ]
+    ],
+    "noise": 0.02,
+    "tol": 0.3,
+    "form": "points",
+    "oriented": true
+   }
+  },
+  {
+   "id": "R053",
+   "group": "recovery",
+   "digest": "6f5f1d4130a0856a",
+   "spec": {
+    "id": "R053",
+    "group": "recovery",
+    "family": "oriented_cloud",
+    "rotated": true,
+    "seed": 2,
+    "dims": [
+     80.60105825786732,
+     88.38388827481467,
+     19.918069052947992
+    ],
+    "holes": [
+     [
+      26.95892787463803,
+      71.13956067756396,
+      6.629911861906015,
+      "through"
+     ],
+     [
+      22.26697986365182,
+      40.96933367730767,
+      7.3048360803037635,
+      "bottom:9.51"
+     ],
+     [
+      51.60053992651818,
+      60.56669192000933,
+      4.404491383742016,
+      "bottom:7.53"
+     ]
+    ],
+    "noise": 0.05,
+    "tol": 0.3,
+    "form": "points",
+    "oriented": true
+   }
+  },
+  {
+   "id": "R054",
+   "group": "recovery",
+   "digest": "fc143f0f32370132",
+   "spec": {
+    "id": "R054",
+    "group": "recovery",
+    "family": "oriented_cloud",
+    "rotated": false,
+    "seed": 3,
+    "dims": [
+     89.74247844082012,
+     53.83745518638725,
+     21.564766731132302
+    ],
+    "holes": [
+     [
+      53.636932766863836,
+      36.84598053942472,
+      6.607309112126674,
+      "bottom:7.66"
+     ]
+    ],
+    "noise": 0.0,
+    "tol": 0.3,
+    "form": "points",
+    "oriented": true
+   }
+  },
+  {
+   "id": "R055",
+   "group": "recovery",
+   "digest": "ff237f9b2dfb7377",
+   "spec": {
+    "id": "R055",
+    "group": "recovery",
+    "family": "oriented_cloud",
+    "rotated": true,
+    "seed": 4,
+    "dims": [
+     136.2567748434972,
+     59.61556087001315,
+     29.014618176846376
+    ],
+    "holes": [
+     [
+      117.27379737628176,
+      28.12100930373071,
+      8.469802401011762,
+      "through"
+     ],
+     [
+      114.46529065999046,
+      49.22438044498617,
+      4.18675698720808,
+      "through"
+     ]
+    ],
+    "noise": 0.02,
+    "tol": 0.3,
+    "form": "points",
+    "oriented": true
+   }
+  },
+  {
+   "id": "R056",
+   "group": "recovery",
+   "digest": "1638b14d3431098f",
+   "spec": {
+    "id": "R056",
+    "group": "recovery",
+    "family": "oriented_cloud",
+    "rotated": false,
+    "seed": 5,
+    "dims": [
+     137.65238130777936,
+     59.80923534559421,
+     20.17996194961284
+    ],
+    "holes": [
+     [
+      126.9702203462696,
+      29.839724220793478,
+      3.307779513804281,
+      "through"
+     ],
+     [
+      80.83510127498465,
+      42.48147876723355,
+      6.788020146579775,
+      "bottom:11.98"
+     ]
+    ],
+    "noise": 0.05,
+    "tol": 0.3,
+    "form": "points",
+    "oriented": true
+   }
+  },
+  {
+   "id": "R057",
+   "group": "recovery",
+   "digest": "fd6859ac2adf8aeb",
+   "spec": {
+    "id": "R057",
+    "group": "recovery",
+    "family": "oriented_cloud",
+    "rotated": true,
+    "seed": 6,
+    "dims": [
+     117.57938982050331,
+     53.17778123245533,
+     29.075084407516584
+    ],
+    "holes": [
+     [
+      63.82940911623675,
+      25.064669601507187,
+      8.495782733131533,
+      "through"
+     ],
+     [
+      32.84209137869389,
+      13.968945021283382,
+      4.744188128552597,
+      "through"
+     ]
+    ],
+    "noise": 0.0,
+    "tol": 0.3,
+    "form": "points",
+    "oriented": true
+   }
+  },
+  {
+   "id": "R058",
+   "group": "recovery",
+   "digest": "5e3bc175a6fee13d",
+   "spec": {
+    "id": "R058",
+    "group": "recovery",
+    "family": "oriented_cloud",
+    "rotated": false,
+    "seed": 7,
+    "dims": [
+     108.84973264642007,
+     64.29738479126297,
+     35.7837964722217
+    ],
+    "holes": [
+     [
+      77.75182289861722,
+      31.58567412944432,
+      6.13086003310606,
+      "through"
+     ],
+     [
+      23.270927054324076,
+      53.23128759791975,
+      4.927510718121481,
+      "through"
+     ],
+     [
+      90.89602901207918,
+      17.71620097060241,
+      3.006927708551501,
+      "through"
+     ]
+    ],
+    "noise": 0.02,
+    "tol": 0.3,
+    "form": "points",
+    "oriented": true
+   }
+  },
+  {
+   "id": "R059",
+   "group": "recovery",
+   "digest": "4ec827788966aa86",
+   "spec": {
+    "id": "R059",
+    "group": "recovery",
+    "family": "oriented_cloud",
+    "rotated": true,
+    "seed": 8,
+    "dims": [
+     138.0379193911112,
+     86.61846313915484,
+     30.051334895104212
+    ],
+    "holes": [
+     [
+      36.01958680081436,
+      47.690134037687635,
+      3.7634381458235193,
+      "bottom:14.55"
+     ],
+     [
+      95.90884583167076,
+      21.784139366039277,
+      5.338172671939887,
+      "top:8.54"
+     ]
+    ],
+    "noise": 0.05,
+    "tol": 0.3,
+    "form": "points",
+    "oriented": true
+   }
+  },
+  {
+   "id": "R060",
+   "group": "recovery",
+   "digest": "1b95ae0e664bc5cd",
+   "spec": {
+    "id": "R060",
+    "group": "recovery",
+    "family": "oriented_cloud",
+    "rotated": false,
+    "seed": 9,
+    "dims": [
+     84.17746597600885,
+     89.46798126634152,
+     37.71499921312666
+    ],
+    "holes": [
+     [
+      65.05767569271195,
+      64.88635738338438,
+      9.448120491316292,
+      "bottom:20.95"
+     ]
+    ],
+    "noise": 0.0,
+    "tol": 0.3,
+    "form": "points",
+    "oriented": true
+   }
+  },
+  {
+   "id": "R061",
+   "group": "recovery",
+   "digest": "0e8feb2223e7cceb",
+   "spec": {
+    "id": "R061",
+    "group": "recovery",
+    "family": "oriented_cloud",
+    "rotated": true,
+    "seed": 10,
+    "dims": [
+     132.0488609787657,
+     52.62258751659564,
+     38.7124825717443
+    ],
+    "holes": [
+     [
+      39.06198353608026,
+      38.76934179822986,
+      4.085981243342342,
+      "top:12.08"
+     ]
+    ],
+    "noise": 0.02,
+    "tol": 0.3,
+    "form": "points",
+    "oriented": true
+   }
+  },
+  {
+   "id": "R062",
+   "group": "recovery",
+   "digest": "6e064823e905e4b6",
+   "spec": {
+    "id": "R062",
+    "group": "recovery",
+    "family": "oriented_cloud",
+    "rotated": false,
+    "seed": 11,
+    "dims": [
+     148.81960354270063,
+     92.41368300751914,
+     38.34440349996423
+    ],
+    "holes": [
+     [
+      61.777920891366,
+      41.66842367247344,
+      3.4283441682880653,
+      "through"
+     ]
+    ],
+    "noise": 0.05,
+    "tol": 0.3,
+    "form": "points",
+    "oriented": true
+   }
+  },
+  {
+   "id": "R063",
+   "group": "recovery",
+   "digest": "e5954cf170bf16b8",
+   "spec": {
+    "id": "R063",
+    "group": "recovery",
+    "family": "oriented_cloud",
+    "rotated": true,
+    "seed": 12,
+    "dims": [
+     104.57460658736582,
+     86.0715750985841,
+     36.40471659431937
+    ],
+    "holes": [
+     [
+      49.783299759924674,
+      29.148851149899222,
+      8.768140091935827,
+      "top:13.07"
+     ],
+     [
+      10.675095319228642,
+      58.318066761307946,
+      4.310203306377978,
+      "through"
+     ],
+     [
+      91.12808902144883,
+      19.243617262598214,
+      3.000049109992947,
+      "bottom:15.91"
+     ]
+    ],
+    "noise": 0.0,
+    "tol": 0.3,
+    "form": "points",
+    "oriented": true
+   }
+  },
+  {
+   "id": "R064",
+   "group": "recovery",
+   "digest": "233d63d6c47a6a60",
+   "spec": {
+    "id": "R064",
+    "group": "recovery",
+    "family": "oriented_cloud",
+    "rotated": false,
+    "seed": 13,
+    "dims": [
+     133.06121830268467,
+     55.47016054516645,
+     25.74967067914998
+    ],
+    "holes": [
+     [
+      59.39596761566157,
+      16.883400055120916,
+      5.87209749930787,
+      "through"
+     ]
+    ],
+    "noise": 0.02,
+    "tol": 0.3,
+    "form": "points",
+    "oriented": true
+   }
+  },
+  {
+   "id": "R065",
+   "group": "recovery",
+   "digest": "c0b00a2ddf96cf67",
+   "spec": {
+    "id": "R065",
+    "group": "recovery",
+    "family": "oriented_cloud",
+    "rotated": true,
+    "seed": 14,
+    "dims": [
+     82.98784434072039,
+     65.6124014085895,
+     36.08767806630388
+    ],
+    "holes": [
+     [
+      38.62729097408895,
+      41.96008623726387,
+      7.200152727764278,
+      "top:11.31"
+     ],
+     [
+      67.81451266997202,
+      11.70569141738046,
+      3.374380225000097,
+      "top:16.68"
+     ],
+     [
+      69.78788426252656,
+      29.086915017984285,
+      5.572382210997549,
+      "bottom:21.06"
+     ]
+    ],
+    "noise": 0.05,
+    "tol": 0.3,
+    "form": "points",
+    "oriented": true
+   }
+  },
+  {
+   "id": "R066",
+   "group": "recovery",
+   "digest": "1d26cbf4d0aae20c",
+   "spec": {
+    "id": "R066",
+    "group": "recovery",
+    "family": "oriented_cloud",
+    "rotated": false,
+    "seed": 15,
+    "dims": [
+     144.31918976353398,
+     87.76922407189761,
+     34.02658572021866
+    ],
+    "holes": [
+     [
+      79.84515448710087,
+      35.45865937897004,
+      6.901161763943911,
+      "through"
+     ],
+     [
+      109.00858522213862,
+      38.99732777403122,
+      5.4066440255893,
+      "through"
+     ],
+     [
+      32.012196307987736,
+      58.33071493217271,
+      4.63238643074251,
+      "bottom:15.92"
+     ]
+    ],
+    "noise": 0.0,
+    "tol": 0.3,
+    "form": "points",
+    "oriented": true
+   }
+  },
+  {
+   "id": "R067",
+   "group": "recovery",
+   "digest": "7e4d34c0bfd5c109",
+   "spec": {
+    "id": "R067",
+    "group": "recovery",
+    "family": "oriented_cloud",
+    "rotated": true,
+    "seed": 16,
+    "dims": [
+     103.10788594997676,
+     84.21505238641483,
+     35.00787112392932
+    ],
+    "holes": [
+     [
+      79.20607259832337,
+      26.65723403950725,
+      6.219132377274824,
+      "bottom:9.03"
+     ],
+     [
+      25.415798902626573,
+      72.16321890965304,
+      4.421248476630268,
+      "bottom:17.63"
+     ],
+     [
+      10.173552720720354,
+      67.74755656103216,
+      3.9860728595659265,
+      "bottom:14.98"
+     ]
+    ],
+    "noise": 0.02,
+    "tol": 0.3,
+    "form": "points",
+    "oriented": true
+   }
+  },
+  {
+   "id": "R068",
+   "group": "recovery",
+   "digest": "ebc0067f5eb2658f",
+   "spec": {
+    "id": "R068",
+    "group": "recovery",
+    "family": "oriented_cloud",
+    "rotated": false,
+    "seed": 17,
+    "dims": [
+     134.97588917007957,
+     65.53770832204425,
+     21.14940207996485
+    ],
+    "holes": [
+     [
+      82.25229079014468,
+      16.9434891595797,
+      8.260500754551334,
+      "through"
+     ]
+    ],
+    "noise": 0.05,
+    "tol": 0.3,
+    "form": "points",
+    "oriented": true
+   }
+  },
+  {
+   "id": "R069",
+   "group": "recovery",
+   "digest": "c871e4364b2e9ccf",
+   "spec": {
+    "id": "R069",
+    "group": "recovery",
+    "family": "oriented_cloud",
+    "rotated": true,
+    "seed": 18,
+    "dims": [
+     112.66838025930517,
+     80.72188785708799,
+     27.364964864596434
+    ],
+    "holes": [
+     [
+      29.31359234369545,
+      43.85011998727703,
+      3.688111863834877,
+      "through"
+     ],
+     [
+      51.181758053489816,
+      26.468221719613943,
+      8.716018667282992,
+      "bottom:15.01"
+     ],
+     [
+      17.93931371467867,
+      55.61897306889721,
+      3.6745841551454257,
+      "through"
+     ]
+    ],
+    "noise": 0.0,
+    "tol": 0.3,
+    "form": "points",
+    "oriented": true
+   }
+  },
+  {
+   "id": "R070",
+   "group": "recovery",
+   "digest": "456690a2bdf3ab29",
+   "spec": {
+    "id": "R070",
+    "group": "recovery",
+    "family": "oriented_cloud",
+    "rotated": false,
+    "seed": 19,
+    "dims": [
+     118.03026202863342,
+     83.37721622964435,
+     35.39606820506988
+    ],
+    "holes": [
+     [
+      56.470537217473144,
+      30.220898223741244,
+      8.955890619912509,
+      "top:13.10"
+     ],
+     [
+      23.965496420103392,
+      30.204108935198864,
+      3.3332191049290794,
+      "bottom:10.63"
+     ]
+    ],
+    "noise": 0.02,
+    "tol": 0.3,
+    "form": "points",
+    "oriented": true
+   }
+  },
+  {
+   "id": "R071",
+   "group": "recovery",
+   "digest": "1a0666ffbe43354f",
+   "spec": {
+    "id": "R071",
+    "group": "recovery",
+    "family": "unoriented_cloud",
+    "rotated": true,
+    "seed": 0,
+    "dims": [
+     110.90438619114772,
+     59.43574764787597,
+     28.868755919165558
+    ],
+    "holes": [
+     [
+      17.494553963338532,
+      29.91984602715018,
+      7.432806223050327,
+      "through"
+     ],
+     [
+      51.02745905013336,
+      40.159627864233286,
+      7.931879966385449,
+      "through"
+     ]
+    ],
+    "noise": 0.02,
+    "tol": 0.3,
+    "form": "points",
+    "oriented": false
+   }
+  },
+  {
+   "id": "R072",
+   "group": "recovery",
+   "digest": "114bda9bc4e250e8",
+   "spec": {
+    "id": "R072",
+    "group": "recovery",
+    "family": "unoriented_cloud",
+    "rotated": false,
+    "seed": 1,
+    "dims": [
+     99.79007129185248,
+     70.59223358282964,
+     21.80506341314025
+    ],
+    "holes": [
+     [
+      29.675236241244704,
+      17.640706734300412,
+      9.806462309889074,
+      "bottom:11.20"
+     ]
+    ],
+    "noise": 0.02,
+    "tol": 0.3,
+    "form": "points",
+    "oriented": false
+   }
+  },
+  {
+   "id": "R073",
+   "group": "recovery",
+   "digest": "58dd2e218c97ca2a",
+   "spec": {
+    "id": "R073",
+    "group": "recovery",
+    "family": "unoriented_cloud",
+    "rotated": true,
+    "seed": 2,
+    "dims": [
+     85.72456124828653,
+     83.3070404417958,
+     36.76291825099485
+    ],
+    "holes": [
+     [
+      23.583417967408863,
+      49.13543062644766,
+      6.115399881981505,
+      "top:20.00"
+     ],
+     [
+      44.40900810856154,
+      46.45558847495814,
+      3.2403694835693098,
+      "bottom:14.39"
+     ]
+    ],
+    "noise": 0.02,
+    "tol": 0.3,
+    "form": "points",
+    "oriented": false
+   }
+  },
+  {
+   "id": "R074",
+   "group": "recovery",
+   "digest": "a6596398f5847103",
+   "spec": {
+    "id": "R074",
+    "group": "recovery",
+    "family": "unoriented_cloud",
+    "rotated": false,
+    "seed": 3,
+    "dims": [
+     119.0245891161209,
+     57.28996333224591,
+     25.731054710259293
+    ],
+    "holes": [
+     [
+      51.432502635994034,
+      29.787199131375182,
+      8.628817214136497,
+      "bottom:14.20"
+     ],
+     [
+      73.00014937519771,
+      42.28774721168368,
+      7.590791948408413,
+      "bottom:11.89"
+     ]
+    ],
+    "noise": 0.02,
+    "tol": 0.3,
+    "form": "points",
+    "oriented": false
+   }
+  },
+  {
+   "id": "R075",
+   "group": "recovery",
+   "digest": "eb5e637f6e038b1d",
+   "spec": {
+    "id": "R075",
+    "group": "recovery",
+    "family": "unoriented_cloud",
+    "rotated": true,
+    "seed": 4,
+    "dims": [
+     139.32574481571106,
+     79.94798699006267,
+     29.79363547419232
+    ],
+    "holes": [
+     [
+      88.15823246046082,
+      49.3755721557179,
+      7.319365685189382,
+      "through"
+     ]
+    ],
+    "noise": 0.02,
+    "tol": 0.3,
+    "form": "points",
+    "oriented": false
+   }
+  },
+  {
+   "id": "R076",
+   "group": "recovery",
+   "digest": "366cd2b2fddbac4e",
+   "spec": {
+    "id": "R076",
+    "group": "recovery",
+    "family": "unoriented_cloud",
+    "rotated": false,
+    "seed": 5,
+    "dims": [
+     81.32592742678501,
+     62.476566323595776,
+     27.185268646807454
+    ],
+    "holes": [
+     [
+      68.23433834241433,
+      29.416645383445168,
+      3.7764194550249326,
+      "bottom:13.38"
+     ]
+    ],
+    "noise": 0.02,
+    "tol": 0.3,
+    "form": "points",
+    "oriented": false
+   }
+  },
+  {
+   "id": "R077",
+   "group": "recovery",
+   "digest": "9a4c8952ce4c2c23",
+   "spec": {
+    "id": "R077",
+    "group": "recovery",
+    "family": "unoriented_cloud",
+    "rotated": true,
+    "seed": 6,
+    "dims": [
+     82.0760019727969,
+     76.95341714325244,
+     36.4612319718024
+    ],
+    "holes": [
+     [
+      33.05322905581257,
+      54.76802268452855,
+      9.125997702222884,
+      "through"
+     ]
+    ],
+    "noise": 0.02,
+    "tol": 0.3,
+    "form": "points",
+    "oriented": false
+   }
+  },
+  {
+   "id": "R078",
+   "group": "recovery",
+   "digest": "ac32b4694682844d",
+   "spec": {
+    "id": "R078",
+    "group": "recovery",
+    "family": "unoriented_cloud",
+    "rotated": false,
+    "seed": 7,
+    "dims": [
+     80.92475433550368,
+     91.23116866282547,
+     28.30199283339978
+    ],
+    "holes": [
+     [
+      43.170118477877764,
+      70.44913574181729,
+      4.6292729295039035,
+      "top:13.27"
+     ]
+    ],
+    "noise": 0.02,
+    "tol": 0.3,
+    "form": "points",
+    "oriented": false
+   }
+  },
+  {
+   "id": "R079",
+   "group": "recovery",
+   "digest": "40d5fb2a34deb31c",
+   "spec": {
+    "id": "R079",
+    "group": "recovery",
+    "family": "unoriented_cloud",
+    "rotated": true,
+    "seed": 8,
+    "dims": [
+     133.40441218247844,
+     75.4811613365638,
+     20.787817231750218
+    ],
+    "holes": [
+     [
+      85.98123987556846,
+      39.587920030688494,
+      9.57052050498358,
+      "top:7.43"
+     ],
+     [
+      43.205160942265785,
+      50.27020175143616,
+      6.337891087083319,
+      "top:10.88"
+     ]
+    ],
+    "noise": 0.02,
+    "tol": 0.3,
+    "form": "points",
+    "oriented": false
+   }
+  },
+  {
+   "id": "R080",
+   "group": "recovery",
+   "digest": "e1188c72870304b4",
+   "spec": {
+    "id": "R080",
+    "group": "recovery",
+    "family": "unoriented_cloud",
+    "rotated": false,
+    "seed": 9,
+    "dims": [
+     113.21832212259866,
+     62.249058358647964,
+     20.989653361967964
+    ],
+    "holes": [
+     [
+      18.73243065437643,
+      37.91432218904029,
+      8.484721641556948,
+      "top:8.62"
+     ]
+    ],
+    "noise": 0.02,
+    "tol": 0.3,
+    "form": "points",
+    "oriented": false
+   }
+  },
+  {
+   "id": "R081",
+   "group": "recovery",
+   "digest": "9f6b75c48a677e01",
+   "spec": {
+    "id": "R081",
+    "group": "recovery",
+    "family": "out_of_scope",
+    "shape": "disc",
+    "seed": 0,
+    "rotated": false,
+    "dims": [
+     80,
+     50,
+     30
+    ],
+    "holes": [],
+    "tol": null,
+    "form": "mesh"
+   }
+  },
+  {
+   "id": "R082",
+   "group": "recovery",
+   "digest": "66d884a2cecb3ad8",
+   "spec": {
+    "id": "R082",
+    "group": "recovery",
+    "family": "out_of_scope",
+    "shape": "sphere",
+    "seed": 1,
+    "rotated": false,
+    "dims": [
+     80,
+     50,
+     30
+    ],
+    "holes": [],
+    "tol": null,
+    "form": "mesh"
+   }
+  },
+  {
+   "id": "R083",
+   "group": "recovery",
+   "digest": "c3eec31d272c9d17",
+   "spec": {
+    "id": "R083",
+    "group": "recovery",
+    "family": "out_of_scope",
+    "shape": "l_shape",
+    "seed": 2,
+    "rotated": false,
+    "dims": [
+     80,
+     50,
+     30
+    ],
+    "holes": [],
+    "tol": null,
+    "form": "mesh"
+   }
+  },
+  {
+   "id": "R084",
+   "group": "recovery",
+   "digest": "2e9396a07023fb1c",
+   "spec": {
+    "id": "R084",
+    "group": "recovery",
+    "family": "out_of_scope",
+    "shape": "cavity",
+    "seed": 3,
+    "rotated": false,
+    "dims": [
+     80,
+     50,
+     30
+    ],
+    "holes": [],
+    "tol": null,
+    "form": "mesh"
+   }
+  },
+  {
+   "id": "R085",
+   "group": "recovery",
+   "digest": "55945e572726769f",
+   "spec": {
+    "id": "R085",
+    "group": "recovery",
+    "family": "out_of_scope",
+    "shape": "disc",
+    "seed": 4,
+    "rotated": false,
+    "dims": [
+     80,
+     50,
+     30
+    ],
+    "holes": [],
+    "tol": null,
+    "form": "mesh"
+   }
+  },
+  {
+   "id": "R086",
+   "group": "recovery",
+   "digest": "4f2950bbe20bef52",
+   "spec": {
+    "id": "R086",
+    "group": "recovery",
+    "family": "out_of_scope",
+    "shape": "sphere",
+    "seed": 5,
+    "rotated": false,
+    "dims": [
+     80,
+     50,
+     30
+    ],
+    "holes": [],
+    "tol": null,
+    "form": "mesh"
+   }
+  },
+  {
+   "id": "R087",
+   "group": "recovery",
+   "digest": "8b24df4e2e1be37f",
+   "spec": {
+    "id": "R087",
+    "group": "recovery",
+    "family": "out_of_scope",
+    "shape": "l_shape",
+    "seed": 6,
+    "rotated": false,
+    "dims": [
+     80,
+     50,
+     30
+    ],
+    "holes": [],
+    "tol": null,
+    "form": "mesh"
+   }
+  },
+  {
+   "id": "R088",
+   "group": "recovery",
+   "digest": "e79485411d74b50f",
+   "spec": {
+    "id": "R088",
+    "group": "recovery",
+    "family": "out_of_scope",
+    "shape": "cavity",
+    "seed": 7,
+    "rotated": false,
+    "dims": [
+     80,
+     50,
+     30
+    ],
+    "holes": [],
+    "tol": null,
+    "form": "mesh"
+   }
+  },
+  {
+   "id": "R089",
+   "group": "recovery",
+   "digest": "9618274f3966dba4",
+   "spec": {
+    "id": "R089",
+    "group": "recovery",
+    "family": "out_of_scope",
+    "shape": "disc",
+    "seed": 8,
+    "rotated": false,
+    "dims": [
+     80,
+     50,
+     30
+    ],
+    "holes": [],
+    "tol": null,
+    "form": "mesh"
+   }
+  },
+  {
+   "id": "R090",
+   "group": "recovery",
+   "digest": "d2b4ba39d404b3f1",
+   "spec": {
+    "id": "R090",
+    "group": "recovery",
+    "family": "out_of_scope",
+    "shape": "l_shape",
+    "seed": 9,
+    "rotated": false,
+    "dims": [
+     80,
+     50,
+     30
+    ],
+    "holes": [],
+    "tol": null,
+    "form": "mesh"
+   }
+  },
+  {
+   "id": "R091",
+   "group": "recovery",
+   "digest": "4ba3806a46b800b3",
+   "spec": {
+    "id": "R091",
+    "group": "recovery",
+    "family": "small_feature",
+    "rotated": true,
+    "seed": 0,
+    "dims": [
+     100,
+     60,
+     20
+    ],
+    "holes": [
+     [
+      67.7229315590858,
+      36.10110578120623,
+      1.1040163567577301,
+      "through"
+     ]
+    ],
+    "tol": null,
+    "form": "mesh"
+   }
+  },
+  {
+   "id": "R092",
+   "group": "recovery",
+   "digest": "12925dd4d3bc8aca",
+   "spec": {
+    "id": "R092",
+    "group": "recovery",
+    "family": "small_feature",
+    "rotated": false,
+    "seed": 1,
+    "dims": [
+     100,
+     60,
+     20
+    ],
+    "holes": [
+     [
+      69.81516361496722,
+      31.474037556091723,
+      0.683888140893563,
+      "through"
+     ]
+    ],
+    "tol": null,
+    "form": "mesh"
+   }
+  },
+  {
+   "id": "R093",
+   "group": "recovery",
+   "digest": "a959e27eba2dfcd7",
+   "spec": {
+    "id": "R093",
+    "group": "recovery",
+    "family": "small_feature",
+    "rotated": true,
+    "seed": 2,
+    "dims": [
+     100,
+     60,
+     20
+    ],
+    "holes": [
+     [
+      68.71105430723486,
+      28.016857123812347,
+      1.3435821815304572,
+      "through"
+     ]
+    ],
+    "tol": null,
+    "form": "mesh"
+   }
+  },
+  {
+   "id": "R094",
+   "group": "recovery",
+   "digest": "4e74f28aaf3c43ad",
+   "spec": {
+    "id": "R094",
+    "group": "recovery",
+    "family": "small_feature",
+    "rotated": false,
+    "seed": 3,
+    "dims": [
+     100,
+     60,
+     20
+    ],
+    "holes": [
+     [
+      26.914175407279288,
+      27.654636060005757,
+      1.090288558345534,
+      "through"
+     ]
+    ],
+    "tol": null,
+    "form": "mesh"
+   }
+  },
+  {
+   "id": "R095",
+   "group": "recovery",
+   "digest": "2627df2cbcde73a3",
+   "spec": {
+    "id": "R095",
+    "group": "recovery",
+    "family": "small_feature",
+    "rotated": true,
+    "seed": 4,
+    "dims": [
+     100,
+     60,
+     20
+    ],
+    "holes": [
+     [
+      62.16385212990109,
+      31.99139847057002,
+      1.1931395509538227,
+      "through"
+     ]
+    ],
+    "tol": null,
+    "form": "mesh"
+   }
+  },
+  {
+   "id": "R096",
+   "group": "recovery",
+   "digest": "908a28586efddfff",
+   "spec": {
+    "id": "R096",
+    "group": "recovery",
+    "family": "small_feature",
+    "rotated": false,
+    "seed": 5,
+    "dims": [
+     100,
+     60,
+     20
+    ],
+    "holes": [
+     [
+      74.09214200936896,
+      37.143870790446606,
+      1.4618254979217173,
+      "through"
+     ]
+    ],
+    "tol": null,
+    "form": "mesh"
+   }
+  },
+  {
+   "id": "R097",
+   "group": "recovery",
+   "digest": "c04f24fbac9a09d3",
+   "spec": {
+    "id": "R097",
+    "group": "recovery",
+    "family": "small_feature",
+    "rotated": true,
+    "seed": 6,
+    "dims": [
+     100,
+     60,
+     20
+    ],
+    "holes": [
+     [
+      25.991270034520692,
+      30.36840885630056,
+      1.38581022042403,
+      "through"
+     ]
+    ],
+    "tol": null,
+    "form": "mesh"
+   }
+  },
+  {
+   "id": "R098",
+   "group": "recovery",
+   "digest": "44d4b8b189d75cdd",
+   "spec": {
+    "id": "R098",
+    "group": "recovery",
+    "family": "small_feature",
+    "rotated": false,
+    "seed": 7,
+    "dims": [
+     100,
+     60,
+     20
+    ],
+    "holes": [
+     [
+      59.58742701848995,
+      28.58544601717663,
+      1.5147680934908119,
+      "through"
+     ]
+    ],
+    "tol": null,
+    "form": "mesh"
+   }
+  },
+  {
+   "id": "R099",
+   "group": "recovery",
+   "digest": "1cb4207a7286497d",
+   "spec": {
+    "id": "R099",
+    "group": "recovery",
+    "family": "small_feature",
+    "rotated": true,
+    "seed": 8,
+    "dims": [
+     100,
+     60,
+     20
+    ],
+    "holes": [
+     [
+      71.29693523940395,
+      38.68392773730644,
+      0.8703155860299892,
+      "through"
+     ]
+    ],
+    "tol": null,
+    "form": "mesh"
+   }
+  },
+  {
+   "id": "R100",
+   "group": "recovery",
+   "digest": "6ff1615ce814079e",
+   "spec": {
+    "id": "R100",
+    "group": "recovery",
+    "family": "small_feature",
+    "rotated": false,
+    "seed": 9,
+    "dims": [
+     100,
+     60,
+     20
+    ],
+    "holes": [
+     [
+      55.43342871248836,
+      20.406330296201983,
+      0.6347791680740918,
+      "through"
+     ]
+    ],
+    "tol": null,
+    "form": "mesh"
+   }
+  },
+  {
+   "id": "B001",
+   "group": "bim",
+   "digest": "70f6609f98b68a3e",
+   "spec": {
+    "id": "B001",
+    "group": "bim",
+    "kind": "opening_outside",
+    "length": 6000,
+    "opening": "window",
+    "offset": 30.0,
+    "width": 900
+   }
+  },
+  {
+   "id": "B002",
+   "group": "bim",
+   "digest": "159bf5ad67d96e40",
+   "spec": {
+    "id": "B002",
+    "group": "bim",
+    "kind": "opening_outside",
+    "length": 6000,
+    "opening": "door",
+    "offset": 50.0,
+    "width": 800
+   }
+  },
+  {
+   "id": "B003",
+   "group": "bim",
+   "digest": "0568367ca0d46fe9",
+   "spec": {
+    "id": "B003",
+    "group": "bim",
+    "kind": "opening_outside",
+    "length": 6000,
+    "opening": "door",
+    "offset": 30.0,
+    "width": 800
+   }
+  },
+  {
+   "id": "B004",
+   "group": "bim",
+   "digest": "ed83e1ea90ef8a7d",
+   "spec": {
+    "id": "B004",
+    "group": "bim",
+    "kind": "opening_outside",
+    "length": 3000,
+    "opening": "window",
+    "offset": 30.0,
+    "width": 1200
+   }
+  },
+  {
+   "id": "B005",
+   "group": "bim",
+   "digest": "e1dc541ae444f314",
+   "spec": {
+    "id": "B005",
+    "group": "bim",
+    "kind": "opening_outside",
+    "length": 3000,
+    "opening": "door",
+    "offset": 25.0,
+    "width": 1200
+   }
+  },
+  {
+   "id": "B006",
+   "group": "bim",
+   "digest": "14d7ba58c234261b",
+   "spec": {
+    "id": "B006",
+    "group": "bim",
+    "kind": "opening_outside",
+    "length": 3000,
+    "opening": "window",
+    "offset": 25.0,
+    "width": 1200
+   }
+  },
+  {
+   "id": "B007",
+   "group": "bim",
+   "digest": "bbcec33cc9d1dd8d",
+   "spec": {
+    "id": "B007",
+    "group": "bim",
+    "kind": "opening_outside",
+    "length": 8000,
+    "opening": "window",
+    "offset": -2.0,
+    "width": 800
+   }
+  },
+  {
+   "id": "B008",
+   "group": "bim",
+   "digest": "571a6eddfb7b81bf",
+   "spec": {
+    "id": "B008",
+    "group": "bim",
+    "kind": "opening_outside",
+    "length": 8000,
+    "opening": "door",
+    "offset": 100.0,
+    "width": 1200
+   }
+  },
+  {
+   "id": "B009",
+   "group": "bim",
+   "digest": "d36859ea34413027",
+   "spec": {
+    "id": "B009",
+    "group": "bim",
+    "kind": "opening_outside",
+    "length": 6000,
+    "opening": "window",
+    "offset": 30.0,
+    "width": 800
+   }
+  },
+  {
+   "id": "B010",
+   "group": "bim",
+   "digest": "846e192c15fb7051",
+   "spec": {
+    "id": "B010",
+    "group": "bim",
+    "kind": "opening_outside",
+    "length": 12000,
+    "opening": "door",
+    "offset": 25.0,
+    "width": 1000
+   }
+  },
+  {
+   "id": "B011",
+   "group": "bim",
+   "digest": "96966ecec170bfe7",
+   "spec": {
+    "id": "B011",
+    "group": "bim",
+    "kind": "protected",
+    "new_height": 3.6,
+    "length": 4000
+   }
+  },
+  {
+   "id": "B012",
+   "group": "bim",
+   "digest": "c04055fd08a123d4",
+   "spec": {
+    "id": "B012",
+    "group": "bim",
+    "kind": "protected",
+    "new_height": 3.6,
+    "length": 9000
+   }
+  },
+  {
+   "id": "B013",
+   "group": "bim",
+   "digest": "59c9f2f197448587",
+   "spec": {
+    "id": "B013",
+    "group": "bim",
+    "kind": "protected",
+    "new_height": 3.4,
+    "length": 9000
+   }
+  },
+  {
+   "id": "B014",
+   "group": "bim",
+   "digest": "39a0e8f5c344970e",
+   "spec": {
+    "id": "B014",
+    "group": "bim",
+    "kind": "protected",
+    "new_height": 3.6,
+    "length": 6000
+   }
+  },
+  {
+   "id": "B015",
+   "group": "bim",
+   "digest": "51896ed66b24ca9a",
+   "spec": {
+    "id": "B015",
+    "group": "bim",
+    "kind": "protected",
+    "new_height": 2.8,
+    "length": 9000
+   }
+  },
+  {
+   "id": "B016",
+   "group": "bim",
+   "digest": "eb1b3f0c2878f581",
+   "spec": {
+    "id": "B016",
+    "group": "bim",
+    "kind": "protected",
+    "new_height": 2.4,
+    "length": 4000
+   }
+  },
+  {
+   "id": "B017",
+   "group": "bim",
+   "digest": "35b8057962df601c",
+   "spec": {
+    "id": "B017",
+    "group": "bim",
+    "kind": "protected",
+    "new_height": 3.6,
+    "length": 4000
+   }
+  },
+  {
+   "id": "B018",
+   "group": "bim",
+   "digest": "a0fead33aa15419e",
+   "spec": {
+    "id": "B018",
+    "group": "bim",
+    "kind": "protected",
+    "new_height": 3.6,
+    "length": 4000
+   }
+  },
+  {
+   "id": "B019",
+   "group": "bim",
+   "digest": "814f133260cbd016",
+   "spec": {
+    "id": "B019",
+    "group": "bim",
+    "kind": "protected",
+    "new_height": 2.6,
+    "length": 9000
+   }
+  },
+  {
+   "id": "B020",
+   "group": "bim",
+   "digest": "2195bb0771c5c078",
+   "spec": {
+    "id": "B020",
+    "group": "bim",
+    "kind": "protected",
+    "new_height": 2.6,
+    "length": 4000
+   }
+  },
+  {
+   "id": "B021",
+   "group": "bim",
+   "digest": "2c9d45e19a507fa8",
+   "spec": {
+    "id": "B021",
+    "group": "bim",
+    "kind": "locked",
+    "depth": 6500,
+    "move": 0.25,
+    "side": "south"
+   }
+  },
+  {
+   "id": "B022",
+   "group": "bim",
+   "digest": "95d3d75be6417fd4",
+   "spec": {
+    "id": "B022",
+    "group": "bim",
+    "kind": "locked",
+    "depth": 5000,
+    "move": 0.1,
+    "side": "north"
+   }
+  },
+  {
+   "id": "B023",
+   "group": "bim",
+   "digest": "a535fd8db5a4a60c",
+   "spec": {
+    "id": "B023",
+    "group": "bim",
+    "kind": "locked",
+    "depth": 6500,
+    "move": 0.75,
+    "side": "south"
+   }
+  },
+  {
+   "id": "B024",
+   "group": "bim",
+   "digest": "b2154c881ec3133b",
+   "spec": {
+    "id": "B024",
+    "group": "bim",
+    "kind": "locked",
+    "depth": 3000,
+    "move": -0.3,
+    "side": "north"
+   }
+  },
+  {
+   "id": "B025",
+   "group": "bim",
+   "digest": "542cec2def9fd995",
+   "spec": {
+    "id": "B025",
+    "group": "bim",
+    "kind": "locked",
+    "depth": 5000,
+    "move": 0.75,
+    "side": "south"
+   }
+  },
+  {
+   "id": "B026",
+   "group": "bim",
+   "digest": "f0669ee0b87bb182",
+   "spec": {
+    "id": "B026",
+    "group": "bim",
+    "kind": "locked",
+    "depth": 6500,
+    "move": 0.1,
+    "side": "north"
+   }
+  },
+  {
+   "id": "B027",
+   "group": "bim",
+   "digest": "07ca0e22f7a28a1b",
+   "spec": {
+    "id": "B027",
+    "group": "bim",
+    "kind": "locked",
+    "depth": 5000,
+    "move": 0.5,
+    "side": "south"
+   }
+  },
+  {
+   "id": "B028",
+   "group": "bim",
+   "digest": "ba3ae04008b816e8",
+   "spec": {
+    "id": "B028",
+    "group": "bim",
+    "kind": "locked",
+    "depth": 6500,
+    "move": 0.5,
+    "side": "north"
+   }
+  },
+  {
+   "id": "B029",
+   "group": "bim",
+   "digest": "3cec141c405740b2",
+   "spec": {
+    "id": "B029",
+    "group": "bim",
+    "kind": "locked",
+    "depth": 6500,
+    "move": -0.3,
+    "side": "south"
+   }
+  },
+  {
+   "id": "B030",
+   "group": "bim",
+   "digest": "a27da4c2edf9cf53",
+   "spec": {
+    "id": "B030",
+    "group": "bim",
+    "kind": "locked",
+    "depth": 4000,
+    "move": 0.25,
+    "side": "north"
+   }
+  },
+  {
+   "id": "B031",
+   "group": "bim",
+   "digest": "c29cec296921843c",
+   "spec": {
+    "id": "B031",
+    "group": "bim",
+    "kind": "stale",
+    "behind": 2,
+    "value": 3.1
+   }
+  },
+  {
+   "id": "B032",
+   "group": "bim",
+   "digest": "f94508615032ff5e",
+   "spec": {
+    "id": "B032",
+    "group": "bim",
+    "kind": "stale",
+    "behind": 3,
+    "value": 2.7
+   }
+  },
+  {
+   "id": "B033",
+   "group": "bim",
+   "digest": "783b4bc4f0a8a62d",
+   "spec": {
+    "id": "B033",
+    "group": "bim",
+    "kind": "stale",
+    "behind": 3,
+    "value": 2.5
+   }
+  },
+  {
+   "id": "B034",
+   "group": "bim",
+   "digest": "5aec9ed4204d1271",
+   "spec": {
+    "id": "B034",
+    "group": "bim",
+    "kind": "stale",
+    "behind": 3,
+    "value": 3.1
+   }
+  },
+  {
+   "id": "B035",
+   "group": "bim",
+   "digest": "52640b1058236868",
+   "spec": {
+    "id": "B035",
+    "group": "bim",
+    "kind": "stale",
+    "behind": 3,
+    "value": 2.5
+   }
+  },
+  {
+   "id": "B036",
+   "group": "bim",
+   "digest": "b3942435548323d3",
+   "spec": {
+    "id": "B036",
+    "group": "bim",
+    "kind": "stale",
+    "behind": 2,
+    "value": 2.7
+   }
+  },
+  {
+   "id": "B037",
+   "group": "bim",
+   "digest": "9439f34bfa230b5f",
+   "spec": {
+    "id": "B037",
+    "group": "bim",
+    "kind": "stale",
+    "behind": 3,
+    "value": 3.1
+   }
+  },
+  {
+   "id": "B038",
+   "group": "bim",
+   "digest": "ce1cdc4b6415e0bc",
+   "spec": {
+    "id": "B038",
+    "group": "bim",
+    "kind": "stale",
+    "behind": 2,
+    "value": 3.1
+   }
+  },
+  {
+   "id": "B039",
+   "group": "bim",
+   "digest": "36539e8118838147",
+   "spec": {
+    "id": "B039",
+    "group": "bim",
+    "kind": "stale",
+    "behind": 3,
+    "value": 3.1
+   }
+  },
+  {
+   "id": "B040",
+   "group": "bim",
+   "digest": "ede4b7a247aea6e4",
+   "spec": {
+    "id": "B040",
+    "group": "bim",
+    "kind": "stale",
+    "behind": 1,
+    "value": 2.7
+   }
+  },
+  {
+   "id": "B041",
+   "group": "bim",
+   "digest": "f6fb9de9576086a7",
+   "spec": {
+    "id": "B041",
+    "group": "bim",
+    "kind": "recovery",
+    "height": 2.5,
+    "thickness": 150
+   }
+  },
+  {
+   "id": "B042",
+   "group": "bim",
+   "digest": "c167462ae8ae1a27",
+   "spec": {
+    "id": "B042",
+    "group": "bim",
+    "kind": "recovery",
+    "height": 2.8,
+    "thickness": 150
+   }
+  },
+  {
+   "id": "B043",
+   "group": "bim",
+   "digest": "3c3f7fae7ccee686",
+   "spec": {
+    "id": "B043",
+    "group": "bim",
+    "kind": "recovery",
+    "height": 3.3,
+    "thickness": 300
+   }
+  },
+  {
+   "id": "B044",
+   "group": "bim",
+   "digest": "b7e25ad979f98857",
+   "spec": {
+    "id": "B044",
+    "group": "bim",
+    "kind": "recovery",
+    "height": 2.5,
+    "thickness": 300
+   }
+  },
+  {
+   "id": "B045",
+   "group": "bim",
+   "digest": "05b1fdbfd0463ce9",
+   "spec": {
+    "id": "B045",
+    "group": "bim",
+    "kind": "recovery",
+    "height": 2.5,
+    "thickness": 200
+   }
+  },
+  {
+   "id": "B046",
+   "group": "bim",
+   "digest": "74cbfad081e86c0f",
+   "spec": {
+    "id": "B046",
+    "group": "bim",
+    "kind": "recovery",
+    "height": 2.5,
+    "thickness": 150
+   }
+  },
+  {
+   "id": "B047",
+   "group": "bim",
+   "digest": "3381d552a1c2d1e9",
+   "spec": {
+    "id": "B047",
+    "group": "bim",
+    "kind": "recovery",
+    "height": 2.5,
+    "thickness": 200
+   }
+  },
+  {
+   "id": "B048",
+   "group": "bim",
+   "digest": "31cdaa4e30adb89c",
+   "spec": {
+    "id": "B048",
+    "group": "bim",
+    "kind": "recovery",
+    "height": 2.5,
+    "thickness": 200
+   }
+  },
+  {
+   "id": "B049",
+   "group": "bim",
+   "digest": "dfca121720dde060",
+   "spec": {
+    "id": "B049",
+    "group": "bim",
+    "kind": "recovery",
+    "height": 2.5,
+    "thickness": 300
+   }
+  },
+  {
+   "id": "B050",
+   "group": "bim",
+   "digest": "ebeff4ffb368f9d1",
+   "spec": {
+    "id": "B050",
+    "group": "bim",
+    "kind": "recovery",
+    "height": 3.3,
+    "thickness": 200
+   }
+  }
+ ]
+}

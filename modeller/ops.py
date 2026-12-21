@@ -253,16 +253,29 @@ def move_objects(m: Model, a: dict, S: Session):
 
 @op("define_material", "Define material")
 def define_material(m: Model, a: dict, S: Session):
-    """Name a material and give it a display colour (``#rrggbb``). Objects point at a material by name (``set_object``); the viewer paints them in its colour."""
+    """Name a material and give it a display colour (``#rrggbb``). Objects and bodies point at a material by name (``set_object``, ``set_body``); the viewer paints
+    them in its colour. Optional, used by the game export: ``opacity`` (0 to 1, default 1) and ``emissive`` (``#rrggbb``, a colour the material glows with)."""
     name = str(_req(a, "name")).strip()
     colour = str(_req(a, "colour")).strip()
+
+    def hexed(c: str) -> str:
+        if len(c) != 7 or c[0] != "#" or any(x not in "0123456789abcdefABCDEF" for x in c[1:]):
+            raise ModellerError("a colour is written #rrggbb, for example #F4B400")
+        return c.upper()
     if not name or len(name) > 80:
         raise ModellerError("a material needs a name of 1 to 80 characters")
-    if len(colour) != 7 or colour[0] != "#" or any(c not in "0123456789abcdefABCDEF" for c in colour[1:]):
-        raise ModellerError("a colour is written #rrggbb, for example #F4B400")
+    spec: dict[str, Any] = {"colour": hexed(colour)}
+    if a.get("opacity") is not None:
+        opacity = finite(a["opacity"], "opacity")
+        if not 0.0 <= opacity <= 1.0:
+            raise ModellerError("opacity is between 0 (invisible) and 1 (solid)")
+        if opacity != 1.0:
+            spec["opacity"] = opacity
+    if a.get("emissive") is not None:
+        spec["emissive"] = hexed(str(a["emissive"]).strip())
     if name not in m.d["materials"] and len(m.d["materials"]) >= 200:
         raise ModellerError("a model holds at most 200 materials")
-    m.d["materials"][name] = {"colour": colour.upper()}
+    m.d["materials"][name] = spec
     return {"material": name}
 
 

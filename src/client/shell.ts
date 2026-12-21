@@ -15,6 +15,7 @@ import { exportDialog, importDialog } from "./interchange.js";
 import { familiesDialog, issueDialog, levelsDialog, newReportDialog, reportDialog } from "./project_ui.js";
 import { optimizeDialog, scriptsDialog, stairDesignDialog } from "./parametric_ui.js";
 import { reconstructDialog } from "./reconstruct_ui.js";
+import { recoverFeaturesDialog } from "./recon_features_ui.js";
 import { propertiesDialog, recoverDialog } from "./project_dialogs.js";
 import { appearanceDialog, arrayDialog, releaseArray, modifierDialog, ensureClean, newProjectDialog, numberPrompt, openProjectDialog, reviewDialog } from "./dialogs.js";
 import { moveReferenceDialog, deleteReferenceTree, referencePlaneDialog } from "./reference_ui.js";
@@ -514,7 +515,8 @@ export class Shell {
           T("scripts", "Scripts", "table", !!store.project, { run: () => { void scriptsDialog(store); }, note: "Python computations on a copy of the model: versioned, isolated, applied only through a reviewed proposal" }),
           T("optimize", "Optimize", "table", !!store.project, { run: () => { void optimizeDialog(store); }, note: "Search a family's parameters against formula objectives and constraints" }),
           T("stairdesign", "Stair design", "stair", !!store.project, { run: () => stairDesignDialog(store), note: "Preview a stair's risers, treads and flights from the rise and the rules" }),
-          T("reconstruct", "Reconstruct", "plan", !!store.project, { run: () => { void reconstructDialog(store); }, note: "Read a dimensioned plan (image, PDF or drawing) into walls, openings and rooms, check it over the source, then generate" })]];
+          T("reconstruct", "Reconstruct", "plan", !!store.project, { run: () => { void reconstructDialog(store); }, note: "Read a dimensioned plan (image, PDF or drawing) into walls, openings and rooms, check it over the source, then generate" }),
+          T("recoverfeatures", "Recover features", "table", true, { run: () => { void recoverFeaturesDialog(store); }, note: "Read a mesh or point list into an editable extrusion with holes, compare the rebuilt part with the input, then add it to a Modeller model" })]];
       case "Annotate": return [[
         T("line", "Line", "line", kind === "drawing", { tool: "line" }),
         T("polyline", "Polyline", "polyline", kind === "drawing", { tool: "polyline" }),

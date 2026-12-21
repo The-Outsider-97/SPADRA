@@ -60,6 +60,15 @@ Line patterns carry the meaning, not only colour: solid centre line = as drawn, 
 
 The preview of a plan taken from a drawing of this project is now fitted to the whole plan. It used to start at the origin and could show only a strip of it.
 
+## Recover construction features from a mesh or points
+
+Model → **Recover features** reads an OBJ mesh or an XYZ point list (`x y z`, optionally `nx ny nz`), finds planes and cylinders, and proposes an editable part: a footprint extruded between two parallel faces, with through and blind holes. Choose the file's unit; leave the tolerance empty to use 0.2 % of the part's size.
+
+- **Observed** are the planes and cylinders that were measured. **Candidate** is the proposed part. **Validated** means the part was rebuilt and compared with your input (distance, left-over points, IoU for a closed mesh) and passed. **Accepted** means you pressed Accept and it was added to the Modeller model you chose, as one undo step there.
+- Separate pieces are joined only when the evidence says they are one surface; pieces that were kept apart are listed with the other reading.
+- Anything it cannot model (bosses, cavities, slanted holes, curved walls) is listed under *Not modelled*, with the reason. Holes smaller than the point spacing cannot be seen.
+- The same shape is not proof of how the part was drawn.
+
 ## When a split is refused
 
 If the kernel refuses a **Split** (typically a cutting plane that passes within about 10 nanometres of a corner, which would leave a sliver triangle), the dialog now says why in plain words. If moving the plane by at most 0.1 mm makes the cut pass every check on a copy of your model, it shows the exact size of that move and an **Apply with this repair** button. Nothing changes until you press it, and it is one undo step. If no safe repair exists the dialog says so and the project is untouched.

@@ -7,7 +7,7 @@ from typing import Any
 
 from ..tools.errors import BadRequest, Conflict, NotFound
 from ..tools.server import Request, Response, Router, created, file_response
-from ..tools.validation import boolean, choice, integer, text
+from ..tools.validation import boolean, choice, integer, number, text
 from .app import SpadraApp
 from . import impact as IM
 from . import design_spec as DSP
@@ -1322,6 +1322,79 @@ def reconstruct_run(app: SpadraApp, req: Request) -> Any:
         return RC.run(source, body.get("options"), body.get("corrections"), project=project)
 
 
+def _feature_units(app: SpadraApp, body: dict) -> tuple[str, str]:
+    unit = choice(body.get("unit", "mm"), ("mm", "cm", "m", "in", "ft"), "unit")
+    default = app.project.manifest["unit"] if getattr(app, "project", None) else "mm"
+    return unit, choice(body.get("model_unit", default if default in ("mm", "cm", "m", "in", "ft") else "mm"), ("mm", "cm", "m", "in", "ft"), "model_unit")
+
+
+@router.route("POST", "/api/reconstruct/features/analyze")
+def reconstruct_features_analyze(app: SpadraApp, req: Request) -> Any:
+    """Recover construction features from a ``source`` (``{kind: mesh, vertices, faces}`` or ``{kind: points, points, normals?, normals_oriented?}``): the observed planes and cylinders with
+    their residuals, how disconnected regions were (and were not) associated, an editable *candidate* (footprint, extrusion, holes) and what is unsupported. Unless ``validate`` is false the
+    candidate is rebuilt on a scratch model and compared with the input (Chamfer, Hausdorff, IoU) and only then reported as ``validated``. Read-only: nothing is added to any model."""
+    from . import recon_features as RF
+    from .modeller import recon_apply as RA
+    body = req.json()
+    unit, model_unit = _feature_units(app, body)
+    tol = body.get("tolerance")
+    out = RF.analyze(body.get("source"), unit=unit, model_unit=model_unit, tolerance=None if tol is None else number(tol, "tolerance", 1e-9, 1e9), seed=integer(body.get("seed", 0), "seed", 0, 2**31),
+                     time_budget=number(body.get("time_budget", 30), "time_budget", 1.0, 120.0))
+    if out["candidate"] is not None and boolean(body.get("validate", True), "validate"):
+        out["validation"] = RA.validate(out["candidate"], body["source"], unit=unit, model_unit=model_unit, tolerance=out["tolerance"], seed=integer(body.get("seed", 0), "seed", 0, 2**31))
+        out["candidate"]["state"] = out["validation"]["state"]
+    return out
+
+
+@router.route("POST", "/api/reconstruct/features/preview")
+def reconstruct_features_preview(app: SpadraApp, req: Request) -> Any:
+    """The mesh a candidate would build (for an overlay), made on a scratch model. Read-only."""
+    from .modeller import recon_apply as RA
+    from .modeller.errors import ModellerError
+    body = req.json()
+    _, model_unit = _feature_units(app, body)
+    try:
+        S, made = RA.build(body.get("candidate"), model_unit)
+    except ModellerError as exc:
+        raise BadRequest(str(exc), details=getattr(exc, "details", None))
+    v, tri = RA.body_triangles(S, made["body"])
+    return {"vertices": v.tolist(), "triangles": tri.tolist(), "unit": model_unit, "holes": made["holes"]}
+
+
+@router.route("POST", "/api/reconstruct/features/accept")
+def reconstruct_features_accept(app: SpadraApp, req: Request) -> Any:
+    """Add an accepted candidate to a Modeller session as one atomic, undoable operation (``expected_revision`` is required). The candidate is rebuilt and compared with its ``source`` again
+    on the server, so a client cannot mark a candidate validated by saying so; without a ``source`` the caller must say ``accept_unvalidated`` and the state recorded is ``accepted`` only."""
+    from . import recon_features as RF
+    from .modeller import recon_apply as RA
+    from .modeller.errors import ModellerConflict, ModellerError
+    body = req.json()
+    unit, _ = _feature_units(app, body)
+    sid = text(body.get("session"), "session", 80)
+    expected = integer(body.get("expected_revision"), "expected_revision", 0, 2**31)
+    candidate = body.get("candidate")
+    with app.lock:
+        S = app.modeller_sessions.get(sid)
+        model_unit = S.model.unit
+    check = None
+    if body.get("source") is not None:
+        analysis = RF.analyze(body["source"], unit=unit, model_unit=model_unit, tolerance=None if body.get("tolerance") is None else number(body["tolerance"], "tolerance", 1e-9, 1e9), seed=integer(body.get("seed", 0), "seed", 0, 2**31))
+        check = RA.validate(candidate, body["source"], unit=unit, model_unit=model_unit, tolerance=analysis["tolerance"], seed=integer(body.get("seed", 0), "seed", 0, 2**31))
+        if not check["passed"] and not boolean(body.get("accept_failed_validation", False), "accept_failed_validation"):
+            raise Conflict("The candidate does not match the input within the gates", hint="Review the metrics, or accept it explicitly with accept_failed_validation", details={"validation": check})
+    elif not boolean(body.get("accept_unvalidated", False), "accept_unvalidated"):
+        raise BadRequest("Send the source so the candidate can be validated, or set accept_unvalidated")
+    try:
+        with app.lock:
+            res = S.run("apply_reconstruction", {"candidate": candidate, "state": "accepted", "name": body.get("name") or "Recovered part", "evidence": {"validation": check and {"metrics": check["metrics"], "checks": check["checks"]}}},
+                        expected_revision=expected, source="reconstruction")
+    except ModellerConflict as exc:
+        raise Conflict(str(exc), hint="Reload the model and review the candidate again", details=getattr(exc, "details", None))
+    except ModellerError as exc:
+        raise BadRequest(str(exc), details=getattr(exc, "details", None))
+    return {**res, "validation": check}
+
+
 @router.route("POST", "/api/reconstruct/topology")
 def reconstruct_topology(app: SpadraApp, req: Request) -> Any:
     """Topology of a reconstruction (``model`` = the result of ``/api/reconstruct/run``): walls joined within a bound, rooms as faces of the wall graph, free ends, and *proposed*
@@ -1378,7 +1451,9 @@ def exec_run(app: SpadraApp, req: Request) -> Any:
             raise Conflict(f"expected revision {expected}, the project is at {project.revision}", hint="Reload and run again")
         try:
             out = SV.run(project, op, body.get("params", {}), constraints=body.get("constraints") or [], allow_reference_changes=body.get("allow_reference_changes") or [],
-                         dry_run=bool(body.get("dry_run", False)), confirm_repair=body.get("confirm_repair"), max_shift=body.get("max_shift"))
+                         dry_run=bool(body.get("dry_run", False)), confirm_repair=body.get("confirm_repair"), max_shift=body.get("max_shift"),
+                         protect=[text(i, "protect", 80) for i in (body.get("protect") or [])][:200], approve_changes=[text(i, "approve_changes", 80) for i in (body.get("approve_changes") or [])][:200],
+                         expected_revision=expected)
         except Exception as exc:
             app.diagnostics.record(f"exec.run:{op}", exc, project=project.name, revision=project.revision)
             raise

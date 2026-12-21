@@ -42,6 +42,7 @@ from . import animation_authoring as AA
 from . import door_swing as DS
 from . import motion_laws as ML
 from . import family_schedule as FS
+from . import numerics as NUM
 from . import model_constraints as MC
 from . import family_templates as FT
 from . import animation_bridge as AB
@@ -506,6 +507,12 @@ class Project:
         handler = self._commands.get(op)
         if handler is None:
             raise BadRequest(f"Unknown command '{op}'", details={"commands": sorted(self._commands)})
+        try:
+            NUM.require_finite(params, op)                              # a NaN, an infinity or an overflowing number is refused by name before anything runs
+        except BadRequest as exc:
+            if self.observers:
+                self._notify({"kind": "command.rejected", "op": op, "at": self.revision, "error": "BadRequest", "message": str(exc)[:300], "raw_params": params})
+            raise
         if expected_revision is not None and int(expected_revision) != self.revision:
             if self.observers:
                 self._notify({"kind": "command.rejected", "op": op, "at": self.revision, "error": "Conflict", "message": f"stale revision: expected {expected_revision}, now {self.revision}", "raw_params": params})
@@ -550,6 +557,8 @@ class Project:
                 GR.reconcile(self)                                      # geometry references (faces, edges, vertices) follow the edited geometry, or say they cannot
         except Exception as exc:
             self._rollback(key, before, manifest_before)
+            if isinstance(exc, BadRequest):
+                NUM.describe(exc, op, params)                                # a command's own validation message gets the same structured shape as the gateway's
             if self.observers:
                 self._notify({"kind": "command.rejected", "op": op, "at": self.revision, "error": type(exc).__name__, "message": str(exc)[:300], "raw_params": params})
             if isinstance(exc, (G.GeometryError, SpatialFormatError)):   # the document or the geometry refused: a bad request, not a crash

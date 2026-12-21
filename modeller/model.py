@@ -61,6 +61,9 @@ class Model:
         base = cls().d
         for k, v in base.items():
             m.d.setdefault(k, deepcopy(v))
+        for k in ("objects", "bodies", "modifiers", "constraints", "dimensions", "voids"):
+            # stored JSON has sorted keys, where "o10" comes before "o2": put each table back in the order its ids were handed out
+            m.d[k] = dict(sorted(m.d[k].items(), key=lambda kv: (len(kv[0]), kv[0])))
         m.check_structure()
         return m
 

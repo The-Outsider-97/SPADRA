@@ -9,10 +9,11 @@ from pathlib import Path
 from typing import Any
 
 from ...tools.errors import BadRequest, NotFound
-from ...tools.server import Request, created
+from ...tools.server import Request, created, file_response
 from ...tools.validation import boolean, choice, text
 from . import render as RN
 from . import agent as AG
+from . import gameexport as GX
 from . import interop as IP
 from . import library as LB
 from . import sgeo_io as IO
@@ -256,6 +257,14 @@ def register(router) -> None:
         with app.lock:
             S = app.modeller_sessions.get(req.params["sid"])
             return IO.save_copy(S, _resolve(app, text(b.get("path"), "path", 1024)), overwrite=boolean(b.get("overwrite", False), "overwrite"))
+
+    @router.route("GET", "/api/modeller/{sid}/export_game")
+    def modeller_export_game(app: SpadraApp, req: Request) -> Any:
+        """Download the open model as a GLB for a game engine or a rigging tool (parts, joints and materials kept). Nothing is changed or saved."""
+        with app.lock:
+            S = app.modeller_sessions.get(req.params["sid"])
+            data, _ = GX.export_glb(S)
+            return file_response(data, "%s.glb" % (S.model.d["name"] or "Model"), "model/gltf-binary")
 
     @router.route("POST", "/api/modeller/library/add")
     def library_add(app: SpadraApp, req: Request) -> Any:

@@ -12,7 +12,8 @@ def body_payload(model: Model, bid: str, res, report: dict | None, *, detail: bo
     b = model.d["bodies"][bid]
     mesh = res.mesh
     out: dict[str, Any] = {"id": bid, "object": b["object"], "name": b["name"], "visible": b.get("visible", True), "steps": res.steps, "exact": res.exact,
-                           "class": (report or {}).get("class"), "representation": (report or {}).get("representation")}
+                           "class": (report or {}).get("class"), "representation": (report or {}).get("representation"),
+                           "colour": ((model.d.get("materials") or {}).get(b.get("material") or "") or {}).get("colour")}
     if report:
         out["report"] = {k: report.get(k) for k in ("class", "ok", "volume", "area", "open_edges", "non_manifold_edges", "components", "self_intersections", "volume_deviation",
                                                        "area_deviation", "representation", "analytic", "tolerance")}

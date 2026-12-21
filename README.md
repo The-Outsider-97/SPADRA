@@ -341,6 +341,11 @@ Dimensions follow the wall faces, axes and corners they were placed on, can chan
 
 See [docs/SPEC_RECONSTRUCTION_IMPACT.md](docs/SPEC_RECONSTRUCTION_IMPACT.md): constraint-aware design specifications, a typed operation graph, dimension-aware 2D-to-BIM reconstruction (Model → Reconstruct), and live impact analysis in the modifier dialog.
 
+
+## Numeric integrity, supervised changes and feature recovery
+
+See [docs/P0_P1_COMPLETION_REPORT_21122026.md](docs/P0_P1_COMPLETION_REPORT_21122026.md): finite-number and unit-checked inputs with structured errors, the supervised propose → check → commit pipeline (opening-in-host check, protected elements, revision-bound commits), and recovery of an editable extrusion with holes from a mesh or point cloud (Model → Recover features), with the 350-fixture benchmark, its limits and migration notes.
+
 ## SLAI assistant integration
 
 SPADRA synchronizes changed spatial bounds with SLAI, attributes agent calls to the originating assistant request and verifies approved proposal commands inside a rollback boundary. The assistant checks the installed SLAI factory manifest for additional agents without starting them. Structured task adapters consult the host's installed Governance gate. The standalone launcher does not provision an enforcement authority.
