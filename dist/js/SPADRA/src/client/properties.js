@@ -383,6 +383,10 @@ export function editCommand(p, key, value) {
         }
         if (key.startsWith("note:"))
             return { op: "sheet.set_note", params: { id: ref["sheet"], note: key.slice(5), key: "text", value } };
+        if (key.startsWith("nameel:")) { // the sheet-name element: booleans arrive as text from a choice row
+            const field = key.slice(7);
+            return { op: "sheet.set_name_element", params: { id: ref["sheet"], [field]: field === "visible" || field === "locked" ? String(value) === "true" : value } };
+        }
         return { op: "sheet.set", params: { id: ref["sheet"], key, value } };
     }
     if (p.kind === "view" && ["cut_reference", "cut_offset", "range_top", "range_bottom", "range_depth", "range_depth_enabled"].includes(key))

@@ -601,9 +601,10 @@ class Availability(unittest.TestCase):
         self.assertEqual(sorted(a["importDrawing"]), sorted(IO.DRAWING_IMPORT))
         self.assertTrue(all(a["importModel"][f]["available"] for f in ("sgeo", "glb", "stl", "obj")))
         self.assertTrue(a["importModel"]["sgeo"]["native"] and a["exportDrawing"]["sdrw"]["native"] and a["report"]["sldc"]["native"])
-        for name in ("ifcExport", "step", "gltf", "pdf"):
+        for name in ("ifcExport", "step", "gltf"):
             self.assertFalse(a["investigated"][name]["available"])
             self.assertTrue(a["investigated"][name]["reason"])
+        self.assertTrue(a["exportSheet"]["pdf"]["available"] and a["exportSheet"]["pdf"]["native"], "SPADRA writes sheets as PDF itself")
         self.assertTrue(a["exportModel"]["obj"]["limits"])                                             # the adapter's own limitations are passed on
 
 

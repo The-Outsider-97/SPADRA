@@ -130,7 +130,7 @@ class DrawingRoundTrip(Source):
 class WhatIsNotConverted(unittest.TestCase):
     def test_conversions_that_do_not_exist_say_so_and_why(self):
         investigated = IO.availability()["investigated"]
-        for key in ("ifcExport", "gltf", "pdf"):
+        for key in ("ifcExport", "gltf"):
             self.assertFalse(investigated[key]["available"], key)
             self.assertTrue(investigated[key]["reason"], key)
         self.assertEqual("OCP" in investigated["step"]["reason"], not HAS_OCP, "STEP names the missing Open CASCADE exactly when it is missing")

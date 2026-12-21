@@ -85,6 +85,7 @@ export class Store {
     /** Session preference, never stored in the project itself. Zero disables automatic saving. */
     autosaveMinutes = readAutosaveMinutes();
     autosaveTimer = null;
+    recoveryTimer = null;
     savePending = null;
     /** What the next wall will be: height in metres, thickness in millimetres, and which line the drawn path is: the wall's near face (the right-hand one looking along
      *  the path), its centre, or its far face, plus an offset in millimetres toward the far side. Shared by the 2D and 3D wall tools. */
@@ -464,7 +465,62 @@ export class Store {
         }
     }
     /** The shell starts this once; changing the interval replaces the existing timer. */
-    startAutosave() { this.scheduleAutosave(); }
+    startAutosave() { this.scheduleAutosave(); this.startRecoveryCopies(); }
+    /** Independent of the "save automatically" setting: while a project has unsaved changes, a recovery copy is written every minute, so a crash loses at most that minute. It never saves the
+     *  project itself, never changes what is on screen, and a failure is silent (the next minute tries again). */
+    startRecoveryCopies(intervalMs = 60_000) {
+        if (this.recoveryTimer !== null)
+            window.clearInterval(this.recoveryTimer);
+        this.recoveryTimer = window.setInterval(() => { void this.writeRecoveryCopy(); }, intervalMs);
+    }
+    async writeRecoveryCopy() {
+        if (!this.project?.dirty)
+            return false;
+        try {
+            const r = await this.api.post("/project/autosave", {});
+            return r.autosaved !== null;
+        }
+        catch {
+            return false;
+        }
+    }
+    /** Recovery copies left by an earlier session (or by this one) on this computer, newest first. */
+    async listRecoveryCopies() {
+        try {
+            return (await this.api.get("/project/autosaves")).autosaves;
+        }
+        catch {
+            return [];
+        }
+    }
+    /** Open a recovery copy as a new, unsaved project. The copy it came from stays until the new project is saved. */
+    async recoverAutosave(a, discard = false) {
+        const summary = await this.guard(() => this.api.post("/project/autosave/recover", { project: a.project, id: a.id, discard }), "Recovering the unsaved work");
+        if (!summary)
+            return false;
+        this.clearRegulation();
+        this.project = summary;
+        this.tabs = [];
+        this.active = -1;
+        this.selection = null;
+        this.properties = null;
+        this.drawing = null;
+        this.scene = null;
+        await this.loadProject(true);
+        for (const w of summary.warnings)
+            toast(w, { kind: "info" });
+        this.changed.emit();
+        return true;
+    }
+    async discardRecoveryCopies(project) {
+        try {
+            await this.api.post("/project/autosave/discard", { project });
+            return true;
+        }
+        catch {
+            return false;
+        }
+    }
     setAutosaveMinutes(minutes) {
         if (!AUTOSAVE_MINUTES.some((n) => n === minutes))
             throw new RangeError("Unsupported autosave interval");
