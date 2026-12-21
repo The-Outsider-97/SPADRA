@@ -796,3 +796,41 @@ dialog.slai-startup.spadra-startup[open] {
 .panel-field { display: grid; gap: .3rem; }
 .panel-field .with-unit { flex-wrap: wrap; gap: .3rem; }
 .rect-field input { width: 3.6rem; }
+
+/* ---- Sheet editing, Smart Arrange and batch printing ---------------------------------------------------------------------------------------------- */
+.sheet-ui { position: absolute; inset: 0; pointer-events: none; z-index: 5; }
+.sheet-ui > * { pointer-events: auto; }
+.sheet-mode { position: absolute; left: .6rem; bottom: .5rem; max-width: 60%; padding: .15rem .5rem; border-radius: 6px; font-size: .75rem; background: color-mix(in srgb, var(--panel) 88%, transparent); color: var(--muted, #66717c); pointer-events: none; }
+.sheet-panel { position: absolute; top: .6rem; right: .6rem; width: 23rem; max-width: calc(100% - 1.2rem); max-height: calc(100% - 1.2rem); overflow: auto; display: flex; flex-direction: column; gap: .5rem; padding: .7rem .8rem; background: var(--panel); border: 1px solid var(--hairline, var(--border)); border-radius: 12px; box-shadow: 0 6px 24px rgba(0, 0, 0, .18); }
+.sheet-panel header { display: flex; justify-content: space-between; align-items: center; }
+.sheet-panel label { display: flex; flex-direction: column; gap: .2rem; font-size: .8rem; }
+.sheet-panel .row { display: flex; gap: .6rem; }
+.sheet-panel footer { display: flex; gap: .5rem; justify-content: flex-end; }
+.sheet-panel .warn, .print-dialog .warn { color: var(--danger, #b3261e); }
+.sheet-panel ul { margin: .2rem 0; padding-left: 1.1rem; }
+.node-row.marked { box-shadow: inset 3px 0 0 var(--accent); }
+.print-dialog { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: .6rem 1rem; min-width: min(60rem, 90vw); }
+.print-dialog > .row, .print-dialog > p, .print-dialog > .print-progress, .print-dialog > .print-report { grid-column: 1 / -1; }
+.print-dialog .row { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; }
+.print-list { list-style: none; margin: 0; padding: 0; max-height: 18rem; overflow: auto; border: 1px solid var(--border); border-radius: 8px; }
+.print-list li { display: flex; align-items: center; gap: .5rem; padding: .25rem .5rem; border-bottom: 1px solid var(--hairline, var(--border)); cursor: grab; }
+.print-list li.focus { background: var(--accent-soft); }
+.print-list li.over { box-shadow: inset 0 2px 0 var(--accent); }
+.print-list .name { flex: 1; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.print-side { grid-column: 2; grid-row: 3 / span 2; }
+.print-preview { border: 1px solid var(--border); border-radius: 8px; padding: .3rem; background: #fff; }
+.print-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem .8rem; grid-column: 1; }
+.print-options .field { display: flex; flex-direction: column; gap: .2rem; font-size: .85rem; }
+.print-options [hidden] { display: none; }
+.print-progress { display: flex; align-items: center; gap: .6rem; }
+.print-progress progress { flex: 0 0 12rem; }
+.print-progress .msg { flex: 1; }
+.print-report ul { margin: .2rem 0; padding-left: 1.1rem; }
+@media screen { .print-batch { display: none; } }
+@media print {
+  body:has(.print-batch) > *:not(.print-batch) { display: none !important; }
+  body:has(.print-batch) .print-batch, body:has(.print-batch) .print-batch * { visibility: visible !important; }
+  .print-batch { display: block; position: static; }
+  .print-batch .print-page { overflow: hidden; }
+  .print-batch svg { display: block; }
+}

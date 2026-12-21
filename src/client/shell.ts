@@ -15,7 +15,8 @@ import { exportDialog, importDialog } from "./interchange.js";
 import { familiesDialog, issueDialog, levelsDialog, newReportDialog, reportDialog } from "./project_ui.js";
 import { optimizeDialog, scriptsDialog, stairDesignDialog } from "./parametric_ui.js";
 import { reconstructDialog } from "./reconstruct_ui.js";
-import { propertiesDialog, recoverDialog } from "./project_dialogs.js";
+import { recoverFeaturesDialog } from "./recon_features_ui.js";
+import { propertiesDialog, recoverDialog, recoverUnsavedDialog } from "./project_dialogs.js";
 import { appearanceDialog, arrayDialog, releaseArray, modifierDialog, ensureClean, newProjectDialog, numberPrompt, openProjectDialog, reviewDialog } from "./dialogs.js";
 import { moveReferenceDialog, deleteReferenceTree, referencePlaneDialog } from "./reference_ui.js";
 import { mirrorElements } from "./transfer_ui.js";
@@ -26,6 +27,7 @@ import { renderProperties } from "./properties.js";
 import { ViewRangeFields } from "./view_range_ui.js";
 import { ScheduleView } from "./schedule.js";
 import { SheetView } from "./sheet.js";
+import { printSheetsDialog } from "./print_ui.js";
 import { flatten, openable, store, type Tool } from "./store.js";
 import { formatGridSize, UNIT_MM } from "./geom2d.js";
 import { DrawingView } from "./view2d.js";
@@ -135,6 +137,7 @@ export class Shell {
     window.addEventListener("keydown", (e) => this.shortcut(e));
     window.addEventListener("beforeunload", (e) => { if (store.project?.dirty) { e.preventDefault(); } });
     store.startAutosave();
+    void recoverUnsavedDialog(store, true);                                                     // after a crash or a closed window: offer the work that was not saved
     this.render();
     void this.loadPlugins();
   }
@@ -241,6 +244,17 @@ export class Shell {
     await store.run("view.delete", { id: tab.ref.id });
   }
 
+  private alignMenu(anchor: HTMLElement): void {
+    const how = (label: string, what: string): MenuEntry => ({ label, run: () => this.sheet.align(what) });
+    openMenu(anchor, [how("Align left", "left"), how("Align right", "right"), how("Align top", "top"), how("Align bottom", "bottom"), how("Centre horizontally", "centre-horizontal"),
+      how("Centre vertically", "centre-vertical"), "separator", how("Distribute horizontally", "distribute-horizontal"), how("Distribute vertically", "distribute-vertical")], { label: "Align and distribute" });
+  }
+
+  private rotateMenu(anchor: HTMLElement): void {
+    const by = (label: string, degrees: number): MenuEntry => ({ label, run: () => this.sheet.rotateSelection(degrees) });
+    openMenu(anchor, [by("90° counter-clockwise", 90), by("90° clockwise", -90), by("15° counter-clockwise", 15), by("15° clockwise", -15), by("180°", 180)], { label: "Rotate selected viewports" });
+  }
+
   /** The dialogs the server and the other panels ask for by name (a Properties link, a Project Browser row, a failed job's "Details"). */
   private openNamed(name: string, ref?: string): void {
     const sheet = ref ?? (store.selection?.kind === "sheet" ? store.selection.id : undefined);
@@ -249,7 +263,8 @@ export class Shell {
       case "levels": levelsDialog(store); break;
       case "report": if (ref) void reportDialog(store, ref); break;
       case "issue": if (sheet) issueDialog(store, sheet); break;
-      case "arrange": if (sheet) void store.arrangeSheet(sheet); break;
+      case "arrange": if (sheet && store.tab?.ref.kind === "sheet" && store.tab.ref.id === sheet) this.sheet.openArrange(); else toast("Open the sheet to arrange it.", { kind: "info" }); break;
+      case "print": void printSheetsDialog(store, this.sheet, store.tab?.ref.kind === "sheet" ? store.tab.ref.id : undefined, ref ? ref.split(",") : undefined); break;
       case "reinforce": void reinforceDialog(store, ref); break;
       case "roof_end": void roofEndDialog(store); break;
       case "jobs": jobsDialog(store); break;
@@ -367,6 +382,7 @@ export class Shell {
       { label: "Keyboard shortcuts…", icon: "info", run: () => shortcutsDialog(keymap, () => this.render()) },
       { label: "Project properties…", icon: "info", disabled: !has, run: () => { void propertiesDialog(store, () => { void recoverDialog(store); }); } },
       { label: "Recover from a backup…", icon: "folder", disabled: !has, run: () => { void recoverDialog(store); } },
+      { label: "Recover unsaved work…", icon: "folder", run: () => { void recoverUnsavedDialog(store); } },
       "separator",
       { label: "Import into the model…", icon: "folder", disabled: !has, run: () => { void importDialog(store, "model"); } },
       { label: "Import into the drawing…", icon: "folder", disabled: store.tab?.ref.kind !== "drawing", run: () => { void importDialog(store, "drawing"); } },
@@ -514,7 +530,8 @@ export class Shell {
           T("scripts", "Scripts", "table", !!store.project, { run: () => { void scriptsDialog(store); }, note: "Python computations on a copy of the model: versioned, isolated, applied only through a reviewed proposal" }),
           T("optimize", "Optimize", "table", !!store.project, { run: () => { void optimizeDialog(store); }, note: "Search a family's parameters against formula objectives and constraints" }),
           T("stairdesign", "Stair design", "stair", !!store.project, { run: () => stairDesignDialog(store), note: "Preview a stair's risers, treads and flights from the rise and the rules" }),
-          T("reconstruct", "Reconstruct", "plan", !!store.project, { run: () => { void reconstructDialog(store); }, note: "Read a dimensioned plan (image, PDF or drawing) into walls, openings and rooms, check it over the source, then generate" })]];
+          T("reconstruct", "Reconstruct", "plan", !!store.project, { run: () => { void reconstructDialog(store); }, note: "Read a dimensioned plan (image, PDF or drawing) into walls, openings and rooms, check it over the source, then generate" }),
+          T("recoverfeatures", "Recover features", "table", true, { run: () => { void recoverFeaturesDialog(store); }, note: "Read a mesh or point list into an editable extrusion with holes, compare the rebuilt part with the input, then add it to a Modeller model" })]];
       case "Annotate": return [[
         T("line", "Line", "line", kind === "drawing", { tool: "line" }),
         T("polyline", "Polyline", "polyline", kind === "drawing", { tool: "polyline" }),
@@ -635,14 +652,19 @@ export class Shell {
     if (kind === "sheet") {
       const sheet = store.tab?.ref.id;
       return [[sel], [T("placeview", "Place View", "place-view", true, { run: () => this.sheet.placeViewMenu(this.ribbon) }),
-        T("arrange", "Arrange", "place-view", !!sheet, { run: () => { if (sheet) void store.arrangeSheet(sheet); }, note: "Lay the viewports out so none overlaps another or the title block. Locked ones and ones you placed by hand stay put" }),
+        T("arrange", "Arrange", "place-view", !!sheet, { run: () => this.sheet.openArrange(), note: "Plan a layout in which no viewport overlaps another, the title block, the notes or the frame, see it on the sheet, and apply it. Scales and contents never change; locked viewports stay" }),
         T("exportsheet", "Export .sldc", "export", !!sheet, { run: () => this.exportSheetFile(), note: "Save this sheet as a .sldc file that keeps everything on it" })],
+        [T("align", "Align", "pf-align", !!sheet, { run: () => this.alignMenu(this.ribbon), note: "Line up the selected viewports with the first one you selected, or spread three or more evenly. Select several with Ctrl or Shift, or draw a rectangle on empty paper" }),
+          T("rotateview", "Rotate", "rotate", !!sheet, { run: () => this.rotateMenu(this.ribbon), note: "Turn the selected viewports on the sheet. The view, its camera and its scale do not change" }),
+          T("lockview", "Lock", "pf-unlock", !!sheet, { run: () => this.sheet.toggleLock(), note: "Lock or unlock the selected viewports' position" }),
+          T("snapview", "Snap", "select", !!sheet, { run: () => this.sheet.snapMenu(this.ribbon), note: "What dragging snaps to: edges, centres, guides, a grid. Hold Alt while dragging to switch snapping off" })],
         [nope("viewport", "Viewport", "viewport", "Select a viewport on the sheet and edit its scale in Properties")],
         [nope("titleblock", "Title Block", "title-block", "Edit the title block in Properties with the sheet selected")],
         [nope("stext", "Text", "text", "Add notes to the sheet from Properties")],
         [nope("sdim", "Dimension", "dimension"), nope("legend", "Legend", "legend"),
           T("revision", "Revision", "revision", !!sheet, { run: () => { if (sheet) issueDialog(store, sheet); }, note: "Issue a revision of this sheet" })],
-        [T("print", "Print / PDF", "print", true, { run: () => this.sheet.print(), note: "Print the sheet, or choose Save as PDF in the print dialog" })]];
+        [T("print", "Print / PDF", "print", true, { run: () => this.sheet.print(), note: "Print this sheet, or choose Save as PDF in the browser's print dialog" }),
+          T("batchprint", "Print or export sheets", "export", !!sheet, { run: () => { void printSheetsDialog(store, this.sheet, sheet); }, note: "Choose several sheets or a saved set and print them, or export one PDF with every sheet or one PDF per sheet" })]];
     }
     return [[sel],
       [T("hatch", "Hatch", "hatch", kind === "drawing", { tool: "hatch" }),

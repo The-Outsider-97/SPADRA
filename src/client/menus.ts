@@ -4,6 +4,6 @@ import { openMenu as openSharedMenu, type MenuEntry } from "../../../tools/web/s
 
 export type { MenuEntry };
 
-export function openMenu(anchor: HTMLElement, entries: MenuEntry[], options: { label?: string; align?: "start" | "end" } = {}): void {
+export function openMenu(anchor: HTMLElement, entries: MenuEntry[], options: { label?: string; align?: "start" | "end"; at?: { x: number; y: number } } = {}): void {
   requestAnimationFrame(() => openSharedMenu(anchor, entries, options));
 }
