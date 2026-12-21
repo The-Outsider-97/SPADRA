@@ -320,11 +320,14 @@ pattern-based assistant whose proposals go through the same validated, undoable 
 
 Aligned and linear SDRW dimensions, including chains, have a perpendicular-only line grip; chain members move together. Regulation screening uses existing versioned rule data, with revision-fenced 2D and 3D alerts, evidence grades, explicit correction previews, approval-bound report fingerprints and rollback if verification or precommit audit recording fails. See the [user guide](docs/USER_GUIDE.md#building-regulation-screening-and-correction) and [dataset documentation](data/regulations/README.md). Only installed Dutch new-build door-passage checks have executable rule data; the installed manifest is unverified. Independent witness-line grips and reset need an SDRW schema change in the shared SLAI kernel and are not implemented. Approaching-limit and unresolved overlays are not drawn. The 2D and 3D overlays have not been checked in a browser.
 
+## Sheets: smart arrange, hand editing, batch PDF
+
+Sheets are edited with the pointer (select, marquee, move, nudge, rotate, snap to edges/centres/guides/grid, align, distribute, lock) and arranged by `sheet.arrange`, which plans with `sheetlayout.py` from what each viewport really occupies (`sheetviews.measure`: drawing, title, grid bubbles, level lines, section marks, room tags, rotation) and the sheet's reserved regions (title block, revision table, notes, sheet name, frame). The plan is previewed (`POST /api/sheet/{id}/arrange/preview`), checked against itself before it is offered, and applied as one undoable change that only writes positions. The sheet name is drawn by an element (`sheet.set_name_element`) that is separate from the title block's name field. Printing and export use the one painter (`src/client/sheet_paint.ts`), which draws the screen, the print and every exported page; the browser uploads each sheet's SVG and the server writes vector PDF with its own dependency-free writer (`pdfwrite.py`, `svgpdf.py`, `sheet_print.py`; the `export.sheets` job). See `docs/USER_GUIDE.md` and `docs/SHEET_LAYOUT_PRINT_REPORT_21122026.md`.
+
 ## Not implemented or not verified
 
 * DXF and IFC need `ezdxf` and `ifcopenshell` (`requirements-interop.txt`), STEP needs Open CASCADE (`OCP`) and DWG a separately licensed ODA converter; where one
-  is missing SPADRA reports the format as unavailable instead of producing a file. IFC is import-only, STEP does not convert a building model, and there is no PDF
-  writer (sheets print from the browser). DXF and IFC conversion, the Windows runs and the saved-project tests are defined in `.github/workflows/spadra-ci.yml`
+  is missing SPADRA reports the format as unavailable instead of producing a file. IFC is import-only and STEP does not convert a building model. Sheets are exported as vector PDF by SPADRA's own writer (no library to install). DXF and IFC conversion, the Windows runs and the saved-project tests are defined in `.github/workflows/spadra-ci.yml`
   and have **not been run yet**: the environment these changes were made in had none of those libraries, no Windows and an outdated `jsonschema`.
 * The packaged result is a source bundle, not a desktop installer.
 * Arrays: up to 300 copies each (the engine's cost is quadratic), radial about a vertical axis only, no nested arrays, and a copy's identity changes when its source
@@ -340,6 +343,11 @@ Dimensions follow the wall faces, axes and corners they were placed on, can chan
 ## Specifications, reconstruction and impact previews
 
 See [docs/SPEC_RECONSTRUCTION_IMPACT.md](docs/SPEC_RECONSTRUCTION_IMPACT.md): constraint-aware design specifications, a typed operation graph, dimension-aware 2D-to-BIM reconstruction (Model → Reconstruct), and live impact analysis in the modifier dialog.
+
+
+## Numeric integrity, supervised changes and feature recovery
+
+See [docs/P0_P1_COMPLETION_REPORT_21122026.md](docs/P0_P1_COMPLETION_REPORT_21122026.md): finite-number and unit-checked inputs with structured errors, the supervised propose → check → commit pipeline (opening-in-host check, protected elements, revision-bound commits), and recovery of an editable extrusion with holes and bosses, with a convex or non-convex (L, T, U, Z) outline, from a mesh or point cloud (Model → Recover features: 3D preview, lineage, Accept / Reject / Undo, export to `.sgeo` or `.sdrw`), opt-in strict mode (`strict: true` refuses unknown parameters and openings beyond their wall), and recovery copies of unsaved work (File → Recover unsaved work…), with the 426-fixture benchmark, its limits and migration notes.
 
 ## SLAI assistant integration
 

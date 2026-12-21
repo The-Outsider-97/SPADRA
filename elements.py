@@ -1333,6 +1333,14 @@ def _box(x0: float, x1: float, y0: float, y1: float, z0: float, z1: float) -> G.
     return v, f
 
 
+def opening_clearances(f: Mapping[str, Any]) -> tuple[float, float]:
+    """How much of each end of a wall its corner joins take (metres): an opening's edge must stay clear of it. Shared by ``add_opening`` and the supervised pipeline's
+    placement check, so what the pipeline predicts is what the command does."""
+    (sl, sr), (el, er) = f["ends"]
+    clear_start, clear_end = max(0.0, -sl, -sr), max(0.0, -el, -er)             # the corners at either end take some of the wall
+    return clear_start + (0.005 if clear_start else 0.0), clear_end + (0.005 if clear_end else 0.0)
+
+
 def add_opening(project: Any, kind: str, p: Mapping[str, Any], to_m: float) -> str:
     """Create a door or window on a wall. ``point`` (drawing units) or ``offset`` (m along the wall) says where; both are kept inside the wall."""
     wall = text(p.get("wall"), "wall", 80)
@@ -1350,12 +1358,16 @@ def add_opening(project: Any, kind: str, p: Mapping[str, Any], to_m: float) -> s
         offset = (float(pt[0]) * to_m - f["start"][0]) * ux + (float(pt[1]) * to_m - f["start"][1]) * uy
     if width > f["length"] + 1e-9:
         raise BadRequest(f"The wall is only {f['length']:.2f} m long, too short for a {width:.2f} m {kind}")
-    (sl, sr), (el, er) = f["ends"]
-    clear_start, clear_end = max(0.0, -sl, -sr), max(0.0, -el, -er)             # the corners at either end take some of the wall
-    clear_start, clear_end = clear_start + (0.005 if clear_start else 0.0), clear_end + (0.005 if clear_end else 0.0)
+    clear_start, clear_end = opening_clearances(f)
     if width + clear_start + clear_end > f["length"] + 1e-9:
         raise BadRequest(f"The wall is only {f['length']:.2f} m long, and its corners leave no room for a {width:.2f} m {kind}")
-    offset = max(width / 2 + clear_start, min(f["length"] - width / 2 - clear_end, offset))
+    lo, hi = width / 2 + clear_start, f["length"] - width / 2 - clear_end
+    if getattr(project, "_strict", False) and not lo - 1e-9 <= offset <= hi + 1e-9:                          # strict: say so instead of moving it
+        from . import numerics as NUM
+        found = NUM.issue("spatial.opening_outside_host", "model.add_" + kind, "offset", f"between {lo:.3f} and {hi:.3f} m along the wall", round(offset, 6),
+                          f"Place the {kind} between {lo:.3f} and {hi:.3f} m, or make the wall longer; it was not moved", wall=wall, wall_length=round(f["length"], 6), width=round(width, 6))
+        raise BadRequest(found["message"], hint=found["remediation"], details={"issues": [found], "operation": "model.add_" + kind})
+    offset = max(lo, min(hi, offset))
     values: dict[str, Any] = {"category": kind, "type": "Single Flush Door" if kind == "door" else "Fixed Window", "host": wall, "offset": offset,
                               "width": width, "height": height, "sill": sill, "level": m(f["meta"], "level"),
                               "material": p.get("material", "Timber" if kind == "door" else "Glass")}

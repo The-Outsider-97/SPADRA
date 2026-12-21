@@ -81,8 +81,8 @@ def availability() -> dict[str, Any]:
             "step": {"available": False, "reason": ("STEP needs Open CASCADE (OCP), which is not installed" if not caps["step"]["available"] else
                                                    "The STEP adapter retains source files and writes one box; it does not convert a building model")},
             "gltf": {"available": False, "reason": "Only the single-file binary form (GLB) is read and written; separate .gltf files with external buffers are not"},
-            "pdf": {"available": False, "reason": "No PDF writer is installed on the server; a sheet is printed to PDF from the browser's print dialog"},
         },
+        "exportSheet": {"pdf": {"available": True, "native": True, "note": "Sheets are written as vector PDF by SPADRA itself (Print or export sheets, then Export PDF): one file or one per sheet, each on its own paper size; no outside library is needed"}},
         "report": {"sldc": native},
     }
 
