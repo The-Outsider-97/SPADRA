@@ -190,3 +190,76 @@ def describe(exc: BaseException, operation: str, params: Any) -> BaseException:
     except AttributeError:
         pass
     return exc
+
+
+class Tracked(dict):
+    """A request's parameters that remember which keys a command looked at. Commands read the parameters they know and silently ignore the rest, so a misspelt key (``hieght``)
+    changes nothing and nothing says so; in strict mode :func:`require_all_read` turns that into a refusal that names the key and the nearest one the command did read. Iterating,
+    copying or unpacking the parameters counts as reading all of them (a command that does that has taken responsibility for every key)."""
+
+    def __init__(self, data: Mapping[str, Any]) -> None:
+        super().__init__(data)
+        self.read: set[str] = set()
+
+    def __getitem__(self, key: Any) -> Any:
+        self.read.add(key)
+        return super().__getitem__(key)
+
+    def get(self, key: Any, default: Any = None) -> Any:
+        self.read.add(key)
+        return super().get(key, default)
+
+    def __contains__(self, key: Any) -> bool:
+        self.read.add(key)
+        return super().__contains__(key)
+
+    def pop(self, key: Any, *default: Any) -> Any:
+        self.read.add(key)
+        return super().pop(key, *default)
+
+    def setdefault(self, key: Any, default: Any = None) -> Any:
+        self.read.add(key)
+        return super().setdefault(key, default)
+
+    def _all(self) -> None:
+        self.read.update(dict.keys(self))
+
+    def __iter__(self):
+        self._all()
+        return super().__iter__()
+
+    def keys(self):
+        self._all()
+        return super().keys()
+
+    def items(self):
+        self._all()
+        return super().items()
+
+    def values(self):
+        self._all()
+        return super().values()
+
+    def copy(self):
+        self._all()
+        return dict(dict.items(self))
+
+    def unread(self) -> list[str]:
+        return [k for k in dict.keys(self) if k not in self.read]
+
+
+def require_all_read(params: Tracked, operation: str) -> None:
+    """Refuse a request that carries a key the command never looked at (strict mode). The message names the key and, when one is close, the parameter the command did read."""
+    import difflib
+    unknown = params.unread()
+    if not unknown:
+        return
+    read = sorted(str(k) for k in params.read)
+    found = []
+    for k in unknown:
+        near = difflib.get_close_matches(str(k), read, n=1, cutoff=0.6)
+        found.append(issue("input.unknown_parameter", operation, str(k), "a parameter this command reads" + (f" (it read: {', '.join(read)})" if read else ""), "present but not read",
+                           f"Did you mean '{near[0]}'?" if near else "Remove it, or check the spelling against the command's parameters"))
+    first = found[0]
+    raise BadRequest(f"{operation}: '{first['parameter']}' is not a parameter this command reads" + (f" ({len(found)} such)" if len(found) > 1 else ""), hint=first["remediation"],
+                     details={"issues": found[:20], "count": len(found), "operation": operation})

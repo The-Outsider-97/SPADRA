@@ -2,9 +2,9 @@
  "seed": 20261218,
  "counts": {
   "numeric": 200,
-  "recovery": 100,
-  "bim": 50,
-  "total": 350
+  "recovery": 156,
+  "bim": 70,
+  "total": 426
  },
  "fixtures": [
   {
@@ -6246,9 +6246,1643 @@
   {
    "id": "R081",
    "group": "recovery",
-   "digest": "9f6b75c48a677e01",
+   "digest": "29b07122bae8a795",
    "spec": {
     "id": "R081",
+    "group": "recovery",
+    "family": "non_convex",
+    "outline": "L",
+    "rotated": false,
+    "seed": 0,
+    "dims": [
+     108.00604295672689,
+     86.45265866106102,
+     30.311158035594403
+    ],
+    "cut": [
+     59.32424478257888,
+     39.9257752497676
+    ],
+    "holes": [],
+    "tol": null,
+    "form": "mesh"
+   }
+  },
+  {
+   "id": "R082",
+   "group": "recovery",
+   "digest": "74824318491363c6",
+   "spec": {
+    "id": "R082",
+    "group": "recovery",
+    "family": "non_convex",
+    "outline": "T",
+    "rotated": true,
+    "seed": 1,
+    "dims": [
+     99.24492310664596,
+     92.5483548057914,
+     20.53706455049041
+    ],
+    "cut": [
+     53.20122792325982,
+     37.461017781119956
+    ],
+    "holes": [],
+    "tol": null,
+    "form": "mesh"
+   }
+  },
+  {
+   "id": "R083",
+   "group": "recovery",
+   "digest": "3969cbddadc48c91",
+   "spec": {
+    "id": "R083",
+    "group": "recovery",
+    "family": "non_convex",
+    "outline": "U",
+    "rotated": false,
+    "seed": 2,
+    "dims": [
+     104.0481410701094,
+     63.40168960224817,
+     25.347073701875587
+    ],
+    "cut": [
+     45.26244077185733,
+     23.124302739194054
+    ],
+    "holes": [],
+    "tol": null,
+    "form": "mesh"
+   }
+  },
+  {
+   "id": "R084",
+   "group": "recovery",
+   "digest": "ee17ed62fc189b7c",
+   "spec": {
+    "id": "R084",
+    "group": "recovery",
+    "family": "non_convex",
+    "outline": "Z",
+    "rotated": true,
+    "seed": 3,
+    "dims": [
+     90.66838222486336,
+     93.74325398553016,
+     23.857997724130364
+    ],
+    "cut": [
+     33.480969181883275,
+     42.8518581378692
+    ],
+    "holes": [],
+    "tol": null,
+    "form": "mesh"
+   }
+  },
+  {
+   "id": "R085",
+   "group": "recovery",
+   "digest": "abd78086a89a412e",
+   "spec": {
+    "id": "R085",
+    "group": "recovery",
+    "family": "non_convex",
+    "outline": "L",
+    "rotated": false,
+    "seed": 4,
+    "dims": [
+     121.18450275181485,
+     99.0188823897594,
+     30.192725096286857
+    ],
+    "cut": [
+     62.01368713016441,
+     30.600349100909924
+    ],
+    "holes": [],
+    "tol": null,
+    "form": "mesh"
+   }
+  },
+  {
+   "id": "R086",
+   "group": "recovery",
+   "digest": "ece7c237134d96fe",
+   "spec": {
+    "id": "R086",
+    "group": "recovery",
+    "family": "non_convex",
+    "outline": "T",
+    "rotated": true,
+    "seed": 5,
+    "dims": [
+     135.77867768676654,
+     78.53085528978318,
+     26.70517569554161
+    ],
+    "cut": [
+     43.09874042679881,
+     34.29401791040748
+    ],
+    "holes": [],
+    "tol": null,
+    "form": "mesh"
+   }
+  },
+  {
+   "id": "R087",
+   "group": "recovery",
+   "digest": "aa4be4f1623e2d5c",
+   "spec": {
+    "id": "R087",
+    "group": "recovery",
+    "family": "non_convex",
+    "outline": "U",
+    "rotated": false,
+    "seed": 6,
+    "dims": [
+     85.10272883337863,
+     61.08038084866486,
+     29.592581307232553
+    ],
+    "cut": [
+     29.83548335640997,
+     30.267884224390418
+    ],
+    "holes": [],
+    "tol": null,
+    "form": "mesh"
+   }
+  },
+  {
+   "id": "R088",
+   "group": "recovery",
+   "digest": "dd26416d94a4bc5b",
+   "spec": {
+    "id": "R088",
+    "group": "recovery",
+    "family": "non_convex",
+    "outline": "Z",
+    "rotated": true,
+    "seed": 7,
+    "dims": [
+     92.3153212609128,
+     88.66198836424545,
+     17.134345747514203
+    ],
+    "cut": [
+     43.87225445564634,
+     38.307572941424894
+    ],
+    "holes": [],
+    "tol": null,
+    "form": "mesh"
+   }
+  },
+  {
+   "id": "R089",
+   "group": "recovery",
+   "digest": "21110d4c9421e5b2",
+   "spec": {
+    "id": "R089",
+    "group": "recovery",
+    "family": "non_convex",
+    "outline": "L",
+    "rotated": false,
+    "seed": 8,
+    "dims": [
+     137.17184461934187,
+     100.6992089941347,
+     33.980204825565394
+    ],
+    "cut": [
+     49.28465906808967,
+     35.25589606229946
+    ],
+    "holes": [],
+    "tol": null,
+    "form": "mesh"
+   }
+  },
+  {
+   "id": "R090",
+   "group": "recovery",
+   "digest": "de449e22d8a9110a",
+   "spec": {
+    "id": "R090",
+    "group": "recovery",
+    "family": "non_convex",
+    "outline": "T",
+    "rotated": true,
+    "seed": 9,
+    "dims": [
+     139.94803849361938,
+     94.72458254594918,
+     20.633576581886327
+    ],
+    "cut": [
+     72.8840221334956,
+     41.99212496687078
+    ],
+    "holes": [],
+    "tol": null,
+    "form": "mesh"
+   }
+  },
+  {
+   "id": "R091",
+   "group": "recovery",
+   "digest": "f0055b908ca09ad1",
+   "spec": {
+    "id": "R091",
+    "group": "recovery",
+    "family": "non_convex",
+    "outline": "U",
+    "rotated": false,
+    "seed": 10,
+    "dims": [
+     127.07928685932525,
+     77.20888162469355,
+     16.34734138907991
+    ],
+    "cut": [
+     62.35643117501082,
+     31.659338852274747
+    ],
+    "holes": [],
+    "tol": null,
+    "form": "mesh"
+   }
+  },
+  {
+   "id": "R092",
+   "group": "recovery",
+   "digest": "83b1860efd973d4b",
+   "spec": {
+    "id": "R092",
+    "group": "recovery",
+    "family": "non_convex",
+    "outline": "Z",
+    "rotated": true,
+    "seed": 11,
+    "dims": [
+     110.87064342243602,
+     79.35758052177403,
+     21.91498662554791
+    ],
+    "cut": [
+     52.167829766462766,
+     27.94040025131001
+    ],
+    "holes": [],
+    "tol": null,
+    "form": "mesh"
+   }
+  },
+  {
+   "id": "R093",
+   "group": "recovery",
+   "digest": "1eeab3098501295c",
+   "spec": {
+    "id": "R093",
+    "group": "recovery",
+    "family": "non_convex",
+    "outline": "L",
+    "rotated": false,
+    "seed": 12,
+    "dims": [
+     83.28512423024529,
+     107.0470945241742,
+     21.37058353668184
+    ],
+    "cut": [
+     34.421429871026696,
+     45.34161707227547
+    ],
+    "holes": [],
+    "tol": null,
+    "form": "mesh"
+   }
+  },
+  {
+   "id": "R094",
+   "group": "recovery",
+   "digest": "b567b45c878746da",
+   "spec": {
+    "id": "R094",
+    "group": "recovery",
+    "family": "non_convex",
+    "outline": "T",
+    "rotated": true,
+    "seed": 13,
+    "dims": [
+     90.8208839984237,
+     105.09215056229823,
+     17.877373125105514
+    ],
+    "cut": [
+     35.26308011480721,
+     39.538543782092724
+    ],
+    "holes": [],
+    "tol": null,
+    "form": "mesh"
+   }
+  },
+  {
+   "id": "R095",
+   "group": "recovery",
+   "digest": "06de226343688942",
+   "spec": {
+    "id": "R095",
+    "group": "recovery",
+    "family": "non_convex",
+    "outline": "U",
+    "rotated": false,
+    "seed": 14,
+    "dims": [
+     99.36569030363822,
+     70.24567912751363,
+     23.34486817159807
+    ],
+    "cut": [
+     42.41224748458691,
+     24.476803849946794
+    ],
+    "holes": [],
+    "tol": null,
+    "form": "mesh"
+   }
+  },
+  {
+   "id": "R096",
+   "group": "recovery",
+   "digest": "756b6884b0742e1e",
+   "spec": {
+    "id": "R096",
+    "group": "recovery",
+    "family": "non_convex",
+    "outline": "Z",
+    "rotated": true,
+    "seed": 15,
+    "dims": [
+     97.78636034070021,
+     89.89141929697058,
+     31.760944984260902
+    ],
+    "cut": [
+     39.45346975536055,
+     27.312726242211333
+    ],
+    "holes": [],
+    "tol": null,
+    "form": "mesh"
+   }
+  },
+  {
+   "id": "R097",
+   "group": "recovery",
+   "digest": "f81822815e1eba24",
+   "spec": {
+    "id": "R097",
+    "group": "recovery",
+    "family": "non_convex",
+    "outline": "L",
+    "rotated": false,
+    "seed": 16,
+    "dims": [
+     98.9018036254417,
+     78.92312232148007,
+     28.057325653772995
+    ],
+    "cut": [
+     40.7229313666015,
+     30.722755168530025
+    ],
+    "holes": [],
+    "tol": null,
+    "form": "mesh"
+   }
+  },
+  {
+   "id": "R098",
+   "group": "recovery",
+   "digest": "4ed3e950fdfb4056",
+   "spec": {
+    "id": "R098",
+    "group": "recovery",
+    "family": "non_convex",
+    "outline": "T",
+    "rotated": true,
+    "seed": 17,
+    "dims": [
+     106.44289856703047,
+     104.3957015430534,
+     12.796103627938665
+    ],
+    "cut": [
+     52.801513474905825,
+     33.70769017637509
+    ],
+    "holes": [],
+    "tol": null,
+    "form": "mesh"
+   }
+  },
+  {
+   "id": "R099",
+   "group": "recovery",
+   "digest": "83fbf66aad88903a",
+   "spec": {
+    "id": "R099",
+    "group": "recovery",
+    "family": "non_convex",
+    "outline": "U",
+    "rotated": false,
+    "seed": 18,
+    "dims": [
+     123.61725567488402,
+     94.41084563052902,
+     26.683954058386355
+    ],
+    "cut": [
+     49.062434918887774,
+     44.26741766780574
+    ],
+    "holes": [],
+    "tol": null,
+    "form": "mesh"
+   }
+  },
+  {
+   "id": "R100",
+   "group": "recovery",
+   "digest": "937741ece62eb0f2",
+   "spec": {
+    "id": "R100",
+    "group": "recovery",
+    "family": "non_convex",
+    "outline": "Z",
+    "rotated": true,
+    "seed": 19,
+    "dims": [
+     135.26736872417456,
+     79.256724897509,
+     23.901648718862063
+    ],
+    "cut": [
+     62.770693781964965,
+     24.175461240216027
+    ],
+    "holes": [],
+    "tol": null,
+    "form": "mesh"
+   }
+  },
+  {
+   "id": "R101",
+   "group": "recovery",
+   "digest": "c380565c9404c391",
+   "spec": {
+    "id": "R101",
+    "group": "recovery",
+    "family": "non_convex_cloud",
+    "outline": "L",
+    "rotated": true,
+    "seed": 0,
+    "dims": [
+     137.33277544322192,
+     77.60914508179302,
+     31.238217069316708
+    ],
+    "cut": [
+     51.24089696368005,
+     34.708686141591805
+    ],
+    "holes": [],
+    "noise": 0.0,
+    "tol": 0.3,
+    "form": "points",
+    "oriented": true
+   }
+  },
+  {
+   "id": "R102",
+   "group": "recovery",
+   "digest": "972f63db3e709cdd",
+   "spec": {
+    "id": "R102",
+    "group": "recovery",
+    "family": "non_convex_cloud",
+    "outline": "T",
+    "rotated": false,
+    "seed": 1,
+    "dims": [
+     123.47477524309664,
+     107.84949857634945,
+     31.68743686473833
+    ],
+    "cut": [
+     59.50232154929691,
+     47.26636702380534
+    ],
+    "holes": [],
+    "noise": 0.02,
+    "tol": 0.3,
+    "form": "points",
+    "oriented": true
+   }
+  },
+  {
+   "id": "R103",
+   "group": "recovery",
+   "digest": "b54e939bceeaf4f3",
+   "spec": {
+    "id": "R103",
+    "group": "recovery",
+    "family": "non_convex_cloud",
+    "outline": "U",
+    "rotated": true,
+    "seed": 2,
+    "dims": [
+     121.43912038681104,
+     83.58278519352815,
+     32.90826143429176
+    ],
+    "cut": [
+     58.461891218245846,
+     27.72023631598637
+    ],
+    "holes": [],
+    "noise": 0.05,
+    "tol": 0.3,
+    "form": "points",
+    "oriented": true
+   }
+  },
+  {
+   "id": "R104",
+   "group": "recovery",
+   "digest": "89f4a48a75ba31fc",
+   "spec": {
+    "id": "R104",
+    "group": "recovery",
+    "family": "non_convex_cloud",
+    "outline": "Z",
+    "rotated": false,
+    "seed": 3,
+    "dims": [
+     127.97561109474262,
+     90.22969539077576,
+     29.979078212735338
+    ],
+    "cut": [
+     40.83782628926946,
+     31.44978719022998
+    ],
+    "holes": [],
+    "noise": 0.0,
+    "tol": 0.3,
+    "form": "points",
+    "oriented": true
+   }
+  },
+  {
+   "id": "R105",
+   "group": "recovery",
+   "digest": "672f45792f9fd96c",
+   "spec": {
+    "id": "R105",
+    "group": "recovery",
+    "family": "non_convex_cloud",
+    "outline": "L",
+    "rotated": true,
+    "seed": 4,
+    "dims": [
+     111.03819761268008,
+     94.76581276271168,
+     20.633671908628756
+    ],
+    "cut": [
+     41.175925439520036,
+     45.55149320715667
+    ],
+    "holes": [],
+    "noise": 0.02,
+    "tol": 0.3,
+    "form": "points",
+    "oriented": true
+   }
+  },
+  {
+   "id": "R106",
+   "group": "recovery",
+   "digest": "dbaab7f53d2bd09f",
+   "spec": {
+    "id": "R106",
+    "group": "recovery",
+    "family": "non_convex_cloud",
+    "outline": "T",
+    "rotated": false,
+    "seed": 5,
+    "dims": [
+     136.71332840745293,
+     77.63493439312256,
+     16.234643316721677
+    ],
+    "cut": [
+     50.246543532996284,
+     35.978470140771215
+    ],
+    "holes": [],
+    "noise": 0.05,
+    "tol": 0.3,
+    "form": "points",
+    "oriented": true
+   }
+  },
+  {
+   "id": "R107",
+   "group": "recovery",
+   "digest": "f53e327e3280be4f",
+   "spec": {
+    "id": "R107",
+    "group": "recovery",
+    "family": "non_convex_cloud",
+    "outline": "U",
+    "rotated": true,
+    "seed": 6,
+    "dims": [
+     95.64019261881987,
+     82.1023161321947,
+     23.70374247567198
+    ],
+    "cut": [
+     32.020907064616125,
+     30.210427832046065
+    ],
+    "holes": [],
+    "noise": 0.0,
+    "tol": 0.3,
+    "form": "points",
+    "oriented": true
+   }
+  },
+  {
+   "id": "R108",
+   "group": "recovery",
+   "digest": "3023aab5d56e45db",
+   "spec": {
+    "id": "R108",
+    "group": "recovery",
+    "family": "non_convex_cloud",
+    "outline": "Z",
+    "rotated": false,
+    "seed": 7,
+    "dims": [
+     127.65766769843539,
+     99.53328592603368,
+     29.829779054699998
+    ],
+    "cut": [
+     49.597358011664646,
+     35.27309278299492
+    ],
+    "holes": [],
+    "noise": 0.02,
+    "tol": 0.3,
+    "form": "points",
+    "oriented": true
+   }
+  },
+  {
+   "id": "R109",
+   "group": "recovery",
+   "digest": "b861c26bf1904071",
+   "spec": {
+    "id": "R109",
+    "group": "recovery",
+    "family": "non_convex_cloud",
+    "outline": "L",
+    "rotated": true,
+    "seed": 8,
+    "dims": [
+     122.29897755390117,
+     86.75005233943597,
+     15.455921475447239
+    ],
+    "cut": [
+     66.65290765357086,
+     28.08196998066857
+    ],
+    "holes": [],
+    "noise": 0.05,
+    "tol": 0.3,
+    "form": "points",
+    "oriented": true
+   }
+  },
+  {
+   "id": "R110",
+   "group": "recovery",
+   "digest": "095582cbe94afc55",
+   "spec": {
+    "id": "R110",
+    "group": "recovery",
+    "family": "non_convex_cloud",
+    "outline": "T",
+    "rotated": false,
+    "seed": 9,
+    "dims": [
+     139.04365749261106,
+     73.525200065831,
+     30.381765017293183
+    ],
+    "cut": [
+     43.09030121383899,
+     32.07267540029415
+    ],
+    "holes": [],
+    "noise": 0.0,
+    "tol": 0.3,
+    "form": "points",
+    "oriented": true
+   }
+  },
+  {
+   "id": "R111",
+   "group": "recovery",
+   "digest": "d25de993cb63dc9b",
+   "spec": {
+    "id": "R111",
+    "group": "recovery",
+    "family": "boss",
+    "rotated": false,
+    "seed": 0,
+    "dims": [
+     82.82136514233692,
+     102.93159214583248,
+     13.350046177071842
+    ],
+    "holes": [
+     [
+      48.29096881527234,
+      29.434104026198533,
+      4.522855383570958,
+      "top:5.34"
+     ],
+     [
+      26.39598470681154,
+      19.021538306477552,
+      5.2520847181920285,
+      "top:5.34"
+     ]
+    ],
+    "bosses": [
+     [
+      19.404801039511213,
+      84.8478105101454,
+      8.964673211653299,
+      "bottom:10.80"
+     ]
+    ],
+    "tol": null,
+    "form": "mesh"
+   }
+  },
+  {
+   "id": "R112",
+   "group": "recovery",
+   "digest": "399924ec3204a06a",
+   "spec": {
+    "id": "R112",
+    "group": "recovery",
+    "family": "boss",
+    "rotated": true,
+    "seed": 1,
+    "dims": [
+     104.25914849522343,
+     86.79734546800363,
+     26.328371895660467
+    ],
+    "holes": [
+     [
+      28.234318113406548,
+      32.2408680889762,
+      6.9749411402926205,
+      "top:10.53"
+     ],
+     [
+      63.87528156864924,
+      71.26498428279335,
+      5.434004845188191,
+      "through"
+     ]
+    ],
+    "bosses": [
+     [
+      42.91855808460137,
+      58.01474396618259,
+      7.13775221765801,
+      "bottom:13.70"
+     ]
+    ],
+    "tol": null,
+    "form": "mesh"
+   }
+  },
+  {
+   "id": "R113",
+   "group": "recovery",
+   "digest": "bb2737075500bbc5",
+   "spec": {
+    "id": "R113",
+    "group": "recovery",
+    "family": "boss",
+    "rotated": false,
+    "seed": 2,
+    "dims": [
+     114.57455990594094,
+     105.75619639387071,
+     21.595614839816914
+    ],
+    "holes": [
+     [
+      100.26681307104963,
+      33.94006901004404,
+      5.5455376319615635,
+      "through"
+     ]
+    ],
+    "bosses": [
+     [
+      71.38031856666234,
+      77.25950776962381,
+      9.384557491101525,
+      "bottom:10.41"
+     ],
+     [
+      30.050395456704766,
+      31.33607298883208,
+      9.63122126454666,
+      "top:9.42"
+     ]
+    ],
+    "tol": null,
+    "form": "mesh"
+   }
+  },
+  {
+   "id": "R114",
+   "group": "recovery",
+   "digest": "d5c4eddf7db15a08",
+   "spec": {
+    "id": "R114",
+    "group": "recovery",
+    "family": "boss",
+    "rotated": true,
+    "seed": 3,
+    "dims": [
+     81.03250124068093,
+     69.79262819816637,
+     15.968719320711699
+    ],
+    "holes": [
+     [
+      19.593144571720863,
+      58.30512395494596,
+      3.1206287588957573,
+      "through"
+     ]
+    ],
+    "bosses": [
+     [
+      33.7185178866786,
+      37.991552492666386,
+      6.190541239321703,
+      "bottom:7.70"
+     ],
+     [
+      60.228988612359096,
+      30.465652748116113,
+      9.954774942087283,
+      "bottom:6.27"
+     ]
+    ],
+    "tol": null,
+    "form": "mesh"
+   }
+  },
+  {
+   "id": "R115",
+   "group": "recovery",
+   "digest": "3a01e2096f4e54f6",
+   "spec": {
+    "id": "R115",
+    "group": "recovery",
+    "family": "boss",
+    "rotated": false,
+    "seed": 4,
+    "dims": [
+     98.78612939006769,
+     79.90486947340617,
+     19.130699367900654
+    ],
+    "holes": [
+     [
+      84.21677543361098,
+      60.518008764775985,
+      3.9122634047531872,
+      "top:7.65"
+     ],
+     [
+      16.848187063605355,
+      42.64311682412303,
+      6.362043197488499,
+      "top:7.65"
+     ]
+    ],
+    "bosses": [
+     [
+      16.470221840044932,
+      19.285981769818296,
+      6.185224249263568,
+      "bottom:17.33"
+     ]
+    ],
+    "tol": null,
+    "form": "mesh"
+   }
+  },
+  {
+   "id": "R116",
+   "group": "recovery",
+   "digest": "9199e0a8c4b3c530",
+   "spec": {
+    "id": "R116",
+    "group": "recovery",
+    "family": "boss",
+    "rotated": true,
+    "seed": 5,
+    "dims": [
+     125.07774440299428,
+     72.09451669894814,
+     23.47219300069104
+    ],
+    "holes": [],
+    "bosses": [
+     [
+      38.229689996378426,
+      44.81043543559249,
+      9.093229761355897,
+      "top:17.28"
+     ],
+     [
+      89.87108020113811,
+      33.1306343867831,
+      7.206725304582378,
+      "bottom:9.04"
+     ]
+    ],
+    "tol": null,
+    "form": "mesh"
+   }
+  },
+  {
+   "id": "R117",
+   "group": "recovery",
+   "digest": "8fb85a4637a5efd7",
+   "spec": {
+    "id": "R117",
+    "group": "recovery",
+    "family": "boss",
+    "rotated": false,
+    "seed": 6,
+    "dims": [
+     90.75303692364515,
+     76.38472250925415,
+     12.717484477821108
+    ],
+    "holes": [],
+    "bosses": [
+     [
+      37.7236688029607,
+      26.533822017533325,
+      8.051446570812846,
+      "bottom:18.97"
+     ]
+    ],
+    "tol": null,
+    "form": "mesh"
+   }
+  },
+  {
+   "id": "R118",
+   "group": "recovery",
+   "digest": "690f33bbe560b0b5",
+   "spec": {
+    "id": "R118",
+    "group": "recovery",
+    "family": "boss",
+    "rotated": true,
+    "seed": 7,
+    "dims": [
+     121.04253895064497,
+     62.60085838849349,
+     28.92973181540809
+    ],
+    "holes": [
+     [
+      25.963930223303553,
+      15.00590095976467,
+      3.3310313222943835,
+      "bottom:11.57"
+     ]
+    ],
+    "bosses": [
+     [
+      35.98043801834491,
+      37.336994505983085,
+      7.840426988284918,
+      "top:11.41"
+     ],
+     [
+      90.02027509916077,
+      29.09447172677416,
+      8.297807176517846,
+      "bottom:10.35"
+     ]
+    ],
+    "tol": null,
+    "form": "mesh"
+   }
+  },
+  {
+   "id": "R119",
+   "group": "recovery",
+   "digest": "a63d8bdc8ccf4d32",
+   "spec": {
+    "id": "R119",
+    "group": "recovery",
+    "family": "boss",
+    "rotated": false,
+    "seed": 8,
+    "dims": [
+     113.67626986479056,
+     97.8932884300753,
+     27.108371051267888
+    ],
+    "holes": [
+     [
+      63.464717048421626,
+      17.090890728596328,
+      6.876318436882144,
+      "through"
+     ],
+     [
+      84.3423619231664,
+      54.83340517454664,
+      4.841262091485106,
+      "through"
+     ]
+    ],
+    "bosses": [
+     [
+      21.11844611930264,
+      21.23442745088034,
+      9.789617089621318,
+      "top:11.11"
+     ],
+     [
+      68.50943031376973,
+      37.50366646723921,
+      5.395540325903931,
+      "top:13.36"
+     ]
+    ],
+    "tol": null,
+    "form": "mesh"
+   }
+  },
+  {
+   "id": "R120",
+   "group": "recovery",
+   "digest": "1facd6993e64b20f",
+   "spec": {
+    "id": "R120",
+    "group": "recovery",
+    "family": "boss",
+    "rotated": true,
+    "seed": 9,
+    "dims": [
+     129.642192069639,
+     90.1901850111583,
+     20.29110150290377
+    ],
+    "holes": [
+     [
+      70.032181060906,
+      14.331806988516735,
+      6.281589220223733,
+      "bottom:8.12"
+     ]
+    ],
+    "bosses": [
+     [
+      67.60651200554327,
+      67.27175929734922,
+      9.262332247128237,
+      "top:9.81"
+     ],
+     [
+      16.47977411750761,
+      38.945692367904385,
+      6.296859937947922,
+      "top:16.59"
+     ]
+    ],
+    "tol": null,
+    "form": "mesh"
+   }
+  },
+  {
+   "id": "R121",
+   "group": "recovery",
+   "digest": "691c1257454635d9",
+   "spec": {
+    "id": "R121",
+    "group": "recovery",
+    "family": "boss",
+    "rotated": false,
+    "seed": 10,
+    "dims": [
+     97.17889629233656,
+     61.26104824036383,
+     27.028021565875424
+    ],
+    "holes": [],
+    "bosses": [
+     [
+      75.9733045208655,
+      38.550792484124464,
+      6.273897132875794,
+      "bottom:10.01"
+     ],
+     [
+      37.53701778893037,
+      37.91340104996425,
+      8.216465916692956,
+      "bottom:13.33"
+     ]
+    ],
+    "tol": null,
+    "form": "mesh"
+   }
+  },
+  {
+   "id": "R122",
+   "group": "recovery",
+   "digest": "16f5003fad07f587",
+   "spec": {
+    "id": "R122",
+    "group": "recovery",
+    "family": "boss",
+    "rotated": true,
+    "seed": 11,
+    "dims": [
+     115.58884979951551,
+     86.34200852033398,
+     12.290923567024675
+    ],
+    "holes": [],
+    "bosses": [
+     [
+      86.90402889762225,
+      45.24622059860921,
+      9.751264992803307,
+      "bottom:8.87"
+     ]
+    ],
+    "tol": null,
+    "form": "mesh"
+   }
+  },
+  {
+   "id": "R123",
+   "group": "recovery",
+   "digest": "1b63367d516f995e",
+   "spec": {
+    "id": "R123",
+    "group": "recovery",
+    "family": "boss",
+    "rotated": false,
+    "seed": 12,
+    "dims": [
+     146.97464361962398,
+     64.47338701946981,
+     28.075734424463498
+    ],
+    "holes": [
+     [
+      104.74634338657137,
+      44.991582484586104,
+      3.04909011819589,
+      "bottom:11.23"
+     ]
+    ],
+    "bosses": [
+     [
+      66.65784164442462,
+      48.67537451201344,
+      6.622789145064091,
+      "bottom:16.42"
+     ]
+    ],
+    "tol": null,
+    "form": "mesh"
+   }
+  },
+  {
+   "id": "R124",
+   "group": "recovery",
+   "digest": "cf2b84c92d7462f5",
+   "spec": {
+    "id": "R124",
+    "group": "recovery",
+    "family": "boss",
+    "rotated": true,
+    "seed": 13,
+    "dims": [
+     147.69901912887576,
+     87.91052867569562,
+     28.48115721170252
+    ],
+    "holes": [],
+    "bosses": [
+     [
+      121.14738682926894,
+      58.343451874959555,
+      5.10106203860646,
+      "bottom:18.68"
+     ],
+     [
+      17.81027595094593,
+      43.0440893309661,
+      8.046417380565183,
+      "top:7.84"
+     ]
+    ],
+    "tol": null,
+    "form": "mesh"
+   }
+  },
+  {
+   "id": "R125",
+   "group": "recovery",
+   "digest": "f1ad1ced6246b438",
+   "spec": {
+    "id": "R125",
+    "group": "recovery",
+    "family": "boss",
+    "rotated": false,
+    "seed": 14,
+    "dims": [
+     112.16815279814381,
+     72.0124882258703,
+     29.678318579684653
+    ],
+    "holes": [],
+    "bosses": [
+     [
+      67.34656525742523,
+      53.61822073606035,
+      8.319728870917988,
+      "top:9.60"
+     ]
+    ],
+    "tol": null,
+    "form": "mesh"
+   }
+  },
+  {
+   "id": "R126",
+   "group": "recovery",
+   "digest": "3ed6e686a7be555a",
+   "spec": {
+    "id": "R126",
+    "group": "recovery",
+    "family": "boss",
+    "rotated": true,
+    "seed": 15,
+    "dims": [
+     141.8585102075894,
+     68.61694977647358,
+     15.782889027086167
+    ],
+    "holes": [
+     [
+      80.49741186619286,
+      43.09262723047539,
+      3.1227392021863754,
+      "top:6.31"
+     ],
+     [
+      21.6223301353723,
+      26.640315843487805,
+      3.761908586501494,
+      "top:6.31"
+     ]
+    ],
+    "bosses": [
+     [
+      103.37570649538665,
+      40.39562712741503,
+      9.454858046722444,
+      "bottom:13.06"
+     ]
+    ],
+    "tol": null,
+    "form": "mesh"
+   }
+  },
+  {
+   "id": "R127",
+   "group": "recovery",
+   "digest": "34b164a49adbc2e3",
+   "spec": {
+    "id": "R127",
+    "group": "recovery",
+    "family": "boss_cloud",
+    "rotated": true,
+    "seed": 0,
+    "dims": [
+     147.0259959303639,
+     108.9487260529131,
+     17.460620644221965
+    ],
+    "holes": [
+     [
+      96.84608918121471,
+      78.57808367115885,
+      5.371848925692052,
+      "bottom:6.98"
+     ]
+    ],
+    "bosses": [
+     [
+      76.32870200699855,
+      60.055025053016784,
+      8.557261889057882,
+      "bottom:11.89"
+     ]
+    ],
+    "noise": 0.0,
+    "tol": 0.3,
+    "form": "points",
+    "oriented": true
+   }
+  },
+  {
+   "id": "R128",
+   "group": "recovery",
+   "digest": "453c36585299528e",
+   "spec": {
+    "id": "R128",
+    "group": "recovery",
+    "family": "boss_cloud",
+    "rotated": false,
+    "seed": 1,
+    "dims": [
+     143.2083797534708,
+     75.37511195723688,
+     27.892205758432752
+    ],
+    "holes": [],
+    "bosses": [
+     [
+      61.47240856322119,
+      36.97736559936281,
+      8.47523647251161,
+      "top:18.11"
+     ]
+    ],
+    "noise": 0.02,
+    "tol": 0.3,
+    "form": "points",
+    "oriented": true
+   }
+  },
+  {
+   "id": "R129",
+   "group": "recovery",
+   "digest": "89f305b445e39fbb",
+   "spec": {
+    "id": "R129",
+    "group": "recovery",
+    "family": "boss_cloud",
+    "rotated": true,
+    "seed": 2,
+    "dims": [
+     122.87086776554405,
+     97.97928143024743,
+     15.198631771750414
+    ],
+    "holes": [
+     [
+      97.46420570255586,
+      54.9213624599732,
+      6.317597271137025,
+      "through"
+     ]
+    ],
+    "bosses": [
+     [
+      60.72770977706449,
+      69.08132415457524,
+      8.900616134144656,
+      "top:17.08"
+     ]
+    ],
+    "noise": 0.05,
+    "tol": 0.3,
+    "form": "points",
+    "oriented": true
+   }
+  },
+  {
+   "id": "R130",
+   "group": "recovery",
+   "digest": "3a547badde6f71fd",
+   "spec": {
+    "id": "R130",
+    "group": "recovery",
+    "family": "boss_cloud",
+    "rotated": false,
+    "seed": 3,
+    "dims": [
+     142.96101410465585,
+     89.98998009522936,
+     26.099679699389974
+    ],
+    "holes": [],
+    "bosses": [
+     [
+      87.0640453799308,
+      67.51457997515818,
+      6.094775554090742,
+      "bottom:7.80"
+     ]
+    ],
+    "noise": 0.0,
+    "tol": 0.3,
+    "form": "points",
+    "oriented": true
+   }
+  },
+  {
+   "id": "R131",
+   "group": "recovery",
+   "digest": "fc0788d4d0b420e4",
+   "spec": {
+    "id": "R131",
+    "group": "recovery",
+    "family": "boss_cloud",
+    "rotated": true,
+    "seed": 4,
+    "dims": [
+     104.1140150571484,
+     84.25954436903713,
+     18.524511476924886
+    ],
+    "holes": [
+     [
+      17.488376393079403,
+      48.07717400099837,
+      4.297845153017128,
+      "top:7.41"
+     ]
+    ],
+    "bosses": [
+     [
+      43.06333742487078,
+      22.05995786388618,
+      6.077119927671127,
+      "bottom:9.72"
+     ]
+    ],
+    "noise": 0.02,
+    "tol": 0.3,
+    "form": "points",
+    "oriented": true
+   }
+  },
+  {
+   "id": "R132",
+   "group": "recovery",
+   "digest": "378c1a2aca33a2ed",
+   "spec": {
+    "id": "R132",
+    "group": "recovery",
+    "family": "boss_cloud",
+    "rotated": false,
+    "seed": 5,
+    "dims": [
+     93.34641526401585,
+     71.17432671994757,
+     24.9204948494273
+    ],
+    "holes": [],
+    "bosses": [
+     [
+      72.31150436756245,
+      35.812246589101306,
+      7.144945837257323,
+      "top:13.91"
+     ]
+    ],
+    "noise": 0.05,
+    "tol": 0.3,
+    "form": "points",
+    "oriented": true
+   }
+  },
+  {
+   "id": "R133",
+   "group": "recovery",
+   "digest": "929c6966ff0c19b1",
+   "spec": {
+    "id": "R133",
+    "group": "recovery",
+    "family": "boss_cloud",
+    "rotated": true,
+    "seed": 6,
+    "dims": [
+     121.96682450777635,
+     75.39262018148912,
+     26.963910421649274
+    ],
+    "holes": [],
+    "bosses": [
+     [
+      96.60305350416202,
+      47.28052010309112,
+      6.335909928875861,
+      "top:16.35"
+     ]
+    ],
+    "noise": 0.0,
+    "tol": 0.3,
+    "form": "points",
+    "oriented": true
+   }
+  },
+  {
+   "id": "R134",
+   "group": "recovery",
+   "digest": "af890d7671a16fac",
+   "spec": {
+    "id": "R134",
+    "group": "recovery",
+    "family": "boss_cloud",
+    "rotated": false,
+    "seed": 7,
+    "dims": [
+     145.51953960286522,
+     107.42048196588811,
+     22.242772608814736
+    ],
+    "holes": [
+     [
+      51.52955020245802,
+      48.339968729807204,
+      3.005630614913761,
+      "top:8.90"
+     ]
+    ],
+    "bosses": [
+     [
+      98.52638050515125,
+      41.87334272722465,
+      6.411626480236503,
+      "bottom:13.90"
+     ]
+    ],
+    "noise": 0.02,
+    "tol": 0.3,
+    "form": "points",
+    "oriented": true
+   }
+  },
+  {
+   "id": "R135",
+   "group": "recovery",
+   "digest": "d5b2eacc8cb8847a",
+   "spec": {
+    "id": "R135",
     "group": "recovery",
     "family": "out_of_scope",
     "shape": "disc",
@@ -6265,11 +7899,11 @@
    }
   },
   {
-   "id": "R082",
+   "id": "R136",
    "group": "recovery",
-   "digest": "66d884a2cecb3ad8",
+   "digest": "29a69d1e7ad833a3",
    "spec": {
-    "id": "R082",
+    "id": "R136",
     "group": "recovery",
     "family": "out_of_scope",
     "shape": "sphere",
@@ -6286,14 +7920,14 @@
    }
   },
   {
-   "id": "R083",
+   "id": "R137",
    "group": "recovery",
-   "digest": "c3eec31d272c9d17",
+   "digest": "b889ee81453a228a",
    "spec": {
-    "id": "R083",
+    "id": "R137",
     "group": "recovery",
     "family": "out_of_scope",
-    "shape": "l_shape",
+    "shape": "tapered",
     "seed": 2,
     "rotated": false,
     "dims": [
@@ -6307,11 +7941,11 @@
    }
   },
   {
-   "id": "R084",
+   "id": "R138",
    "group": "recovery",
-   "digest": "2e9396a07023fb1c",
+   "digest": "70fc24a5cfed65ed",
    "spec": {
-    "id": "R084",
+    "id": "R138",
     "group": "recovery",
     "family": "out_of_scope",
     "shape": "cavity",
@@ -6328,11 +7962,11 @@
    }
   },
   {
-   "id": "R085",
+   "id": "R139",
    "group": "recovery",
-   "digest": "55945e572726769f",
+   "digest": "03fedd1f694a3134",
    "spec": {
-    "id": "R085",
+    "id": "R139",
     "group": "recovery",
     "family": "out_of_scope",
     "shape": "disc",
@@ -6349,11 +7983,11 @@
    }
   },
   {
-   "id": "R086",
+   "id": "R140",
    "group": "recovery",
-   "digest": "4f2950bbe20bef52",
+   "digest": "be9c55e8df0f72db",
    "spec": {
-    "id": "R086",
+    "id": "R140",
     "group": "recovery",
     "family": "out_of_scope",
     "shape": "sphere",
@@ -6370,14 +8004,14 @@
    }
   },
   {
-   "id": "R087",
+   "id": "R141",
    "group": "recovery",
-   "digest": "8b24df4e2e1be37f",
+   "digest": "b092791411fa7f0e",
    "spec": {
-    "id": "R087",
+    "id": "R141",
     "group": "recovery",
     "family": "out_of_scope",
-    "shape": "l_shape",
+    "shape": "rounded_rect",
     "seed": 6,
     "rotated": false,
     "dims": [
@@ -6391,11 +8025,11 @@
    }
   },
   {
-   "id": "R088",
+   "id": "R142",
    "group": "recovery",
-   "digest": "e79485411d74b50f",
+   "digest": "9f758589f5d3c826",
    "spec": {
-    "id": "R088",
+    "id": "R142",
     "group": "recovery",
     "family": "out_of_scope",
     "shape": "cavity",
@@ -6412,11 +8046,11 @@
    }
   },
   {
-   "id": "R089",
+   "id": "R143",
    "group": "recovery",
-   "digest": "9618274f3966dba4",
+   "digest": "3c012fac9057a6b3",
    "spec": {
-    "id": "R089",
+    "id": "R143",
     "group": "recovery",
     "family": "out_of_scope",
     "shape": "disc",
@@ -6433,14 +8067,14 @@
    }
   },
   {
-   "id": "R090",
+   "id": "R144",
    "group": "recovery",
-   "digest": "d2b4ba39d404b3f1",
+   "digest": "7c6df24ee40683f3",
    "spec": {
-    "id": "R090",
+    "id": "R144",
     "group": "recovery",
     "family": "out_of_scope",
-    "shape": "l_shape",
+    "shape": "l_fillet",
     "seed": 9,
     "rotated": false,
     "dims": [
@@ -6454,11 +8088,53 @@
    }
   },
   {
-   "id": "R091",
+   "id": "R145",
    "group": "recovery",
-   "digest": "4ba3806a46b800b3",
+   "digest": "ba20a9217aa0d0cd",
    "spec": {
-    "id": "R091",
+    "id": "R145",
+    "group": "recovery",
+    "family": "out_of_scope",
+    "shape": "domed_boss",
+    "seed": 10,
+    "rotated": false,
+    "dims": [
+     80,
+     50,
+     30
+    ],
+    "holes": [],
+    "tol": null,
+    "form": "mesh"
+   }
+  },
+  {
+   "id": "R146",
+   "group": "recovery",
+   "digest": "e5b29bb9804a415b",
+   "spec": {
+    "id": "R146",
+    "group": "recovery",
+    "family": "out_of_scope",
+    "shape": "conical_boss",
+    "seed": 11,
+    "rotated": false,
+    "dims": [
+     80,
+     50,
+     30
+    ],
+    "holes": [],
+    "tol": null,
+    "form": "mesh"
+   }
+  },
+  {
+   "id": "R147",
+   "group": "recovery",
+   "digest": "0d6b8774f73f865f",
+   "spec": {
+    "id": "R147",
     "group": "recovery",
     "family": "small_feature",
     "rotated": true,
@@ -6481,11 +8157,11 @@
    }
   },
   {
-   "id": "R092",
+   "id": "R148",
    "group": "recovery",
-   "digest": "12925dd4d3bc8aca",
+   "digest": "0e4e7f5b02c7b681",
    "spec": {
-    "id": "R092",
+    "id": "R148",
     "group": "recovery",
     "family": "small_feature",
     "rotated": false,
@@ -6508,11 +8184,11 @@
    }
   },
   {
-   "id": "R093",
+   "id": "R149",
    "group": "recovery",
-   "digest": "a959e27eba2dfcd7",
+   "digest": "ad84fd96ebe27fcb",
    "spec": {
-    "id": "R093",
+    "id": "R149",
     "group": "recovery",
     "family": "small_feature",
     "rotated": true,
@@ -6535,11 +8211,11 @@
    }
   },
   {
-   "id": "R094",
+   "id": "R150",
    "group": "recovery",
-   "digest": "4e74f28aaf3c43ad",
+   "digest": "5074327b54ae05c2",
    "spec": {
-    "id": "R094",
+    "id": "R150",
     "group": "recovery",
     "family": "small_feature",
     "rotated": false,
@@ -6562,11 +8238,11 @@
    }
   },
   {
-   "id": "R095",
+   "id": "R151",
    "group": "recovery",
-   "digest": "2627df2cbcde73a3",
+   "digest": "2a8be946d5515c20",
    "spec": {
-    "id": "R095",
+    "id": "R151",
     "group": "recovery",
     "family": "small_feature",
     "rotated": true,
@@ -6589,11 +8265,11 @@
    }
   },
   {
-   "id": "R096",
+   "id": "R152",
    "group": "recovery",
-   "digest": "908a28586efddfff",
+   "digest": "176e73bd0bc858a1",
    "spec": {
-    "id": "R096",
+    "id": "R152",
     "group": "recovery",
     "family": "small_feature",
     "rotated": false,
@@ -6616,11 +8292,11 @@
    }
   },
   {
-   "id": "R097",
+   "id": "R153",
    "group": "recovery",
-   "digest": "c04f24fbac9a09d3",
+   "digest": "c2da566f2403fa1d",
    "spec": {
-    "id": "R097",
+    "id": "R153",
     "group": "recovery",
     "family": "small_feature",
     "rotated": true,
@@ -6643,11 +8319,11 @@
    }
   },
   {
-   "id": "R098",
+   "id": "R154",
    "group": "recovery",
-   "digest": "44d4b8b189d75cdd",
+   "digest": "e2fa6d685adcf413",
    "spec": {
-    "id": "R098",
+    "id": "R154",
     "group": "recovery",
     "family": "small_feature",
     "rotated": false,
@@ -6670,11 +8346,11 @@
    }
   },
   {
-   "id": "R099",
+   "id": "R155",
    "group": "recovery",
-   "digest": "1cb4207a7286497d",
+   "digest": "504fb02c7aea0d16",
    "spec": {
-    "id": "R099",
+    "id": "R155",
     "group": "recovery",
     "family": "small_feature",
     "rotated": true,
@@ -6697,11 +8373,11 @@
    }
   },
   {
-   "id": "R100",
+   "id": "R156",
    "group": "recovery",
-   "digest": "6ff1615ce814079e",
+   "digest": "f38c17b5046cb427",
    "spec": {
-    "id": "R100",
+    "id": "R156",
     "group": "recovery",
     "family": "small_feature",
     "rotated": false,
@@ -7351,6 +9027,276 @@
     "kind": "recovery",
     "height": 3.3,
     "thickness": 200
+   }
+  },
+  {
+   "id": "B051",
+   "group": "bim",
+   "digest": "47c9a9e468cd247d",
+   "spec": {
+    "id": "B051",
+    "group": "bim",
+    "kind": "strict_opening",
+    "length": 8000,
+    "opening": "window",
+    "offset": 12.0,
+    "width": 1200
+   }
+  },
+  {
+   "id": "B052",
+   "group": "bim",
+   "digest": "52135fcd6e32f12e",
+   "spec": {
+    "id": "B052",
+    "group": "bim",
+    "kind": "strict_opening",
+    "length": 8000,
+    "opening": "window",
+    "offset": 100.0,
+    "width": 800
+   }
+  },
+  {
+   "id": "B053",
+   "group": "bim",
+   "digest": "04d8675323f300b2",
+   "spec": {
+    "id": "B053",
+    "group": "bim",
+    "kind": "strict_opening",
+    "length": 4000,
+    "opening": "window",
+    "offset": 25.0,
+    "width": 800
+   }
+  },
+  {
+   "id": "B054",
+   "group": "bim",
+   "digest": "187e6165d557b5ee",
+   "spec": {
+    "id": "B054",
+    "group": "bim",
+    "kind": "strict_opening",
+    "length": 6000,
+    "opening": "window",
+    "offset": 25.0,
+    "width": 1200
+   }
+  },
+  {
+   "id": "B055",
+   "group": "bim",
+   "digest": "9f7ee095917852b7",
+   "spec": {
+    "id": "B055",
+    "group": "bim",
+    "kind": "strict_opening",
+    "length": 8000,
+    "opening": "window",
+    "offset": 12.0,
+    "width": 1200
+   }
+  },
+  {
+   "id": "B056",
+   "group": "bim",
+   "digest": "fdc4a741d996e2a1",
+   "spec": {
+    "id": "B056",
+    "group": "bim",
+    "kind": "strict_opening",
+    "length": 3000,
+    "opening": "window",
+    "offset": 50.0,
+    "width": 800
+   }
+  },
+  {
+   "id": "B057",
+   "group": "bim",
+   "digest": "ac03a90dc55e939e",
+   "spec": {
+    "id": "B057",
+    "group": "bim",
+    "kind": "strict_opening",
+    "length": 3000,
+    "opening": "window",
+    "offset": 50.0,
+    "width": 900
+   }
+  },
+  {
+   "id": "B058",
+   "group": "bim",
+   "digest": "37004604edb83743",
+   "spec": {
+    "id": "B058",
+    "group": "bim",
+    "kind": "strict_opening",
+    "length": 8000,
+    "opening": "door",
+    "offset": 50.0,
+    "width": 1200
+   }
+  },
+  {
+   "id": "B059",
+   "group": "bim",
+   "digest": "326867cbac5ade31",
+   "spec": {
+    "id": "B059",
+    "group": "bim",
+    "kind": "strict_opening",
+    "length": 4000,
+    "opening": "door",
+    "offset": 100.0,
+    "width": 800
+   }
+  },
+  {
+   "id": "B060",
+   "group": "bim",
+   "digest": "56c2ef0144edf56c",
+   "spec": {
+    "id": "B060",
+    "group": "bim",
+    "kind": "strict_opening",
+    "length": 8000,
+    "opening": "door",
+    "offset": 12.0,
+    "width": 1000
+   }
+  },
+  {
+   "id": "B061",
+   "group": "bim",
+   "digest": "2ddcbf1d8cb29b93",
+   "spec": {
+    "id": "B061",
+    "group": "bim",
+    "kind": "strict_unknown",
+    "good": "height",
+    "typo": "hieght",
+    "length": 6000
+   }
+  },
+  {
+   "id": "B062",
+   "group": "bim",
+   "digest": "8af36e06934de956",
+   "spec": {
+    "id": "B062",
+    "group": "bim",
+    "kind": "strict_unknown",
+    "good": "thickness",
+    "typo": "thickess",
+    "length": 6000
+   }
+  },
+  {
+   "id": "B063",
+   "group": "bim",
+   "digest": "277745bc1ba6eea3",
+   "spec": {
+    "id": "B063",
+    "group": "bim",
+    "kind": "strict_unknown",
+    "good": "thickness",
+    "typo": "thickess",
+    "length": 4000
+   }
+  },
+  {
+   "id": "B064",
+   "group": "bim",
+   "digest": "d943c290e0785646",
+   "spec": {
+    "id": "B064",
+    "group": "bim",
+    "kind": "strict_unknown",
+    "good": "thickness",
+    "typo": "thikness",
+    "length": 4000
+   }
+  },
+  {
+   "id": "B065",
+   "group": "bim",
+   "digest": "5cb94a9e6c0a8fcc",
+   "spec": {
+    "id": "B065",
+    "group": "bim",
+    "kind": "strict_unknown",
+    "good": "thickness",
+    "typo": "thikness",
+    "length": 6000
+   }
+  },
+  {
+   "id": "B066",
+   "group": "bim",
+   "digest": "40ba738088f61907",
+   "spec": {
+    "id": "B066",
+    "group": "bim",
+    "kind": "strict_unknown",
+    "good": "height",
+    "typo": "hieght",
+    "length": 9000
+   }
+  },
+  {
+   "id": "B067",
+   "group": "bim",
+   "digest": "962001e51b17a52d",
+   "spec": {
+    "id": "B067",
+    "group": "bim",
+    "kind": "strict_unknown",
+    "good": "start",
+    "typo": "strat",
+    "length": 9000
+   }
+  },
+  {
+   "id": "B068",
+   "group": "bim",
+   "digest": "41f154ccbf8d5b5c",
+   "spec": {
+    "id": "B068",
+    "group": "bim",
+    "kind": "strict_unknown",
+    "good": "start",
+    "typo": "strat",
+    "length": 9000
+   }
+  },
+  {
+   "id": "B069",
+   "group": "bim",
+   "digest": "0a5b49d08acd5314",
+   "spec": {
+    "id": "B069",
+    "group": "bim",
+    "kind": "strict_unknown",
+    "good": "thickness",
+    "typo": "thikness",
+    "length": 9000
+   }
+  },
+  {
+   "id": "B070",
+   "group": "bim",
+   "digest": "3809a143593fdfc7",
+   "spec": {
+    "id": "B070",
+    "group": "bim",
+    "kind": "strict_unknown",
+    "good": "thickness",
+    "typo": "thikness",
+    "length": 4000
    }
   }
  ]

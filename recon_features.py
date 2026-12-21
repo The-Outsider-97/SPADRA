@@ -8,8 +8,10 @@ What it does, in order (all deterministic for a given ``seed``; nothing is learn
 2. **Associate.** Disconnected regions are joined into one feature only on geometric evidence (the same plane within tolerance; the same fitted cylinder, and then only where their axial
    ranges overlap). Distance alone never merges anything. Every association lists the other readings that fit the same evidence, and regions that were deliberately kept apart say why.
 3. **Hypothesise.** If the regions are consistent with a prism, a *candidate* is built: a footprint extruded between two parallel planes, with cylindrical holes parallel to the extrusion
-   (through or blind). Anything else (curved side walls, bosses, internal cavities, oblique holes, outlines the side planes do not explain) is reported as ``unsupported`` with the measured
-   reason, and no feature is invented for it.
+   (through or blind) and cylindrical bosses standing on a cap (each with a flat end plane). The footprint is convex (the outermost side planes bound it) or, if the caps show it is not,
+   read wall by wall: every wall patch is an edge, and the outline is accepted only if every end meets a neighbour at a corner and the walls close into one simple outline that the caps
+   fill. Anything else (curved or rounded walls, domed bosses, internal cavities, oblique holes or bosses, outlines the side planes do not explain) is reported as ``unsupported`` with the
+   measured reason, and no feature is invented for it.
 4. **Refine.** Cylinder parameters are refined by bounded non-linear least squares (``scipy.optimize.least_squares``, a wall-clock cap, cancellable); planes are least-squares fits already.
 5. **Validate** (in ``modeller/recon_apply``): the candidate is built as a real Modeller model on a scratch copy and compared with the input (Chamfer, Hausdorff, IoU where both are closed
    solids). A candidate becomes *validated* only if that comparison passes the stated gates, and *accepted* only when a person accepts it.
@@ -32,6 +34,7 @@ SCHEMA = "spadra.recon_features/1"
 MAX_VERTICES, MAX_FACES, MAX_POINTS_IN = 500_000, 1_000_000, 2_000_000
 PLANE_ANGLE_DEG, CYL_ANGLE_DEG = 6.0, 12.0
 PARALLEL_DEG = 3.0
+FILL_GAP = 0.03                                      # at most this share of a footprint (away from its edge and from holes) may have no observed cap point
 
 _METERS = {"mm": 0.001, "cm": 0.01, "m": 1.0, "in": 0.0254, "ft": 0.3048}
 
@@ -427,7 +430,8 @@ def analyze(source: dict, *, unit: str = "mm", model_unit: str = "mm", tolerance
         "associations": associations, "not_merged": not_merged,
         "candidate": candidate, "unsupported": unsupported, "diagnostics": diags, "limits_hit": limits_hit,
         "seconds": round(time.monotonic() - t0, 4),
-        "scope": "Prismatic parts: one footprint bounded by planar side walls, extruded between two parallel planes, with cylindrical holes parallel to the extrusion. Anything else is "
+        "scope": "Prismatic parts: one footprint (convex, or non-convex with planar walls that meet at corners) extruded between two parallel planes, with cylindrical holes parallel to the extrusion "
+                 "and cylindrical bosses standing on a cap with a flat end. Anything else is "
                  "reported as unsupported; equivalent shape is not evidence of the original design history.",
     }
     return report
@@ -493,6 +497,218 @@ def _associate(planes: list[dict], cylinders: list[dict], tol: float) -> tuple[l
 
 
 # ------------------------------------------------------------------------------------------------------------------- hypothesis
+def _convex_outline(lines: list, P: np.ndarray, u: np.ndarray, v: np.ndarray, cx: float, cy: float, tol: float) -> tuple[list | None, str | None]:
+    """The convex footprint bounded by the outermost side planes, or the reason there is none."""
+    if len(lines) < 3:
+        return None, f"only {len(lines)} planar side walls found; at least 3 are needed to bound a footprint"
+    big = 4.0 * float(np.linalg.norm(P.max(axis=0) - P.min(axis=0))) + 1.0
+    poly = [(cx - big, cy - big), (cx + big, cy - big), (cx + big, cy + big), (cx - big, cy + big)]
+    for a, b, c, pid in lines:
+        out, k = [], len(poly)
+        side = [a * x + b * y - c for x, y in poly]
+        for m in range(k):
+            p, q, sp, sq = poly[m], poly[(m + 1) % k], side[m], side[(m + 1) % k]
+            if sp <= 0:
+                out.append(p)
+            if (sp < 0 < sq) or (sq < 0 < sp):
+                t = sp / (sp - sq)
+                out.append((p[0] + t * (q[0] - p[0]), p[1] + t * (q[1] - p[1])))
+        poly = out
+        if len(poly) < 3:
+            return None, "the side planes do not enclose a region together with the centroid (the part is not convex in plan)"
+    edges = [math.hypot(poly[(m + 1) % len(poly)][0] - poly[m][0], poly[(m + 1) % len(poly)][1] - poly[m][1]) for m in range(len(poly))]
+    if any(abs(x) > big * 0.5 for pt in poly for x in (pt[0] - cx, pt[1] - cy)):
+        return None, "the side planes leave the footprint open (not bounded on all sides)"
+    if min(edges) < 2 * tol:
+        return None, f"a footprint edge is shorter than twice the tolerance ({min(edges):.3g}); a side plane does not contribute an edge"
+    ex = 0.0
+    for a, b, c, _ in lines:                                                            # every observed point must lie inside the footprint (+ tolerance): otherwise material exists that it would not explain
+        ex = max(ex, float(np.max(P @ (a * u + b * v) - c)))
+    if ex > 3 * tol:
+        return None, f"points lie {ex:.3g} outside the planar side walls (curved or non-convex outline); the footprint would not explain the part"
+    return poly, None
+
+
+def _segments_cross(p1, p2, p3, p4) -> bool:
+    def orient(a, b, c):
+        return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+    d1, d2, d3, d4 = orient(p3, p4, p1), orient(p3, p4, p2), orient(p1, p2, p3), orient(p1, p2, p4)
+    return ((d1 > 0) != (d2 > 0)) and ((d3 > 0) != (d4 > 0)) and all(abs(d) > 0 for d in (d1, d2, d3, d4))
+
+
+def _wall_outline(sides: list[dict], u: np.ndarray, v: np.ndarray, P: np.ndarray, tol: float, spacing: float) -> tuple[list | None, list[str], str | None]:
+    """A footprint that need not be convex, read wall by wall. Every connected patch of a planar side wall is one segment of the outline, with the extent of the points it holds. Two segments
+    are neighbours only where their lines cross within the sampling resolution of BOTH segments' ends; the outline is accepted only if every end has exactly one neighbour and the links
+    close into one cycle through every wall. A wall that is missing, rounded or doubtful leaves an end without a neighbour and the part is refused - no corner is invented."""
+    segs = []
+    for p in sides:
+        a, b = float(p["normal"] @ u), float(p["normal"] @ v)
+        l = math.hypot(a, b)
+        a, b, c = a / l, b / l, p["offset"] / l
+        for r in p["regions"]:
+            q = P[r["idx"]]
+            t = -b * (q @ u) + a * (q @ v)
+            if float(t.max() - t.min()) < max(2 * tol, 5 * spacing):                         # shorter than a few sample spacings: indistinguishable from a stray patch of noise
+                continue
+            segs.append({"id": p["id"], "a": a, "b": b, "c": c, "t": (float(t.min()), float(t.max()))})
+    if len(segs) < 3:
+        return None, [], f"only {len(segs)} wall patches are long enough (5 sample spacings) to be outline edges"
+    if len(segs) > 64:
+        return None, [], f"{len(segs)} wall patches: more than the 64 an outline is read from"
+    ctol = max(4 * tol, 3 * spacing)
+    sinp = math.sin(math.radians(PARALLEL_DEG))
+    end = lambda s, e: (s["c"] * s["a"] - s["t"][e] * s["b"], s["c"] * s["b"] + s["t"][e] * s["a"])      # noqa: E731
+    link: dict[tuple[int, int], tuple[int, int, tuple[float, float]]] = {}
+    for i, si in enumerate(segs):
+        for e in (0, 1):
+            cands = []
+            for j, sj in enumerate(segs):
+                if j == i:
+                    continue
+                det = si["a"] * sj["b"] - sj["a"] * si["b"]
+                if abs(det) < sinp:
+                    continue
+                X = ((si["c"] * sj["b"] - sj["c"] * si["b"]) / det, (si["a"] * sj["c"] - sj["a"] * si["c"]) / det)
+                di = math.dist(end(si, e), X)
+                if di > ctol:
+                    continue
+                for f in (0, 1):
+                    dj = math.dist(end(sj, f), X)
+                    if dj <= ctol:
+                        cands.append((di + dj, j, f, X))
+            if not cands:
+                return None, [], f"the end of wall {si['id']} has no neighbouring wall at a corner (a missing, rounded or chamfered corner)"
+            cands.sort()
+            if len(cands) > 1 and cands[1][0] < 2.0 * cands[0][0] + ctol:
+                return None, [], f"the end of wall {si['id']} could meet more than one wall; the corner is ambiguous"
+            link[(i, e)] = (cands[0][1], cands[0][2], cands[0][3])
+    for (i, e), (j, f, X) in link.items():
+        if link.get((j, f), (None,))[0] != i or link[(j, f)][1] != e:
+            return None, [], f"the walls {segs[i]['id']} and {segs[j]['id']} do not agree that they meet"
+    order, pts, seen = [0], [], {0}
+    i, e = 0, 1
+    while True:
+        j, f, X = link[(i, e)]
+        pts.append(X)
+        if j == 0:
+            break
+        if j in seen:
+            return None, [], "the walls do not close into one outline"
+        seen.add(j)
+        order.append(j)
+        i, e = j, 1 - f
+    if len(seen) != len(segs):
+        return None, [], f"the walls form separate outlines ({len(seen)} of {len(segs)} walls in the first)"
+    area = 0.5 * sum(pts[k][0] * pts[(k + 1) % len(pts)][1] - pts[(k + 1) % len(pts)][0] * pts[k][1] for k in range(len(pts)))
+    if abs(area) < 4 * tol * tol:
+        return None, [], "the outline encloses no area"
+    if area < 0:
+        pts = pts[::-1]
+    m = len(pts)
+    for i1 in range(m):
+        for i2 in range(i1 + 1, m):
+            if i2 == i1 + 1 or (i1 == 0 and i2 == m - 1):
+                continue
+            if _segments_cross(pts[i1], pts[(i1 + 1) % m], pts[i2], pts[(i2 + 1) % m]):
+                return None, [], "the outline crosses itself"
+    edges = [math.dist(pts[k], pts[(k + 1) % m]) for k in range(m)]
+    if min(edges) < 2 * tol:
+        return None, [], f"an outline edge is shorter than twice the tolerance ({min(edges):.3g})"
+    xy = np.c_[P @ u, P @ v]
+    inside = np.zeros(len(xy), bool)
+    dmin = np.full(len(xy), np.inf)
+    for k in range(m):
+        (x1, y1), (x2, y2) = pts[k], pts[(k + 1) % m]
+        d = np.array([x2 - x1, y2 - y1])
+        tt = np.clip(((xy - [x1, y1]) @ d) / max(d @ d, 1e-30), 0.0, 1.0)
+        dmin = np.minimum(dmin, np.linalg.norm(xy - ([x1, y1] + np.outer(tt, d)), axis=1))
+        cross = ((y1 > xy[:, 1]) != (y2 > xy[:, 1])) & (xy[:, 0] < (x2 - x1) * (xy[:, 1] - y1) / (y2 - y1 if y2 != y1 else 1e-30) + x1)
+        inside ^= cross
+    outside = (~inside) & (dmin > 3 * tol)
+    if float(outside.mean()) > 0.001:
+        return None, [], f"{int(outside.sum())} observed points lie outside this outline by more than 3 tolerances; it would not explain the part"
+    return [(float(x), float(y)) for x, y in pts], [segs[k]["id"] for k in order], None
+
+
+def _unfilled(poly: list, u: np.ndarray, v: np.ndarray, P: np.ndarray, caps: list[dict], cylinders: list[dict], n: np.ndarray, spacing: float, tol: float) -> float:
+    """The fraction of the footprint (away from its edge and from holes) where neither cap holds a single observed point: material the footprint claims and the caps do not show. A footprint
+    that is only the bounding hull of an L or a U would leave a large share empty; a drilled part leaves only the holes, which are left out."""
+    cell = max(4.0 * spacing, 4.0 * tol)
+    idx = np.concatenate([r["idx"] for cp in caps for r in cp["regions"]])
+    cx, cy = P[idx] @ u, P[idx] @ v
+    arr = np.asarray(poly, float)
+    lo, hi = arr.min(axis=0), arr.max(axis=0)
+    nx, ny = max(1, int(math.ceil((hi[0] - lo[0]) / cell))), max(1, int(math.ceil((hi[1] - lo[1]) / cell)))
+    if nx * ny > 4_000_000:
+        return 0.0
+    occ = np.zeros((nx, ny), bool)
+    ix, iy = np.clip(((cx - lo[0]) / cell).astype(int), 0, nx - 1), np.clip(((cy - lo[1]) / cell).astype(int), 0, ny - 1)
+    occ[ix, iy] = True
+    gx, gy = np.meshgrid(lo[0] + (np.arange(nx) + 0.5) * cell, lo[1] + (np.arange(ny) + 0.5) * cell, indexing="ij")
+    xy = np.c_[gx.ravel(), gy.ravel()]
+    inside = np.zeros(len(xy), bool)
+    dmin = np.full(len(xy), np.inf)
+    m = len(arr)
+    for k in range(m):
+        (x1, y1), (x2, y2) = arr[k], arr[(k + 1) % m]
+        d = np.array([x2 - x1, y2 - y1])
+        tt = np.clip(((xy - [x1, y1]) @ d) / max(d @ d, 1e-30), 0.0, 1.0)
+        dmin = np.minimum(dmin, np.linalg.norm(xy - ([x1, y1] + np.outer(tt, d)), axis=1))
+        inside ^= ((y1 > xy[:, 1]) != (y2 > xy[:, 1])) & (xy[:, 0] < (x2 - x1) * (xy[:, 1] - y1) / (y2 - y1 if y2 != y1 else 1e-30) + x1)
+    eligible = inside & (dmin > 1.5 * cell)
+    for c in cylinders:                                                               # a hole, boss or pocket parallel to the extrusion leaves its circle empty on a cap
+        if abs(c["axis"] @ n) >= 0.9:
+            q = np.array([float(c["point"] @ u), float(c["point"] @ v)])
+            eligible &= np.linalg.norm(xy - q, axis=1) > c["radius"] + 1.5 * cell
+    total = int(eligible.sum())
+    if total == 0:
+        return 0.0
+    return float((~occ.ravel()[eligible]).sum()) / total
+
+
+def _boss(c: dict, par: float, cosp: float, zall: np.ndarray, planes: list[dict], caps: tuple[int, int], P: np.ndarray, n: np.ndarray, u: np.ndarray, v: np.ndarray,
+          origin: np.ndarray, h0: float, h1: float, tol: float, reach: float, ident: str) -> tuple[dict | None, str]:
+    """A cylindrical boss: material that stands on a cap, parallel to the extrusion, ending in a flat plane parallel to the caps. All three must be observed - the round wall, the cap it
+    stands on (its foot is where the wall starts) and the flat end - or the boss is not read, and the reason says which is missing."""
+    if par < cosp:
+        return None, f"an outward cylinder {math.degrees(math.acos(min(1.0, par))):.2f} degrees off the extrusion axis (an oblique boss); not modelled"
+    if c["covered"] < 0.25:
+        return None, f"only {c['covered'] * 100:.0f}% of the circumference was observed; the radius is not determined well enough to create a boss"
+    z0, z1 = float(zall.min()), float(zall.max())
+    if z0 >= h1 - reach and z1 > h1 + reach:
+        side, foot, far = "top", h1, z1
+    elif z1 <= h0 + reach and z0 < h0 - reach:
+        side, foot, far = "bottom", h0, z0
+    else:
+        return None, "an outward cylinder that does not stand on a cap (a round outer wall, a pillar inside the part's height); outside the prism-with-holes model"
+    ax = c["axis"] if c["axis"] @ n > 0 else -c["axis"]
+    cc = c["point"] + ((h0 - c["point"] @ n) / (ax @ n)) * ax
+    best = None
+    for k, p in enumerate(planes):                                                      # bosses of (nearly) equal height share one end plane: each connected region of it is tried on its own
+        if k in caps or abs(p["normal"] @ n) < cosp:
+            continue
+        for r in p["regions"]:
+            q = P[r["idx"]]
+            zp = float((q @ n).mean())
+            if abs(zp - far) > reach or len(q) < 5:
+                continue
+            dq = q - cc
+            inside = float((np.linalg.norm(dq - np.outer(dq @ ax, ax), axis=1) <= c["radius"] + 2 * tol + reach).mean())
+            if inside >= 0.9 and (best is None or len(q) > best[2]):
+                best = (p["id"], zp, len(q))
+    if best is None:
+        return None, "the boss has no flat end plane parallel to the caps and inside its circle (a domed, chamfered or unobserved end); its height is not determined"
+    height = best[1] - foot if side == "top" else foot - best[1]
+    if height <= 2 * tol:
+        return None, f"the boss would stand only {height:.3g} above the cap, within twice the tolerance"
+    x, y = float((cc - origin) @ u), float((cc - origin) @ v)
+    H = h1 - h0
+    return {"id": ident, "from_cylinder": c["id"], "kind": "boss", "from": side, "center": [x, y], "radius": c["radius"], "height": float(height),
+            "axial_range": [H, H + float(height)] if side == "top" else [-float(height), 0.0],
+            "evidence": {"support": int(c["support"]), "rms": c["rms_after"], "coverage": c["covered"], "end_plane": best[0], "end_plane_points": int(best[2]), "polarity": c["polarity"],
+                         "foot_tolerance": reach}}, ""
+
+
 def _hypothesise(planes: list[dict], cylinders: list[dict], P: np.ndarray, tol: float, unit: str, cloud: Cloud, spacing: float) -> tuple[dict | None, list[dict]]:
     unsupported: list[dict] = []
     cosp = math.cos(math.radians(PARALLEL_DEG))
@@ -538,53 +754,50 @@ def _hypothesise(planes: list[dict], cylinders: list[dict], P: np.ndarray, tol: 
         if not any(a * ln[0] + b * ln[1] > math.cos(math.radians(PARALLEL_DEG)) for a, b, _, _ in outer):
             outer.append(ln)
     lines = outer
-    if len(lines) < 3:
-        unsupported.append({"what": "footprint", "reason": f"only {len(lines)} planar side walls found; at least 3 are needed to bound a footprint"})
-        return None, unsupported
-    big = 4.0 * float(np.linalg.norm(P.max(axis=0) - P.min(axis=0))) + 1.0
-    poly = [(cx - big, cy - big), (cx + big, cy - big), (cx + big, cy + big), (cx - big, cy + big)]
-    used = []
-    for a, b, c, pid in lines:
-        out, k = [], len(poly)
-        side = [a * x + b * y - c for x, y in poly]
-        for m in range(k):
-            p, q, sp, sq = poly[m], poly[(m + 1) % k], side[m], side[(m + 1) % k]
-            if sp <= 0:
-                out.append(p)
-            if (sp < 0 < sq) or (sq < 0 < sp):
-                t = sp / (sp - sq)
-                out.append((p[0] + t * (q[0] - p[0]), p[1] + t * (q[1] - p[1])))
-        poly = out
-        if len(poly) < 3:
-            unsupported.append({"what": "footprint", "reason": "the side planes do not enclose a region together with the centroid (the part is not convex in plan)"})
+    outline_method = "convex: the outermost side planes bound it"
+    caps = [planes[lo_i], planes[hi_i]]
+    reasons: list[str] = []
+    poly, reason = _convex_outline(lines, P, u, v, cx, cy, tol)
+    if poly is not None:
+        gap = _unfilled(poly, u, v, P, caps, cylinders, n, spacing, tol)
+        if gap > FILL_GAP:                                                              # the convex hull of an L or U: its walls are all there, the material is not
+            reasons.append(f"the convex footprint is {gap * 100:.0f}% empty on both caps (away from holes), so the part is not convex in plan")
+            poly = None
+    elif reason:
+        reasons.append(reason)
+    if poly is None:                                                                    # not a convex footprint: read the outline wall by wall (L, T, U shapes, notches)
+        poly2, used, reason2 = _wall_outline(sides, u, v, P, tol, spacing)
+        if poly2 is not None:
+            gap = _unfilled(poly2, u, v, P, caps, cylinders, n, spacing, tol)
+            if gap > FILL_GAP:
+                reason2, poly2 = f"the outline read from the walls is {gap * 100:.0f}% empty on both caps (away from holes)", None
+        if poly2 is None:
+            reasons.append(f"reading the walls one by one failed too: {reason2}")
+            unsupported.append({"what": "footprint", "reason": "; ".join(reasons)})
             return None, unsupported
-    edges = []
-    for m in range(len(poly)):
-        p, q = poly[m], poly[(m + 1) % len(poly)]
-        edges.append(math.hypot(q[0] - p[0], q[1] - p[1]))
-    if any(abs(x) > big * 0.5 for pt in poly for x in (pt[0] - cx, pt[1] - cy)):
-        unsupported.append({"what": "footprint", "reason": "the side planes leave the footprint open (not bounded on all sides)"})
-        return None, unsupported
-    if min(edges) < 2 * tol:
-        unsupported.append({"what": "footprint", "reason": f"a footprint edge is shorter than twice the tolerance ({min(edges):.3g}); a side plane does not contribute an edge"})
-        return None, unsupported
-    # every observed point must lie inside the footprint (+ tolerance): otherwise material exists that this footprint would not explain
-    ex = 0.0
-    for a, b, c, _ in lines:
-        ex = max(ex, float(np.max(P @ (a * u + b * v) - c)))
-    if ex > 3 * tol:
-        unsupported.append({"what": "footprint", "reason": f"points lie {ex:.3g} outside the planar side walls (curved or non-convex outline); the footprint would not explain the part", "measured": ex})
-        return None, unsupported
+        poly, lines = poly2, [(0.0, 0.0, 0.0, pid) for pid in used]
+        outline_method = "walls: every wall patch is an edge, joined to its neighbours at corners"
     # origin on the lower cap plane at the footprint centroid
     cu = sum(p[0] for p in poly) / len(poly)
     cv = sum(p[1] for p in poly) / len(poly)
     origin = u * cu + v * cv + n * h0
     outline = [[float((p[0] - cu)), float((p[1] - cv))] for p in poly]
     holes = []
+    bosses: list[dict] = []
+    reach = max(2 * tol, 3 * spacing)                                                  # how far a feature may stray from a cap plane and still be said to start or end on it
     for c in cylinders:
         par = abs(c["axis"] @ n)
-        if c["polarity"] == "boss":
-            unsupported.append({"what": c["id"], "reason": "an outward cylinder (boss or round outer wall) is outside the supported prism-with-holes model"})
+        zall = P[np.concatenate([r["idx"] for r in c["regions"]])] @ n
+        beyond = float(zall.max()) > h1 + reach or float(zall.min()) < h0 - reach
+        if c["polarity"] == "boss" or (c["polarity"] == "unknown" and beyond):         # outward: material stands on a cap (a hole cannot leave the part)
+            boss, why = _boss(c, par, cosp, zall, planes, (lo_i, hi_i), P, n, u, v, origin, h0, h1, tol, reach, f"boss{len(bosses) + 1}")
+            if boss is None:
+                unsupported.append({"what": c["id"], "reason": why})
+            else:
+                bosses.append(boss)
+            continue
+        if beyond:
+            unsupported.append({"what": c["id"], "reason": "a bore whose wall continues beyond the cap planes cannot be a drilled hole of this prism"})
             continue
         if par < cosp:
             unsupported.append({"what": c["id"], "reason": f"a hole axis {math.degrees(math.acos(min(1.0, par))):.2f} degrees off the extrusion axis (oblique hole); not modelled"})
@@ -643,8 +856,8 @@ def _hypothesise(planes: list[dict], cylinders: list[dict], P: np.ndarray, tol: 
                                                                                          "floor_observed": ({"points": floor[2], "at": floor[1]} if floor else None), "polarity_basis": basis, "end_tolerance": endtol}})
     cand = {"state": "candidate", "unit": unit, "kind": "prism_with_holes",
             "frame": {"origin": origin.tolist(), "u": u.tolist(), "v": v.tolist(), "n": n.tolist()},
-            "base": {"outline": outline, "height": float(H), "side_planes": [x[3] for x in lines], "cap_planes": [planes[lo_i]["id"], planes[hi_i]["id"]]},
-            "holes": holes, "closed_input": bool(cloud.closed)}
+            "base": {"outline": outline, "height": float(H), "outline_method": outline_method, "side_planes": [x[3] for x in lines], "cap_planes": [planes[lo_i]["id"], planes[hi_i]["id"]]},
+            "holes": holes, "bosses": bosses, "closed_input": bool(cloud.closed)}
     return cand, unsupported
 
 
@@ -708,6 +921,11 @@ def hole_world(candidate: dict, hole: dict) -> dict[str, Any]:
     p = o + hole["center"][0] * u + hole["center"][1] * v
     h0 = float(o @ n)
     return {"point": p, "axis": n, "radius": hole["radius"], "range": [h0 + hole["axial_range"][0], h0 + hole["axial_range"][1]], "kind": hole["kind"]}
+
+
+def score_bosses(candidate: dict | None, truth: list[dict], tol: float) -> dict[str, Any]:
+    """The same scoring as :func:`score_features`, for bosses: a candidate boss matches a truth boss when the radii, axes and axial ranges (so the height above the cap) agree."""
+    return score_features({**(candidate or {}), "holes": (candidate or {}).get("bosses") or []} if candidate else None, truth, tol)
 
 
 def score_features(candidate: dict | None, truth: list[dict], tol: float) -> dict[str, Any]:

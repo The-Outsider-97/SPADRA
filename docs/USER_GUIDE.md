@@ -62,12 +62,23 @@ The preview of a plan taken from a drawing of this project is now fitted to the 
 
 ## Recover construction features from a mesh or points
 
-Model → **Recover features** reads an OBJ mesh or an XYZ point list (`x y z`, optionally `nx ny nz`), finds planes and cylinders, and proposes an editable part: a footprint extruded between two parallel faces, with through and blind holes. Choose the file's unit; leave the tolerance empty to use 0.2 % of the part's size.
+Model → **Recover features** reads an OBJ mesh or an XYZ point list (`x y z`, optionally `nx ny nz`), finds planes and cylinders, and proposes an editable part: a footprint extruded between two parallel faces, with through and blind holes and bosses (cylinders that stand on the top or bottom face). The footprint may be convex or non-convex (L, T, U, Z shapes whose walls are flat). Choose the file's unit; leave the tolerance empty to use 0.2 % of the part's size.
 
 - **Observed** are the planes and cylinders that were measured. **Candidate** is the proposed part. **Validated** means the part was rebuilt and compared with your input (distance, left-over points, IoU for a closed mesh) and passed. **Accepted** means you pressed Accept and it was added to the Modeller model you chose, as one undo step there.
+- The dialog shows the plan view and a 3D preview of the rebuilt part that you can turn. Each feature has its **lineage**: which measured cylinder or plane it came from, how many points support it, its fit error and coverage, and, for a boss, the flat end plane its height was measured to. A footprint read wall by wall says so.
+- **Accept** adds the part to the Modeller model. **Reject** discards the candidate without touching the model. **Undo accept** takes the part out again (one step). A candidate that failed validation cannot be accepted unless you explicitly override it.
+- **Download .sgeo** gives a Modeller file with the editable parameters (base height, hole and boss radii and heights); **Download .sdrw** gives a plan drawing with the outline, holes, bosses, centre marks, diameters and a note of the state and tolerance. Both carry the state the server measured, not what the page claims.
 - Separate pieces are joined only when the evidence says they are one surface; pieces that were kept apart are listed with the other reading.
-- Anything it cannot model (bosses, cavities, slanted holes, curved walls) is listed under *Not modelled*, with the reason. Holes smaller than the point spacing cannot be seen.
+- Anything it cannot model (cavities, slanted holes or bosses, rounded or chamfered corners, curved or tapered walls, domed or conical boss ends) is listed under *Not modelled*, with the reason. Holes smaller than the point spacing cannot be seen, and neither can a wall edge shorter than about five point spacings.
 - The same shape is not proof of how the part was drawn.
+
+## Recover unsaved work
+
+While a project has unsaved changes, SPADRA keeps a recovery copy of it every minute (the newest two). If the program or the computer stops before you save, the next start offers them, and **File → Recover unsaved work…** lists them with their time and revision. A copy is checked file by file before it opens; it opens as a new, unsaved project (named "…(recovered)"), and nothing is overwritten. When you save, the recovery copies of that project are removed. A recovery copy holds the model, drawings and reports, not the provenance history.
+
+## Strict mode for commands
+
+Scripts and the assistant can send `strict: true` with a command (`/api/command`, `/api/exec/run`). Then a parameter the command does not use (for example a misspelt `heigth`) is refused with the closest valid name, and a door or window whose offset would leave its wall is refused instead of being moved inside it. Nothing changes when it is refused. Without `strict`, behaviour is as before: unknown keys are ignored and an opening beyond its wall is clipped.
 
 ## When a split is refused
 

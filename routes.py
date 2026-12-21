@@ -95,6 +95,35 @@ def project_properties(app: SpadraApp, req: Request) -> Any:
         return app.require().project_properties()
 
 
+@router.route("POST", "/api/project/autosave")
+def project_autosave(app: SpadraApp, req: Request) -> Any:
+    """Write a recovery copy of the open project's unsaved changes (a no-op when there are none, or none since the last one). The project, its saved state and its undo history are untouched."""
+    with app.lock:
+        return app.autosave_project()
+
+
+@router.route("GET", "/api/project/autosaves")
+def project_autosaves(app: SpadraApp, req: Request) -> Any:
+    """The complete autosaves on this computer, newest first (``current`` marks those of the open project). A crash leaves them behind; a save or a deliberate discard removes them."""
+    with app.lock:
+        return app.list_autosaves()
+
+
+@router.route("POST", "/api/project/autosave/recover")
+def project_autosave_recover(app: SpadraApp, req: Request) -> Any:
+    body = req.json()
+    with app.lock:
+        return app.recover_autosave(text(body.get("project"), "project", 80), text(body.get("id"), "id", 80), discard=boolean(body.get("discard", False), "discard")).summary()
+
+
+@router.route("POST", "/api/project/autosave/discard")
+def project_autosave_discard(app: SpadraApp, req: Request) -> Any:
+    from .project import Project
+    body = req.json()
+    with app.lock:
+        return {"removed": Project.discard_autosaves(app.autosave_dir, text(body.get("project"), "project", 80))}
+
+
 @router.route("POST", "/api/project/recover")
 def project_recover(app: SpadraApp, req: Request) -> Any:
     body = req.json()
@@ -1030,7 +1059,7 @@ def command(app: SpadraApp, req: Request) -> Any:
     with app.lock:
         project = app.require()
         try:
-            outcome = project.execute(op, params, expected_revision=expected)
+            outcome = project.execute(op, params, expected_revision=expected, strict=boolean(body.get("strict", False), "strict"))
         except Exception as exc:                                       # the interface gets the error as before; the log gets it too
             app.diagnostics.record(f"command:{op}", exc, project=project.name, revision=project.revision)
             raise
@@ -1395,6 +1424,38 @@ def reconstruct_features_accept(app: SpadraApp, req: Request) -> Any:
     return {**res, "validation": check}
 
 
+@router.route("POST", "/api/reconstruct/features/export")
+def reconstruct_features_export(app: SpadraApp, req: Request) -> Any:
+    """Download a candidate as an editable ``.sgeo`` (the parametric Modeller model, so it opens with its parameters) or as an ``.sdrw`` plan drawing. Nothing is added to any model.
+    The state written into the file is never taken from the client: with a ``source`` the candidate is compared with it again here and the file says ``validated`` or ``candidate``;
+    without one it says ``candidate``."""
+    from . import recon_export as RX
+    from . import recon_features as RF
+    from .modeller import recon_apply as RA
+    from .modeller.errors import ModellerError
+    body = req.json()
+    unit, model_unit = _feature_units(app, body)
+    fmt = choice(body.get("format", "sgeo"), ("sgeo", "sdrw"), "format")
+    candidate = body.get("candidate")
+    if not isinstance(candidate, dict):
+        raise BadRequest("Send the candidate to export")
+    name = text(body.get("name") or "Recovered part", "name", 120)
+    state, evidence = "candidate", {}
+    try:
+        if body.get("source") is not None:
+            analysis = RF.analyze(body["source"], unit=unit, model_unit=model_unit, tolerance=None if body.get("tolerance") is None else number(body["tolerance"], "tolerance", 1e-9, 1e9),
+                                  seed=integer(body.get("seed", 0), "seed", 0, 2**31), time_budget=number(body.get("time_budget", 30), "time_budget", 1.0, 120.0))
+            check = RA.validate(candidate, body["source"], unit=unit, model_unit=model_unit, tolerance=analysis["tolerance"], seed=integer(body.get("seed", 0), "seed", 0, 2**31))
+            state, evidence = check["state"], {"metrics": check["metrics"], "checks": check["checks"], "tolerance": analysis["tolerance"], "tolerance_source": analysis["tolerance_source"]}
+        unit_of = candidate.get("unit")
+        if unit_of not in ("mm", "cm", "m", "in", "ft"):
+            raise BadRequest("The candidate has no valid unit")
+        data = RX.sgeo_bytes(candidate, unit_of, name=name, state=state, evidence=evidence) if fmt == "sgeo" else RX.sdrw_bytes(candidate, unit_of, name=name, state=state, evidence=evidence)
+    except ModellerError as exc:
+        raise BadRequest(str(exc), details=getattr(exc, "details", None))
+    return file_response(data, f"{slug(name)}.{fmt}", "application/zip")
+
+
 @router.route("POST", "/api/reconstruct/topology")
 def reconstruct_topology(app: SpadraApp, req: Request) -> Any:
     """Topology of a reconstruction (``model`` = the result of ``/api/reconstruct/run``): walls joined within a bound, rooms as faces of the wall graph, free ends, and *proposed*
@@ -1453,7 +1514,7 @@ def exec_run(app: SpadraApp, req: Request) -> Any:
             out = SV.run(project, op, body.get("params", {}), constraints=body.get("constraints") or [], allow_reference_changes=body.get("allow_reference_changes") or [],
                          dry_run=bool(body.get("dry_run", False)), confirm_repair=body.get("confirm_repair"), max_shift=body.get("max_shift"),
                          protect=[text(i, "protect", 80) for i in (body.get("protect") or [])][:200], approve_changes=[text(i, "approve_changes", 80) for i in (body.get("approve_changes") or [])][:200],
-                         expected_revision=expected)
+                         expected_revision=expected, strict=boolean(body.get("strict", False), "strict"))
         except Exception as exc:
             app.diagnostics.record(f"exec.run:{op}", exc, project=project.name, revision=project.revision)
             raise

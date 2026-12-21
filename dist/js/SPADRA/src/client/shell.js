@@ -16,7 +16,7 @@ import { familiesDialog, issueDialog, levelsDialog, newReportDialog, reportDialo
 import { optimizeDialog, scriptsDialog, stairDesignDialog } from "./parametric_ui.js";
 import { reconstructDialog } from "./reconstruct_ui.js";
 import { recoverFeaturesDialog } from "./recon_features_ui.js";
-import { propertiesDialog, recoverDialog } from "./project_dialogs.js";
+import { propertiesDialog, recoverDialog, recoverUnsavedDialog } from "./project_dialogs.js";
 import { appearanceDialog, arrayDialog, releaseArray, modifierDialog, ensureClean, newProjectDialog, numberPrompt, openProjectDialog, reviewDialog } from "./dialogs.js";
 import { moveReferenceDialog, deleteReferenceTree, referencePlaneDialog } from "./reference_ui.js";
 import { mirrorElements } from "./transfer_ui.js";
@@ -145,6 +145,7 @@ export class Shell {
             e.preventDefault();
         } });
         store.startAutosave();
+        void recoverUnsavedDialog(store, true); // after a crash or a closed window: offer the work that was not saved
         this.render();
         void this.loadPlugins();
     }
@@ -474,6 +475,7 @@ export class Shell {
             { label: "Keyboard shortcuts…", icon: "info", run: () => shortcutsDialog(keymap, () => this.render()) },
             { label: "Project properties…", icon: "info", disabled: !has, run: () => { void propertiesDialog(store, () => { void recoverDialog(store); }); } },
             { label: "Recover from a backup…", icon: "folder", disabled: !has, run: () => { void recoverDialog(store); } },
+            { label: "Recover unsaved work…", icon: "folder", run: () => { void recoverUnsavedDialog(store); } },
             "separator",
             { label: "Import into the model…", icon: "folder", disabled: !has, run: () => { void importDialog(store, "model"); } },
             { label: "Import into the drawing…", icon: "folder", disabled: store.tab?.ref.kind !== "drawing", run: () => { void importDialog(store, "drawing"); } },

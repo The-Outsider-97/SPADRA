@@ -5,7 +5,7 @@ import { openDialog, toast } from "../../../tools/web/src/ui.js";
 import { formatBytes as kitBytes } from "../../../tools/web/src/util.js";
 import { ensureClean } from "./dialogs.js";
 import type { Store } from "./store.js";
-import type { BackupInfo, ProjectProperties } from "./types.js";
+import type { AutosaveInfo, BackupInfo, ProjectProperties } from "./types.js";
 
 /** 1536 → "1.5 KB" (the kit's formatter), with a dash where the size is not known. */
 export function formatBytes(n: number | null): string {
@@ -27,6 +27,16 @@ export function elementSummary(counts: Record<string, number>): string {
 
 export function backupLabel(b: BackupInfo): string {
   return `${formatStamp(b.created)} · revision ${b.revision} · ${formatBytes(b.bytes)}`;
+}
+
+/** One line for a recovery copy: when it was written, which project, and how far the work had got. */
+export function autosaveLabel(a: AutosaveInfo): string {
+  return `${a.name || "Untitled"} · ${formatStamp(a.created)} · revision ${a.revision} · ${formatBytes(a.bytes)}`;
+}
+
+/** The recovery copies worth offering: those of the project that is open now are not (its own work is on screen). Newest first. */
+export function offeredRecoveryCopies(all: AutosaveInfo[]): AutosaveInfo[] {
+  return all.filter((a) => !a.current).sort((x, y) => (x.created < y.created ? 1 : x.created > y.created ? -1 : 0));
 }
 
 const friendly = (e: unknown, fallback: string): string => (e instanceof ApiError ? e.friendly : fallback);
@@ -87,6 +97,32 @@ export async function recoverDialog(store: Store): Promise<void> {
   handle = openDialog<true>({
     title: "Recover from a backup", size: "wide", noCancel: false,
     body: h("div", { css: { display: "grid", gap: ".8rem" } }, h("p", { text: `Backups of “${props.name}” are copies of the previous version, made each time the project was saved again. Choosing one opens it as a new, unsaved copy; the saved project and the backup are not changed.` }), list),
+    actions: [],
+  });
+  await handle.result;
+}
+
+/** Unsaved work left behind by a crash or a closed window. Choosing one opens it as a new, unsaved project; "Throw away" removes the copies of that project. `quiet` shows nothing when there is nothing to offer. */
+export async function recoverUnsavedDialog(store: Store, quiet = false): Promise<void> {
+  const copies = offeredRecoveryCopies(await store.listRecoveryCopies());
+  if (!copies.length) { if (!quiet) toast("There is no unsaved work to recover.", { kind: "info" }); return; }
+  let handle: ReturnType<typeof openDialog<true>> | null = null;
+  const pick = (a: AutosaveInfo): void => {
+    void (async () => {
+      const state = await ensureClean(store);
+      if (!state) return;
+      if (await store.recoverAutosave(a, state === "discard")) { handle?.close(true); toast("Opened the recovered work as a new, unsaved project. Use Save to keep it.", { kind: "ok", timeoutMs: 6000 }); }
+    })();
+  };
+  const drop = (a: AutosaveInfo, li: HTMLElement): void => { void store.discardRecoveryCopies(a.project).then((ok) => { if (ok) { li.remove(); toast("Removed the recovery copies of that project.", { kind: "ok", timeoutMs: 3000 }); } }); };
+  const list = h("ul", { class: "recent-list", attrs: { "aria-label": "Unsaved work" } }, copies.map((a) => {
+    const li = h("li", {}, h("button", { type: "button", data: { autosave: a.id }, on: { click: () => pick(a) } }, h("strong", { text: autosaveLabel(a) }), h("span", { class: "path", text: a.origin ?? "never saved" })),
+      h("button", { type: "button", class: "tool-inline", text: "Throw away", on: { click: () => drop(a, li) } }));
+    return li;
+  }));
+  handle = openDialog<true>({
+    title: "Recover unsaved work", size: "wide", noCancel: false,
+    body: h("div", { css: { display: "grid", gap: ".8rem" } }, h("p", { text: "These copies were written automatically while a project had changes that were not saved. Choosing one opens it as a new, unsaved project; the saved project, if there is one, is not changed." }), list),
     actions: [],
   });
   await handle.result;

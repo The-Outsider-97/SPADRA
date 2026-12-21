@@ -92,6 +92,8 @@ NS = E.NS                                      # metadata namespace for SPADRA's
 MATERIALS = E.MATERIALS
 BACKUP_DIR = ".backups"                         # inside the project folder; ``open`` never reads it, so it cannot disturb a project
 BACKUPS_KEPT = 5
+AUTOSAVE_MARKER = "autosave.json"                # written last, like a backup's: an autosave folder without it was interrupted and is ignored
+AUTOSAVES_KEPT = 2                               # per project: the newest complete one and the one before it
 BACKUP_MARKER = "backup.json"                   # written last: a backup folder without it was interrupted and is ignored
 _BACKUP_ID = re.compile(r"^\d{8}T\d{6}Z-r\d{1,9}(-\d{1,3})?$")
 NO_DRAWING = ("3d", "schedule")                 # view kinds that have no SDRW document of their own
@@ -405,6 +407,115 @@ class Project:
         project.dirty = True
         return project
 
+    # ------------------------------------------------------------------------------------------------------------- autosave (unsaved work)
+    def autosave(self, base: Path | str) -> dict[str, Any] | None:
+        """Write a recovery copy of the *open* project (unsaved changes included) under ``base/<project id>/``. A cheap no-op when nothing changed since the last one. It never touches
+        the project's own folder, its saved-state, its ``dirty`` flag, its revision or its undo history, so a crash loses at most the work since the last autosave. A copy is a complete
+        project folder; its marker, with the hash of every file, is written last, so an interrupted write is ignored rather than opened, and the previous complete copy stays until the
+        new one is complete. The provenance history is not copied (it is kept beside the project on a real save)."""
+        if not self.dirty or getattr(self, "_autosaved_revision", None) == self.revision:
+            return None
+        manifest = _clone(self.manifest)
+        project_id = str(manifest["id"])
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        root = Path(base) / project_id
+        name, n = f"{stamp}-r{self.revision}", 1
+        first = name
+        while (root / name).exists():
+            n += 1
+            name = f"{first}-{n}"
+        folder = root / name
+        (folder / "drawings").mkdir(parents=True)
+        files: dict[str, Any] = {}
+        pairs: list[tuple[str, Any]] = [("model.sgeo", self.model)] + [(f"drawings/{k}.sdrw", d) for k, d in self.drawings.items() if k in {v["id"] for v in manifest["views"]}]
+        for rel, doc in pairs:
+            data = doc.dumps()
+            atomic_write(folder / rel, data)
+            files[rel] = {"sha256": sha256_hex(data), "revision": doc.revision}
+        listed = {f"reports/{e['id']}.sldc": e for e in manifest["reports"]}
+        for rel, entry in listed.items():
+            data = self.reports[entry["id"]]
+            (folder / "reports").mkdir(exist_ok=True)
+            atomic_write(folder / rel, data)
+            files[rel] = {"sha256": sha256_hex(data), "revision": entry["revision"]}
+        placed = {f"snapshots/{vp['id']}.png": vp for sheet in manifest["sheets"] for vp in sheet.get("viewports", []) if SV.kind_of(vp) == "snapshot"}
+        for rel, vp in placed.items():
+            (folder / "snapshots").mkdir(exist_ok=True)
+            data = self.snapshots[vp["id"]]
+            atomic_write(folder / rel, data)
+            files[rel] = {"sha256": sha256_hex(data), "revision": self.revision}
+        manifest["files"] = files
+        manifest["modified"] = _now()
+        atomic_write_json(folder / "project.json", manifest)
+        hashes = {rel: sha256_hex((folder / rel).read_bytes()) for rel in ["project.json", *files]}
+        atomic_write_json(folder / AUTOSAVE_MARKER, {"created": _now(), "name": manifest.get("name"), "revision": self.revision, "project": project_id,
+                                                     "origin": str(self.root) if self.root is not None else None, "files": hashes})
+        self._autosaved_revision = self.revision
+        for old in Project.list_autosaves(base, project_id)[AUTOSAVES_KEPT:]:
+            shutil.rmtree(root / old["id"], ignore_errors=True)
+        for leftover in root.iterdir():                                       # folders whose marker never came (a crash while writing)
+            if leftover != folder and leftover.is_dir() and not (leftover / AUTOSAVE_MARKER).is_file():
+                shutil.rmtree(leftover, ignore_errors=True)
+        return {"id": name, "project": project_id, "revision": self.revision, "path": str(folder)}
+
+    @staticmethod
+    def list_autosaves(base: Path | str, project_id: str | None = None) -> list[dict[str, Any]]:
+        """The complete autosaves under ``base`` (those of one project, or of every project), newest first. Damaged or unfinished ones are not listed."""
+        out: list[dict[str, Any]] = []
+        root = Path(base)
+        if not root.is_dir():
+            return out
+        for project_dir in ([root / project_id] if project_id else sorted(p for p in root.iterdir() if p.is_dir())):
+            if not project_dir.is_dir():
+                continue
+            for folder in project_dir.iterdir():
+                if not _BACKUP_ID.match(folder.name) or not (folder / AUTOSAVE_MARKER).is_file():
+                    continue
+                try:
+                    info = json.loads((folder / AUTOSAVE_MARKER).read_text(encoding="utf-8"))
+                    out.append({"id": folder.name, "project": project_dir.name, "created": str(info["created"]), "name": str(info.get("name", "")), "revision": int(info.get("revision", 0)),
+                                "origin": info.get("origin"), "bytes": sum(f.stat().st_size for f in folder.rglob("*") if f.is_file())})
+                except (OSError, ValueError, KeyError, TypeError):
+                    continue
+        return sorted(out, key=lambda b: (b["created"], b["id"]), reverse=True)
+
+    @classmethod
+    def recover_autosave(cls, base: Path | str, project_id: str, autosave_id: str, *, undo_depth: int = 100) -> "Project":
+        """Open an autosave as a new, unsaved project: a copy with a new id, never saved over the project it came from. Every file is checked against the hash recorded when it was
+        written; one that does not match is refused (``BackupDamaged``) rather than opened."""
+        if not _BACKUP_ID.match(str(autosave_id)) or not re.fullmatch(r"[A-Za-z0-9_.-]{1,80}", str(project_id)):
+            raise BadRequest("That is not an autosave name")
+        folder = Path(base) / project_id / autosave_id
+        marker = folder / AUTOSAVE_MARKER
+        if not marker.is_file():
+            raise NotFound("There is no complete autosave with that name")
+        try:
+            recorded = json.loads(marker.read_text(encoding="utf-8"))["files"]
+        except (OSError, ValueError, KeyError) as exc:
+            raise BadRequest(f"The autosave's record cannot be read: {exc}") from exc
+        for rel, digest in recorded.items():
+            path = folder / rel
+            if not path.is_file() or sha256_hex(path.read_bytes()) != digest:
+                raise BackupDamaged(f"The autosave is damaged: {rel} does not match what was written", hint="Try an older autosave, or the last saved version")
+        project = cls.open(folder, undo_depth=undo_depth)
+        project.root = None
+        project.manifest["id"] = new_id()
+        project.manifest["commits"] = {}
+        if not project.name.endswith("(recovered)"):
+            project.manifest["name"] = f"{project.name[:66]} (recovered)"
+        project.manifest["files"] = {}
+        project.dirty = True
+        return project
+
+    @staticmethod
+    def discard_autosaves(base: Path | str, project_id: str) -> int:
+        """Remove every autosave of one project (after a real save, or when the person chooses to throw them away); returns how many were removed."""
+        if not re.fullmatch(r"[A-Za-z0-9_.-]{1,80}", str(project_id)):
+            raise BadRequest("That is not a project id")
+        n = len(Project.list_autosaves(base, project_id))
+        shutil.rmtree(Path(base) / project_id, ignore_errors=True)
+        return n
+
     def save_as(self, folder: Path | str, name: str | None = None) -> dict[str, Any]:
         """Write a copy of the project to a new folder and continue working on the copy. The copy is a different project (new id, and the
         new name if one is given); the original folder is never touched. If the write fails the open project keeps its own name and id."""
@@ -500,9 +611,10 @@ class Project:
             except Exception:                                           # noqa: BLE001
                 pass
 
-    def execute(self, op: str, params: Mapping[str, Any] | None = None, *, expected_revision: int | None = None) -> dict[str, Any]:
+    def execute(self, op: str, params: Mapping[str, Any] | None = None, *, expected_revision: int | None = None, strict: bool = False) -> dict[str, Any]:
         """Apply one command atomically. Raises ``Conflict`` for a stale revision, ``BadRequest``/``NotFound`` for a bad one;
-        on any failure the project is exactly as it was."""
+        on any failure the project is exactly as it was. ``strict`` (opt-in, default off so nothing existing changes) refuses what a command would otherwise quietly repair or ignore:
+        an opening placed beyond the ends of its wall (instead of being moved inside it) and a parameter the command never read (instead of being dropped)."""
         params = dict(params or {})
         handler = self._commands.get(op)
         if handler is None:
@@ -518,17 +630,21 @@ class Project:
                 self._notify({"kind": "command.rejected", "op": op, "at": self.revision, "error": "Conflict", "message": f"stale revision: expected {expected_revision}, now {self.revision}", "raw_params": params})
             raise Conflict(f"The project changed (now revision {self.revision}; this change was made for {expected_revision})",
                            hint="Review the current project and try again")
-        key, label = handler.target(self, params)                       # type: ignore[attr-defined]
+        run_params: Any = NUM.Tracked(params) if strict else params
+        key, label = handler.target(self, run_params)                   # type: ignore[attr-defined]
         doc = self.model if key == "model" else self.drawing(key.split(":", 1)[1])
         before = doc.copy(fresh_id=False)
         manifest_before = _clone(self.manifest)
         self._touched = {}
         self._running_key = key
+        self._strict = bool(strict)
         model_edit = key == "model" and op.split(".")[0] not in ("anim", "project", "report", "bim", "script", "measure", "regulation")
         try:
             if model_edit:
                 DL.bind(self)                                           # dimensions drawn on wall faces are linked to them before the model changes
-            result = handler(self, params)
+            result = handler(self, run_params)
+            if strict:
+                NUM.require_all_read(run_params, op)
             if model_edit:
                 from . import parametric_properties as PP
                 PP.recompute_all(self)                                      # formulas follow geometry changes in the same undoable transaction
@@ -564,6 +680,8 @@ class Project:
             if isinstance(exc, (G.GeometryError, SpatialFormatError)):   # the document or the geometry refused: a bad request, not a crash
                 raise BadRequest(str(exc)) from exc
             raise
+        finally:
+            self._strict = False
         extra, self._touched = self._touched, {}
         revision_before = self.revision
         self.manifest["revision"] = self.revision + 1

@@ -34,6 +34,7 @@ The result always says what was checked, what was not, and why.
 """
 from __future__ import annotations
 
+import contextvars
 import copy
 import hashlib
 import json
@@ -363,9 +364,12 @@ def _classify(exc: Exception) -> dict[str, Any]:
     return diag("execution.refused", "error", msg, exception=type(exc).__name__)
 
 
+_STRICT: contextvars.ContextVar[bool] = contextvars.ContextVar("spadra_supervised_strict", default=False)       # set by ``run(strict=True)``: the scratch run and the commit both use it
+
+
 def _execute(scratch: Any, command: str, params: Mapping[str, Any]) -> tuple[Any, list[dict[str, Any]]]:
     try:
-        out = scratch.execute(command, params)
+        out = scratch.execute(command, params, strict=_STRICT.get())
     except Exception as exc:                                              # noqa: BLE001 - every refusal is classified; BaseException (interrupts) is not caught
         return None, [_classify(exc)]
     return out.get("result"), []
@@ -501,10 +505,10 @@ def _normalise(command: str, x: dict[str, Any]) -> dict[str, Any]:
     return x
 
 
-def run(project: Any, command: str, params: Mapping[str, Any] | None = None, *, constraints: Sequence[Mapping[str, Any]] = (), allow_reference_changes: Sequence[str] = (),
+def _run(project: Any, command: str, params: Mapping[str, Any] | None = None, *, constraints: Sequence[Mapping[str, Any]] = (), allow_reference_changes: Sequence[str] = (),
         dry_run: bool = False, confirm_repair: str | None = None, max_shift: float | None = None, actor: Mapping[str, Any] | None = None, note: str | None = None,
-        protect: Sequence[str] = (), approve_changes: Sequence[str] = (), expected_revision: int | None = None, cancel: Any = None) -> dict[str, Any]:
-    """Run one command through every stage. ``status``: ``committed``, ``verified`` (dry run passed), ``rejected`` (a stage refused it, nothing changed),
+        protect: Sequence[str] = (), approve_changes: Sequence[str] = (), expected_revision: int | None = None, cancel: Any = None, strict: bool = False) -> dict[str, Any]:
+    """Run one command through every stage (``strict``: the command itself also refuses a parameter it does not read and an opening beyond its wall, see ``Project.execute``). ``status``: ``committed``, ``verified`` (dry run passed), ``rejected`` (a stage refused it, nothing changed),
     ``needs_confirmation`` (a validated repair or placement is proposed; send its ``proposal.id`` back as ``confirm_repair`` to apply it), ``needs_approval`` (the command would
     change a ``protect``ed element; list it in ``approve_changes`` to allow that), ``cancelled`` (``cancel`` was set before the commit; nothing changed) or ``rolled_back``."""
     stages: list[dict[str, Any]] = []
@@ -636,7 +640,7 @@ def run(project: Any, command: str, params: Mapping[str, Any] | None = None, *, 
     scratch_fp = {i: _mesh_fp(attempt["scratch"], i) for i in attempt["ids"] if E.alive(attempt["scratch"], i)}
     try:
         with PB.context(actor=dict(actor) if actor else None, origin="supervised-execution", note=ctx_note):
-            real = project.execute(command, params_run, expected_revision=revision0)
+            real = project.execute(command, params_run, expected_revision=revision0, strict=_STRICT.get())
     except Exception as exc:                                              # noqa: BLE001 - the transaction already rolled back; say so
         stages.append(_stage("commit", "failed", t, [diag("commit.refused", "error", f"the real project refused what the copy accepted: {exc}")]))
         return finish("rejected")
@@ -649,3 +653,17 @@ def run(project: Any, command: str, params: Mapping[str, Any] | None = None, *, 
         return finish("rolled_back")
     stages.append(_stage("commit", "passed", t, [], deterministic=True, elements=sorted(scratch_fp)))
     return finish("committed", result=real.get("result"), repaired=repaired_by, adjusted=adjusted)
+
+
+def run(project: Any, command: str, params: Mapping[str, Any] | None = None, *, constraints: Sequence[Mapping[str, Any]] = (), allow_reference_changes: Sequence[str] = (),
+        dry_run: bool = False, confirm_repair: str | None = None, max_shift: float | None = None, actor: Mapping[str, Any] | None = None, note: str | None = None,
+        protect: Sequence[str] = (), approve_changes: Sequence[str] = (), expected_revision: int | None = None, cancel: Any = None, strict: bool = False) -> dict[str, Any]:
+    token = _STRICT.set(bool(strict))                              # held for the duration of the run, for the scratch execution and the commit alike
+    try:
+        return _run(project, command, params, constraints=constraints, allow_reference_changes=allow_reference_changes, dry_run=dry_run, confirm_repair=confirm_repair, max_shift=max_shift,
+                    actor=actor, note=note, protect=protect, approve_changes=approve_changes, expected_revision=expected_revision, cancel=cancel, strict=bool(strict))
+    finally:
+        _STRICT.reset(token)
+
+
+run.__doc__ = _run.__doc__

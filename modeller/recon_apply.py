@@ -23,7 +23,15 @@ from .session import Session, op
 
 STATES = ("candidate", "validated", "accepted")
 MAX_HOLES = 200
+MAX_BOSSES = 200
 MAX_SEGMENTS = 256
+
+
+def _shown(v: Any) -> Any:
+    """A value as it may appear in an error: JSON cannot carry NaN or an infinity, so those are shown as text rather than crashing the reply."""
+    if isinstance(v, float) and not math.isfinite(v):
+        return repr(v)
+    return v
 
 
 def _vec(v: Any, what: str, n: int = 3) -> list[float]:
@@ -34,14 +42,14 @@ def _vec(v: Any, what: str, n: int = 3) -> list[float]:
 
 def _number(v: Any, what: str, *, positive: bool = True) -> float:
     if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) or abs(v) > 1e12 or (positive and v <= 0):
-        raise ModellerError(f"{what} must be a finite number" + (" greater than zero" if positive else ""), details={"parameter": what, "actual": v})
+        raise ModellerError(f"{what} must be a finite number" + (" greater than zero" if positive else ""), details={"parameter": what, "actual": _shown(v)})
     return float(v)
 
 
 def check_candidate(c: Any, unit: str) -> dict:
     """The candidate, validated and normalised, or a ModellerError that names what is wrong."""
     if not isinstance(c, dict) or c.get("kind") != "prism_with_holes":
-        raise ModellerError("a reconstruction candidate is a prism_with_holes", details={"parameter": "candidate.kind", "actual": (c or {}).get("kind") if isinstance(c, dict) else type(c).__name__})
+        raise ModellerError("a reconstruction candidate is a prism_with_holes", details={"parameter": "candidate.kind", "actual": _shown((c or {}).get("kind")) if isinstance(c, dict) else type(c).__name__})
     if c.get("unit") != unit:
         raise ModellerError(f"the candidate is in {c.get('unit')!r} but the model is in {unit!r}; nothing is converted silently", details={"parameter": "candidate.unit", "expected": unit})
     f = c.get("frame") or {}
@@ -71,9 +79,19 @@ def check_candidate(c: Any, unit: str) -> dict:
             raise ModellerError(f"{p} needs kind through|blind and from top|bottom", details={"parameter": p})
         r, d = _number(h.get("radius"), p + ".radius"), _number(h.get("depth"), p + ".depth")
         if d > height * (1 + 1e-9):
-            raise ModellerError(f"{p} is deeper ({d:g}) than the part is high ({height:g})", details={"parameter": p + ".depth", "expected": f"<= {height:g}", "actual": d})
+            raise ModellerError(f"{p} is deeper ({d:g}) than the part is high ({height:g})", details={"parameter": p + ".depth", "expected": f"<= {height:g}", "actual": _shown(d)})
         out.append({"id": str(h.get("id") or f"hole{k + 1}"), "kind": h["kind"], "from": h["from"], "center": _vec(h.get("center"), p + ".center", 2), "radius": r, "depth": d})
-    return {"origin": o, "u": u, "v": v, "n": n, "outline": outline, "height": height, "holes": out}
+    bosses = c.get("bosses") or []
+    if not isinstance(bosses, list) or len(bosses) > MAX_BOSSES:
+        raise ModellerError(f"at most {MAX_BOSSES} bosses", details={"parameter": "candidate.bosses"})
+    bout = []
+    for k, b in enumerate(bosses):
+        p = f"candidate.bosses[{k}]"
+        if not isinstance(b, dict) or b.get("from") not in ("top", "bottom"):
+            raise ModellerError(f"{p} needs from top|bottom", details={"parameter": p})
+        bout.append({"id": str(b.get("id") or f"boss{k + 1}"), "from": b["from"], "center": _vec(b.get("center"), p + ".center", 2), "radius": _number(b.get("radius"), p + ".radius"),
+                     "height": _number(b.get("height"), p + ".height")})
+    return {"origin": o, "u": u, "v": v, "n": n, "outline": outline, "height": height, "holes": out, "bosses": bout}
 
 
 @op("apply_reconstruction", "Apply recovered features")
@@ -81,10 +99,10 @@ def apply_reconstruction(m: Model, a: dict, S: Session):
     c = check_candidate(a.get("candidate"), m.unit)
     state = a.get("state", "candidate")
     if state not in STATES:
-        raise ModellerError(f"state must be one of {', '.join(STATES)}", details={"parameter": "state", "actual": state})
+        raise ModellerError(f"state must be one of {', '.join(STATES)}", details={"parameter": "state", "actual": _shown(state)})
     segments = a.get("segments", 96)
     if isinstance(segments, bool) or not isinstance(segments, int) or not 8 <= segments <= MAX_SEGMENTS:
-        raise ModellerError(f"segments must be a whole number from 8 to {MAX_SEGMENTS}", details={"parameter": "segments", "actual": segments})
+        raise ModellerError(f"segments must be a whole number from 8 to {MAX_SEGMENTS}", details={"parameter": "segments", "actual": _shown(segments)})
     prefix = str(a.get("name") or "Recovered part")[:60]
     H = c["height"]
     over = _number(a.get("overshoot", max(0.05 * H, 1e-6)), "overshoot")
@@ -96,6 +114,7 @@ def apply_reconstruction(m: Model, a: dict, S: Session):
     m.add_modifier(bid, "extrude", {"distance": {"expr": "BaseHeight"}}, name="Extrude (recovered)")
     n = c["n"]
     made = []
+    made_bosses: list[dict] = []
     for k, h in enumerate(c["holes"], start=1):
         rk, dk = f"Hole{k}Radius", f"Hole{k}Depth"
         PM.define(m, rk, "length", value=h["radius"], description=f"Recovered radius of {h['id']}", group="Recovered")
@@ -115,9 +134,26 @@ def apply_reconstruction(m: Model, a: dict, S: Session):
         m.body(tool_b)["visible"] = False
         mid = m.add_modifier(bid, "boolean", {"operation": "subtract", "operand": tool_b}, name=f"Subtract {h['id']}")
         made.append({"hole": h["id"], "tool_body": tool_b, "modifier": mid, "radius_param": rk, "depth_param": dk if h["kind"] == "blind" else None})
-    m.object(oid)["meta"]["reconstruction"] = {"schema": "spadra.recon_features/1", "state": state, "kind": "prism_with_holes", "holes": [h["id"] for h in c["holes"]],
+    for k, bs in enumerate(c["bosses"], start=1):
+        rk, hk = f"Boss{k}Radius", f"Boss{k}Height"
+        PM.define(m, rk, "length", value=bs["radius"], description=f"Recovered radius of {bs['id']}", group="Recovered")
+        PM.define(m, hk, "length", value=bs["height"], description=f"Recovered height of {bs['id']} above the cap it stands on", group="Recovered")
+        cw = [c["origin"][i] + bs["center"][0] * c["u"][i] + bs["center"][1] * c["v"][i] for i in range(3)]
+        if bs["from"] == "top":                                                                  # the tool starts Overshoot inside the part so no sliver face is left at the foot
+            start = [cw[i] + n[i] * (H - over) for i in range(3)]
+            direction = list(n)
+        else:
+            start = [cw[i] + n[i] * over for i in range(3)]
+            direction = [-x for x in n]
+        tr = {"pos": start, "rot": X.euler_from_axes(c["u"], direction)}
+        tool_o = m.add_object(f"{prefix} - {bs['id']} tool", parent=None, transform=tr, category="reconstruction")
+        tool_b = m.add_body(tool_o, {"kind": "cylinder", "args": {"radius": {"expr": rk}, "height": {"expr": f"{hk} + Overshoot"}, "segments": segments, "height_segments": 1}}, name=f"Recovered {bs['id']} (tool)")
+        m.body(tool_b)["visible"] = False
+        mid = m.add_modifier(bid, "boolean", {"operation": "union", "operand": tool_b}, name=f"Add {bs['id']}")
+        made_bosses.append({"boss": bs["id"], "tool_body": tool_b, "modifier": mid, "radius_param": rk, "height_param": hk})
+    m.object(oid)["meta"]["reconstruction"] = {"schema": "spadra.recon_features/1", "state": state, "kind": "prism_with_holes", "holes": [h["id"] for h in c["holes"]], "bosses": [b["id"] for b in c["bosses"]],
                                                "evidence": a.get("evidence") if isinstance(a.get("evidence"), dict) else None}
-    return {"object": oid, "body": bid, "holes": made, "state": state}
+    return {"object": oid, "body": bid, "holes": made, "bosses": made_bosses, "state": state}
 
 
 # ------------------------------------------------------------------------------------------------------------------- preview and validation

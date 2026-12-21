@@ -2,6 +2,7 @@
 silent clipping), stale revisions, protected elements, cancellation, atomic rollback, undo/redo and save/reopen. Nothing here is simulated."""
 from __future__ import annotations
 
+import json
 import math
 import tempfile
 import threading
@@ -12,6 +13,7 @@ from applications.SPADRA import elements as E
 from applications.SPADRA import numerics as NUM
 from applications.SPADRA import supervised as S
 from applications.SPADRA.project import Project
+from applications.SPADRA.tests.harness import ServerCase
 from applications.tools.errors import BadRequest, Conflict, NotFound
 
 
@@ -123,6 +125,100 @@ class OpeningPlacement(unittest.TestCase):
         out = S.run(p, "model.add_door", {"wall": w, "offset": 100.0, "width": 900}, confirm_repair="nope")
         self.assertNotEqual(out["status"], "committed")
         self.assertEqual(p.revision, 1)
+
+
+class Strict(unittest.TestCase):
+    """Opt-in strict mode: what a command would quietly repair (an opening beyond its wall) or quietly drop (a key it never reads) is refused, by name, with nothing changed."""
+
+    def test_the_public_run_keeps_every_parameter_visible_to_introspection(self):
+        import inspect
+        from applications.SPADRA import supervised as SV
+        names = list(inspect.signature(SV.run).parameters)
+        self.assertEqual(names, list(inspect.signature(SV._run).parameters))
+        for k in ("protect", "approve_changes", "expected_revision", "confirm_repair", "dry_run", "cancel", "strict"):
+            self.assertIn(k, names)                                                                      # a wrapper that hid them behind **kw would make tools conclude they are missing
+        self.assertTrue(SV.run.__doc__ and "strict" in SV.run.__doc__)
+
+    def test_default_behaviour_is_unchanged(self):
+        p, w = wall_project()
+        r = p.execute("model.add_door", {"wall": w, "offset": 99.0, "width": 900, "height": 2100})["result"]["id"]
+        self.assertLessEqual(E.m(E.meta_of(p, r), "offset"), 6.0)                                      # still moved inside the wall, as before
+        p.execute("model.add_beam", {"start": [0, 1000], "end": [4000, 1000], "level": p.manifest["levels"][0]["id"], "top": 2.8, "width": 200, "hieght": 5})   # a misspelt key is still ignored
+
+    def test_an_opening_beyond_its_wall_is_refused_not_moved(self):
+        p, w = wall_project()
+        rev = p.revision
+        with self.assertRaises(BadRequest) as c:
+            p.execute("model.add_door", {"wall": w, "offset": 99.0, "width": 900, "height": 2100}, strict=True)
+        i = c.exception.details["issues"][0]
+        self.assertEqual((i["code"], i["op"], i["parameter"]), ("spatial.opening_outside_host", "model.add_door", "offset"))
+        self.assertEqual(i["actual"], 99.0)
+        self.assertIn("between", i["expected"])
+        self.assertEqual(p.revision, rev)
+        ok = p.execute("model.add_door", {"wall": w, "offset": 3.0, "width": 900, "height": 2100}, strict=True)["result"]["id"]
+        self.assertAlmostEqual(E.m(E.meta_of(p, ok), "offset"), 3.0, places=9)                         # inside the wall: committed exactly as typed
+
+    def test_a_key_the_command_never_reads_is_refused_with_the_nearest_one_it_did_read(self):
+        p, _ = wall_project()
+        lv = p.manifest["levels"][0]["id"]
+        rev = p.revision
+        with self.assertRaises(BadRequest) as c:
+            p.execute("model.add_beam", {"start": [0, 1000], "end": [4000, 1000], "level": lv, "top": 2.8, "width": 200, "deepth": 300}, strict=True)
+        i = c.exception.details["issues"][0]
+        self.assertEqual((i["code"], i["parameter"]), ("input.unknown_parameter", "deepth"))
+        self.assertIn("depth", i["remediation"])
+        self.assertEqual(p.revision, rev)
+        p.execute("model.add_beam", {"start": [0, 1000], "end": [4000, 1000], "level": lv, "top": 2.8, "width": 200, "depth": 300}, strict=True)   # every key read: committed
+        self.assertEqual(p.revision, rev + 1)
+
+    def test_strict_is_off_again_after_a_refusal_and_after_success(self):
+        p, w = wall_project()
+        with self.assertRaises(BadRequest):
+            p.execute("model.add_door", {"wall": w, "offset": 99.0}, strict=True)
+        self.assertFalse(p._strict)
+        p.execute("model.add_door", {"wall": w, "offset": 99.0, "width": 900, "height": 2100})   # non-strict afterwards: clamps as it always did
+        self.assertFalse(p._strict)
+
+    def test_supervised_and_the_command_route_carry_strict_through(self):
+        p, w = wall_project()
+        out = S.run(p, "model.add_beam", {"start": [0, 1000], "end": [4000, 1000], "level": p.manifest["levels"][0]["id"], "top": 2.8, "width": 200, "deepth": 300}, strict=True)
+        self.assertNotEqual(out["status"], "committed")
+        self.assertTrue(any(d.get("code") == "input.unknown_parameter" or "deepth" in json.dumps(d) for d in out["diagnostics"]), out["diagnostics"])
+        ok = S.run(p, "model.add_beam", {"start": [0, 1000], "end": [4000, 1000], "level": p.manifest["levels"][0]["id"], "top": 2.8, "width": 200, "depth": 300}, strict=True)
+        self.assertEqual(ok["status"], "committed")
+
+    def test_tracked_parameters_count_iteration_and_copies_as_reading_everything(self):
+        t = NUM.Tracked({"a": 1, "b": 2, "c": 3})
+        t.get("a")
+        self.assertEqual(t.unread(), ["b", "c"])
+        dict(t)
+        self.assertEqual(t.unread(), [])
+        u = NUM.Tracked({"x": 1, "y": 2})
+        {**u}
+        self.assertEqual(u.unread(), [])
+        v = NUM.Tracked({"p": 1, "q": 2})
+        self.assertIn("p", v)
+        self.assertEqual(v.unread(), ["q"])
+
+
+class StrictRoutes(ServerCase):
+    def setUp(self):
+        super().setUp()
+        self.api.post("/api/project/new", {"name": "Strict", "unit": "mm"})
+        with self.app.lock:
+            lv = self.app.require().manifest["levels"][0]["id"]
+        self.wall = self.api.post("/api/command", {"op": "model.add_wall", "params": {"start": [0, 0], "end": [6000, 0], "level": lv, "height": 3.0, "thickness": 200}})["result"]["id"]
+
+    def test_the_command_route_refuses_in_strict_mode_and_answers_with_the_structured_issue(self):
+        status, out = self.api.call("POST", "/api/command", {"op": "model.add_door", "params": {"wall": self.wall, "offset": 99.0, "width": 900, "height": 2100}, "strict": True})
+        self.assertEqual(status, 400)
+        self.assertEqual(out["error"]["details"]["issues"][0]["code"], "spatial.opening_outside_host")
+        status, out = self.api.call("POST", "/api/command", {"op": "model.add_door", "params": {"wall": self.wall, "offset": 99.0, "width": 900, "height": 2100}})
+        self.assertEqual(status, 200)                                                               # without strict: moved inside, as before
+
+    def test_strict_must_be_a_boolean(self):
+        status, _ = self.api.call("POST", "/api/command", {"op": "model.add_door", "params": {"wall": self.wall, "offset": 3.0}, "strict": "yes"})
+        self.assertEqual(status, 400)
 
 
 class Revisions(unittest.TestCase):

@@ -321,6 +321,253 @@ class Routes(ServerCase):
         out = self.api.post("/api/reconstruct/features/preview", {"candidate": cand, "model_unit": "mm"})
         self.assertGreater(len(out["triangles"]), 100)
 
+    def _download(self, body):
+        status, headers, raw = self.api.raw("POST", "/api/reconstruct/features/export", body)
+        return status, headers, raw
+
+    def test_export_sgeo_opens_as_the_same_editable_model_and_records_the_state_it_measured(self):
+        import os, tempfile
+        from applications.SPADRA.modeller import sgeo_io as IO
+        cand = self.api.post("/api/reconstruct/features/analyze", {"source": self.src, "unit": "mm", "model_unit": "mm"})["candidate"]
+        status, headers, raw = self._download({"candidate": cand, "source": self.src, "unit": "mm", "format": "sgeo", "name": "Bracket"})
+        self.assertEqual(status, 200)
+        self.assertIn("Bracket.sgeo", headers.get("content-disposition", ""))
+        with tempfile.TemporaryDirectory() as t:
+            p = os.path.join(t, "x.sgeo")
+            __import__("pathlib").Path(p).write_bytes(raw)
+            S, info = IO.open_file(p)
+            self.assertEqual(info["kind"], "modeller")
+            self.assertTrue({"BaseHeight", "Hole1Radius", "Hole2Depth"} <= set(S.model.d["params"]))
+            self.assertEqual(S.model.d["name"], "Bracket")
+            from src.utils.sgeo import SGEODocument
+            rec = SGEODocument.open(p, mode="read").metadata[IO.KEY_INFO]["reconstruction"]
+            self.assertEqual(rec["state"], "validated")
+            self.assertEqual(len(rec["holes"]), 2)
+            key = next(k for k in S.model.d["params"] if k.endswith("BaseHeight"))
+            before = S.model.digest()
+            S.run("set_param", {"key": key, "value": 30.0})                                  # the part is still parametric after the round trip
+            self.assertNotEqual(S.model.digest(), before)
+
+    def test_export_never_takes_the_state_from_the_client(self):
+        import os, tempfile
+        from src.utils.sgeo import SGEODocument
+        from applications.SPADRA.modeller import sgeo_io as IO
+        cand = self.api.post("/api/reconstruct/features/analyze", {"source": self.src, "unit": "mm", "model_unit": "mm", "validate": False})["candidate"]
+        cand["state"] = "accepted"
+        status, _, raw = self._download({"candidate": cand, "unit": "mm", "format": "sgeo"})
+        self.assertEqual(status, 200)
+        with tempfile.TemporaryDirectory() as t:
+            p = os.path.join(t, "x.sgeo")
+            __import__("pathlib").Path(p).write_bytes(raw)
+            self.assertEqual(SGEODocument.open(p, mode="read").metadata[IO.KEY_INFO]["reconstruction"]["state"], "candidate")
+
+    def test_export_sdrw_draws_the_outline_the_holes_and_their_diameters(self):
+        import os, tempfile
+        from src.utils.spatial_formats.sdrw.document import DrawingDocument
+        cand = self.api.post("/api/reconstruct/features/analyze", {"source": self.src, "unit": "mm", "model_unit": "mm", "validate": False})["candidate"]
+        status, headers, raw = self._download({"candidate": cand, "source": self.src, "unit": "mm", "format": "sdrw"})
+        self.assertEqual(status, 200)
+        with tempfile.TemporaryDirectory() as t:
+            p = os.path.join(t, "x.sdrw")
+            __import__("pathlib").Path(p).write_bytes(raw)
+            d = DrawingDocument.open(p, mode="read")
+            kinds = d._counts()["entity_kinds"]
+            self.assertEqual((kinds["circle"], kinds["dimension"], kinds["polyline"]), (2, 2, 1))
+            self.assertEqual(d.metadata["spadra:reconstruction"]["state"], "validated")
+            layers = {l["name"]: l for l in d.layers()}
+            self.assertEqual(layers["RECOVERED-BLIND"]["entity_count"], 1)                      # the blind hole is on its own dashed layer, the through hole is not
+            self.assertEqual(layers["RECOVERED-HOLES"]["entity_count"], 1)
+
+    def test_export_refuses_what_it_cannot_build(self):
+        self.assertEqual(self.api.call("POST", "/api/reconstruct/features/export", {"format": "sgeo"})[0], 400)
+        cand = self.api.post("/api/reconstruct/features/analyze", {"source": self.src, "unit": "mm", "model_unit": "mm", "validate": False})["candidate"]
+        cand["holes"][0]["radius"] = float("nan")
+        self.assertEqual(self.api.call("POST", "/api/reconstruct/features/export", {"candidate": cand, "format": "sdrw"})[0], 400)
+        self.assertEqual(self.api.call("POST", "/api/reconstruct/features/export", {"candidate": cand, "format": "dxf"})[0], 400)
+
+
+def _area(outline):
+    return abs(0.5 * sum(outline[k][0] * outline[(k + 1) % len(outline)][1] - outline[(k + 1) % len(outline)][0] * outline[k][1] for k in range(len(outline))))
+
+
+class NonConvex(unittest.TestCase):
+    """Footprints that are not convex (L, T, U, Z), read wall by wall: only when every wall meets a neighbour at a corner, the walls close into one simple outline, and the caps fill it."""
+
+    def test_l_t_u_and_z_outlines_are_recovered_with_their_corners_and_validated(self):
+        for kind in "LTUZ":
+            for rot in (False, True):
+                poly = FX.non_convex_outline(kind, 90, 70, 35, 25)
+                fx = FX.prism_outline(poly, 14, [(8, 8, 3, "through")] if kind != "U" else [(8, 8, 3, "through"), (82, 8, 3, "top:5")])
+                fx = FX.rotated(fx, 4) if rot else fx
+                src, r = run(fx)
+                c = r["candidate"]
+                self.assertIsNotNone(c, (kind, rot, r["unsupported"]))
+                self.assertEqual(len(c["base"]["outline"]), len(poly), (kind, rot))                      # the bounding rectangle (4 corners) is not what comes back
+                self.assertAlmostEqual(_area(c["base"]["outline"]), FX._area(poly), delta=1e-3 * FX._area(poly), msg=(kind, rot))
+                self.assertTrue(c["base"]["outline_method"].startswith("walls"))
+                sc = RF.score_features(c, fx["truth"], r["tolerance"])
+                self.assertEqual((sc["recall"], sc["precision"]), (1.0, 1.0), (kind, rot))
+                v = RA.validate(c, src, unit="mm", model_unit="mm", tolerance=r["tolerance"])
+                self.assertTrue(v["passed"], (kind, rot, v["checks"]))
+                self.assertGreater(v["metrics"]["iou"], 0.999)
+
+    def test_a_convex_outline_is_still_read_as_convex_and_costs_no_extra_claim(self):
+        _, r = run(FX.prism(100, 60, 20, [(30, 30, 6, "through")]))
+        self.assertTrue(r["candidate"]["base"]["outline_method"].startswith("convex"))
+        self.assertEqual(len(r["candidate"]["base"]["outline"]), 4)
+
+    def test_the_bounding_hull_of_an_l_is_not_offered_as_the_part(self):
+        fx = FX.prism_outline(FX.non_convex_outline("L", 60, 50, 20, 20), 12, [])
+        _, r = run(fx)
+        self.assertGreater(len(r["candidate"]["base"]["outline"]), 4)                                    # the empty corner is not filled in
+
+    def test_a_rounded_corner_is_refused_with_the_reason_not_closed_by_a_guess(self):
+        import trimesh
+        from shapely.geometry import Polygon
+        m = trimesh.creation.extrude_polygon(Polygon([(0, 0), (60, 0), (60, 20), (20, 20), (20, 50), (0, 50)]).buffer(5).buffer(-5), 15)    # the reflex corner is filleted
+        _, r = run({"vertices": m.vertices, "faces": m.faces, "truth": []})
+        self.assertIsNone(r["candidate"])
+        why = " ".join(u["reason"] for u in r["unsupported"] if u["what"] == "footprint")
+        self.assertIn("no neighbouring wall at a corner", why)
+
+    def test_a_stray_patch_is_ignored_but_a_real_edge_too_short_to_read_makes_the_outline_refuse(self):
+        u, v = np.array([1.0, 0.0, 0.0]), np.array([0.0, 1.0, 0.0])
+        spacing, tol = 0.5, 0.1
+
+        def walls(poly, stray=False):
+            pts, sides = [], []
+            for k in range(len(poly)):
+                (x1, y1), (x2, y2) = poly[k], poly[(k + 1) % len(poly)]
+                L = math.hypot(x2 - x1, y2 - y1)
+                t = np.linspace(0.0, 1.0, max(2, int(L / spacing) + 1))
+                start = len(pts)
+                pts += [(x1 + (x2 - x1) * a, y1 + (y2 - y1) * a, 0.0) for a in t]
+                nx, ny = (y2 - y1) / L, -(x2 - x1) / L
+                regions = [{"idx": np.arange(start, len(pts))}]
+                if stray and k == 0:                                                                       # 40 points on the same plane, 0.8 long, far from the real wall
+                    s0 = len(pts)
+                    pts += [(x1 + (x2 - x1) / L * (30.0 + 0.02 * j), y1 + (y2 - y1) / L * (30.0 + 0.02 * j), 0.0) for j in range(40)]
+                    regions.append({"idx": np.arange(s0, len(pts))})
+                sides.append({"id": f"w{k}", "normal": np.array([nx, ny, 0.0]), "offset": nx * x1 + ny * y1, "regions": regions})
+            return sides, np.array(pts)
+        L_shape = [(0, 0), (60, 0), (60, 20), (20, 20), (20, 50), (0, 50)]
+        sides, P = walls(L_shape, stray=True)
+        poly, used, why = RF._wall_outline(sides, u, v, P, tol, spacing)
+        self.assertIsNone(why)
+        self.assertEqual(len(poly), 6)
+        self.assertEqual(sorted(used), [f"w{k}" for k in range(6)])
+        step = [(0, 0), (60, 0), (60, 20), (20, 20), (20, 30), (20.8, 30), (20.8, 50), (0, 50)]                # a genuine jog of 0.8 across the wall: below 5 spacings, so it cannot be read
+        sides, P = walls(step)
+        poly, used, why = RF._wall_outline(sides, u, v, P, tol, spacing)
+        self.assertIsNone(poly)
+        self.assertIn("neighbouring wall", why)
+
+    def test_the_outline_is_checked_against_a_simple_polygon_rule(self):
+        self.assertTrue(RF._segments_cross((0, 0), (2, 2), (0, 2), (2, 0)))
+        self.assertFalse(RF._segments_cross((0, 0), (1, 0), (2, 0), (3, 0)))
+        self.assertFalse(RF._segments_cross((0, 0), (1, 1), (1, 1), (2, 0)))                              # sharing an end is a corner, not a crossing
+
+
+def _three_bosses_part(heights, bottom=True):
+    bs = [(20, 25, 6, ("bottom:%.2f" if bottom else "top:%.2f") % heights[0]), (55, 25, 6, ("bottom:%.2f" if bottom else "top:%.2f") % heights[1]), (90, 25, 6, ("bottom:%.2f" if bottom else "top:%.2f") % heights[2])]
+    return FX.prism(110, 50, 15, [], bosses=bs)
+
+
+class Bosses(unittest.TestCase):
+    def test_a_boss_is_recovered_with_its_radius_height_and_side_and_validated(self):
+        for side in ("top", "bottom"):
+            for rot in (False, True):
+                fx = FX.prism(90, 60, 15, [(20, 30, 4, "through")], bosses=[(65, 30, 8, f"{side}:11")])
+                fx = FX.rotated(fx, 3) if rot else fx
+                src, r = run(fx)
+                c = r["candidate"]
+                self.assertEqual(len(c["bosses"]), 1, (side, rot, r["unsupported"]))
+                b = c["bosses"][0]
+                flipped = float(np.dot(c["frame"]["n"], fx["truth_bosses"][0]["axis"])) < 0                 # "top" is relative to the recovered frame, whose n may point either way along the part's axis
+                self.assertEqual(b["from"], {"top": "bottom", "bottom": "top"}[side] if flipped else side, (side, rot))
+                self.assertAlmostEqual(b["radius"], 8.0, delta=0.01)
+                self.assertAlmostEqual(b["height"], 11.0, delta=0.05)
+                self.assertEqual(b["evidence"]["end_plane_points"] > 100, True)
+                sc = RF.score_bosses(c, fx["truth_bosses"], r["tolerance"])
+                self.assertEqual((sc["recall"], sc["precision"], sc["false_merges"], sc["fragmentation"]), (1.0, 1.0, 0, 0))
+                v = RA.validate(c, src, unit="mm", model_unit="mm", tolerance=r["tolerance"])
+                self.assertTrue(v["passed"], (side, rot, v["checks"]))
+
+    def test_bosses_of_nearly_equal_height_share_one_end_plane_and_are_still_three_bosses(self):
+        fx = _three_bosses_part([10.10, 11.84, 12.04])                                                     # 11.84 and 12.04 are within the tolerance of each other
+        src, r = run(fx)
+        self.assertEqual(len(r["candidate"]["bosses"]), 3, r["unsupported"])
+        self.assertTrue(RA.validate(r["candidate"], src, unit="mm", model_unit="mm", tolerance=r["tolerance"])["passed"])
+
+    def test_a_boss_can_be_read_from_unoriented_points_when_it_leaves_the_cap(self):
+        fx = FX.prism(90, 60, 15, [], bosses=[(45, 30, 8, "top:11")])
+        src, r = run(fx, points=True, oriented=False, noise=0.02, tolerance=0.3)
+        self.assertEqual(len(r["candidate"]["bosses"]), 1, r["unsupported"])
+        self.assertEqual(r["candidate"]["holes"], [])                                                       # it is not mistaken for a hole
+
+    def test_a_domed_end_is_refused_because_the_height_is_not_determined(self):
+        import trimesh
+        m = trimesh.boolean.union([FX._box(0, 0, 80, 50, 15), FX._cyl(8, 14, 20, 60, 25)], engine="manifold")
+        cap = trimesh.creation.icosphere(subdivisions=3, radius=8)
+        cap.apply_translation([60, 25, 20])
+        m = trimesh.boolean.union([m, cap], engine="manifold")
+        src, r = run({"vertices": m.vertices, "faces": m.faces, "truth": []})
+        self.assertEqual(r["candidate"]["bosses"], [])
+        self.assertTrue(any("no flat end plane" in u["reason"] for u in r["unsupported"]))
+        self.assertFalse(RA.validate(r["candidate"], src, unit="mm", model_unit="mm", tolerance=r["tolerance"])["passed"])    # and so it is never validated
+
+    def test_a_boss_applied_to_a_model_is_parametric_and_one_undoable_step(self):
+        fx = FX.prism(90, 60, 15, [], bosses=[(45, 30, 8, "top:11")])
+        _, r = run(fx)
+        S = Session(Model("m", "mm"))
+        res = S.run("apply_reconstruction", {"candidate": r["candidate"], "state": "validated"}, source="reconstruction")["result"]
+        self.assertEqual(len(res["bosses"]), 1)
+        self.assertTrue({"Boss1Radius", "Boss1Height"} <= {k.split(".")[-1] for k in S.model.d["params"]})
+        v0 = S.state.reports[res["body"]]["volume"]
+        key = next(k for k in S.model.d["params"] if k.endswith("Boss1Height"))
+        S.run("set_param", {"key": key, "value": 20.0})
+        self.assertGreater(S.state.reports[res["body"]]["volume"], v0)                                     # the boss follows its parameter
+        self.assertAlmostEqual(S.state.reports[res["body"]]["volume"] - v0, math.pi * 64 * 9.0, delta=40.0)
+
+    def test_a_malformed_boss_is_refused_with_its_name(self):
+        _, r = run(FX.prism(90, 60, 15, [], bosses=[(45, 30, 8, "top:11")]))
+        for key, bad in (("height", -1.0), ("radius", float("nan")), ("from", "side"), ("center", [1.0])):
+            c = copy.deepcopy(r["candidate"])
+            c["bosses"][0][key] = bad
+            with self.assertRaises(ModellerError) as cm:
+                RA.check_candidate(c, "mm")
+            self.assertIn("bosses[0]", str(cm.exception.details.get("parameter")), key)
+
+
+class BossRoutes(ServerCase):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass() if hasattr(super(), "setUpClass") else None
+        cls.fx = FX.prism(90, 60, 15, [(20, 30, 4, "through")], bosses=[(65, 30, 8, "top:11")])
+        cls.src = FX.to_source(cls.fx)
+
+    def test_export_carries_the_boss_into_sgeo_and_sdrw(self):
+        import os, tempfile
+        from pathlib import Path
+        from applications.SPADRA.modeller import sgeo_io as IO
+        from src.utils.spatial_formats.sdrw.document import DrawingDocument
+        cand = self.api.post("/api/reconstruct/features/analyze", {"source": self.src, "unit": "mm", "model_unit": "mm"})["candidate"]
+        self.assertEqual(len(cand["bosses"]), 1)
+        with tempfile.TemporaryDirectory() as t:
+            _, _, raw = self.api.raw("POST", "/api/reconstruct/features/export", {"candidate": cand, "source": self.src, "unit": "mm", "format": "sgeo", "name": "Boss"})
+            p = os.path.join(t, "x.sgeo")
+            Path(p).write_bytes(raw)
+            S, _ = IO.open_file(p)
+            self.assertTrue({"Boss1Radius", "Boss1Height", "Hole1Radius"} <= {k.split(".")[-1] for k in S.model.d["params"]})
+            _, _, raw = self.api.raw("POST", "/api/reconstruct/features/export", {"candidate": cand, "source": self.src, "unit": "mm", "format": "sdrw"})
+            q = os.path.join(t, "x.sdrw")
+            Path(q).write_bytes(raw)
+            d = DrawingDocument.open(q, mode="read")
+            layers = {l["name"]: l for l in d.layers()}
+            self.assertEqual(layers["RECOVERED-BOSSES"]["entity_count"], 1)
+            self.assertEqual(layers["RECOVERED-HOLES"]["entity_count"], 1)
+            self.assertEqual(d.metadata["spadra:reconstruction"]["bosses"][0]["from"], "top")
+
 
 if __name__ == "__main__":
     unittest.main()

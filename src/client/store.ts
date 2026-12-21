@@ -16,7 +16,7 @@ import { mirrorElements, pasteElements, pasteProperties, type ElementClip, type 
 import type { SupervisedAnswer } from "./repair_ui.js";
 import type {
   AnimationData, Interop, PoseData, InspectResult, Job, LinkTarget, SyncStatus,
-  Bootstrap, CheckResult, CommandResult, DrawingData, Level, OpenRef, ProjectSummary, Properties, ScheduleData, Scene, TreeNode, TreeResponse,
+  AutosaveInfo, Bootstrap, CheckResult, CommandResult, DrawingData, Level, OpenRef, ProjectSummary, Properties, ScheduleData, Scene, TreeNode, TreeResponse,
 } from "./types.js";
 
 export type Tool =
@@ -86,6 +86,7 @@ export class Store {
   /** Session preference, never stored in the project itself. Zero disables automatic saving. */
   autosaveMinutes = readAutosaveMinutes();
   private autosaveTimer: ReturnType<typeof setInterval> | null = null;
+  private recoveryTimer: ReturnType<typeof setInterval> | null = null;
   private savePending: Promise<boolean> | null = null;
   /** What the next wall will be: height in metres, thickness in millimetres, and which line the drawn path is: the wall's near face (the right-hand one looking along
    *  the path), its centre, or its far face, plus an offset in millimetres toward the far side. Shared by the 2D and 3D wall tools. */
@@ -442,7 +443,36 @@ export class Store {
   }
 
   /** The shell starts this once; changing the interval replaces the existing timer. */
-  startAutosave(): void { this.scheduleAutosave(); }
+  startAutosave(): void { this.scheduleAutosave(); this.startRecoveryCopies(); }
+  /** Independent of the "save automatically" setting: while a project has unsaved changes, a recovery copy is written every minute, so a crash loses at most that minute. It never saves the
+   *  project itself, never changes what is on screen, and a failure is silent (the next minute tries again). */
+  startRecoveryCopies(intervalMs = 60_000): void {
+    if (this.recoveryTimer !== null) window.clearInterval(this.recoveryTimer);
+    this.recoveryTimer = window.setInterval(() => { void this.writeRecoveryCopy(); }, intervalMs);
+  }
+  async writeRecoveryCopy(): Promise<boolean> {
+    if (!this.project?.dirty) return false;
+    try { const r = await this.api.post<{ autosaved: unknown }>("/project/autosave", {}); return r.autosaved !== null; } catch { return false; }
+  }
+  /** Recovery copies left by an earlier session (or by this one) on this computer, newest first. */
+  async listRecoveryCopies(): Promise<AutosaveInfo[]> {
+    try { return (await this.api.get<{ autosaves: AutosaveInfo[] }>("/project/autosaves")).autosaves; } catch { return []; }
+  }
+  /** Open a recovery copy as a new, unsaved project. The copy it came from stays until the new project is saved. */
+  async recoverAutosave(a: Pick<AutosaveInfo, "project" | "id">, discard = false): Promise<boolean> {
+    const summary = await this.guard(() => this.api.post<ProjectSummary>("/project/autosave/recover", { project: a.project, id: a.id, discard }), "Recovering the unsaved work");
+    if (!summary) return false;
+    this.clearRegulation();
+    this.project = summary;
+    this.tabs = []; this.active = -1; this.selection = null; this.properties = null; this.drawing = null; this.scene = null;
+    await this.loadProject(true);
+    for (const w of summary.warnings) toast(w, { kind: "info" });
+    this.changed.emit();
+    return true;
+  }
+  async discardRecoveryCopies(project: string): Promise<boolean> {
+    try { await this.api.post("/project/autosave/discard", { project }); return true; } catch { return false; }
+  }
   setAutosaveMinutes(minutes: number): void {
     if (!AUTOSAVE_MINUTES.some((n) => n === minutes)) throw new RangeError("Unsupported autosave interval");
     this.autosaveMinutes = minutes;

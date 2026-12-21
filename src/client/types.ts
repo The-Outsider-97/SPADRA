@@ -350,6 +350,8 @@ export interface Quantities {
 
 /** What the project is (``/api/project/properties``): identity, counts, the files it saves with their recorded hashes, and its backups. */
 export interface BackupInfo { id: string; created: string; name: string; revision: number; bytes: number }
+/** A recovery copy of unsaved work, written while a project was open (see Project.autosave). `current` is true when it belongs to the project that is open now. */
+export interface AutosaveInfo { id: string; project: string; created: string; name: string; revision: number; origin: string | null; bytes: number; current: boolean }
 export interface ProjectProperties {
   id: string; name: string; description: string; unit: string; format: string; created: string | null; modified: string | null; path: string | null;
   revision: number; dirty: boolean; model_unit: string; backups_kept: number; backups: BackupInfo[];

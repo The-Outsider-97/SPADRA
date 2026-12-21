@@ -344,7 +344,7 @@ See [docs/SPEC_RECONSTRUCTION_IMPACT.md](docs/SPEC_RECONSTRUCTION_IMPACT.md): co
 
 ## Numeric integrity, supervised changes and feature recovery
 
-See [docs/P0_P1_COMPLETION_REPORT_21122026.md](docs/P0_P1_COMPLETION_REPORT_21122026.md): finite-number and unit-checked inputs with structured errors, the supervised propose → check → commit pipeline (opening-in-host check, protected elements, revision-bound commits), and recovery of an editable extrusion with holes from a mesh or point cloud (Model → Recover features), with the 350-fixture benchmark, its limits and migration notes.
+See [docs/P0_P1_COMPLETION_REPORT_21122026.md](docs/P0_P1_COMPLETION_REPORT_21122026.md): finite-number and unit-checked inputs with structured errors, the supervised propose → check → commit pipeline (opening-in-host check, protected elements, revision-bound commits), and recovery of an editable extrusion with holes and bosses, with a convex or non-convex (L, T, U, Z) outline, from a mesh or point cloud (Model → Recover features: 3D preview, lineage, Accept / Reject / Undo, export to `.sgeo` or `.sdrw`), opt-in strict mode (`strict: true` refuses unknown parameters and openings beyond their wall), and recovery copies of unsaved work (File → Recover unsaved work…), with the 426-fixture benchmark, its limits and migration notes.
 
 ## SLAI assistant integration
 

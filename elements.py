@@ -1361,7 +1361,13 @@ def add_opening(project: Any, kind: str, p: Mapping[str, Any], to_m: float) -> s
     clear_start, clear_end = opening_clearances(f)
     if width + clear_start + clear_end > f["length"] + 1e-9:
         raise BadRequest(f"The wall is only {f['length']:.2f} m long, and its corners leave no room for a {width:.2f} m {kind}")
-    offset = max(width / 2 + clear_start, min(f["length"] - width / 2 - clear_end, offset))
+    lo, hi = width / 2 + clear_start, f["length"] - width / 2 - clear_end
+    if getattr(project, "_strict", False) and not lo - 1e-9 <= offset <= hi + 1e-9:                          # strict: say so instead of moving it
+        from . import numerics as NUM
+        found = NUM.issue("spatial.opening_outside_host", "model.add_" + kind, "offset", f"between {lo:.3f} and {hi:.3f} m along the wall", round(offset, 6),
+                          f"Place the {kind} between {lo:.3f} and {hi:.3f} m, or make the wall longer; it was not moved", wall=wall, wall_length=round(f["length"], 6), width=round(width, 6))
+        raise BadRequest(found["message"], hint=found["remediation"], details={"issues": [found], "operation": "model.add_" + kind})
+    offset = max(lo, min(hi, offset))
     values: dict[str, Any] = {"category": kind, "type": "Single Flush Door" if kind == "door" else "Fixed Window", "host": wall, "offset": offset,
                               "width": width, "height": height, "sill": sill, "level": m(f["meta"], "level"),
                               "material": p.get("material", "Timber" if kind == "door" else "Glass")}

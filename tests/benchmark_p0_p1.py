@@ -6,7 +6,7 @@
 
   numeric   200 fixtures: 160 invalid numeric inputs (non-finite, overflowing, boolean, null, text) injected into 12 real commands, and 40 valid extremes that must still be accepted
   recovery  100 fixtures: synthetic prismatic parts (exact meshes, rotated, noisy and unoriented point clouds, coaxial opposed holes, features below the resolution, shapes outside the model)
-  bim        50 fixtures: opening placement beyond the host wall, protected elements, locked dimensions, stale revisions, rollback / undo / redo / save-reopen
+  bim        70 fixtures: opening placement beyond the host wall, protected elements, locked dimensions, stale revisions, rollback / undo / redo / save-reopen, strict mode
 
 Fixtures are generated from fixed seeds (the manifest lists each id, seed and a digest of its input), so a run is reproducible. The oracle is independent of the code under test: truth for a
 recovery fixture is what the generator cut (trimesh + manifold3d); the numeric and BIM fixtures are judged by whether the project's own state changed.
@@ -36,7 +36,7 @@ from typing import Any
 import numpy as np
 
 SEED = 20261218
-N_NUMERIC, N_RECOVERY, N_BIM = 200, 100, 50
+N_NUMERIC, N_RECOVERY, N_BIM = 200, 156, 70
 ISSUE_KEYS = ("op", "parameter", "expected", "actual", "remediation")
 
 
@@ -168,6 +168,14 @@ def bim_fixtures() -> list[dict]:
     for i in range(10):
         r = random.Random(SEED + 6000 + i)
         out.append({"id": f"B{41 + i:03d}", "group": "bim", "kind": "recovery", "height": r.choice([2.5, 2.8, 3.3]), "thickness": r.choice([150, 200, 300])})
+    for i in range(10):                                                                          # strict mode: a direct opening command beyond its wall
+        r = random.Random(SEED + 6500 + i)
+        out.append({"id": f"B{51 + i:03d}", "group": "bim", "kind": "strict_opening", "length": r.choice([3000, 4000, 6000, 8000]), "opening": r.choice(["door", "window"]),
+                    "offset": r.choice([100.0, 50.0, 12.0, 30.0, 25.0]), "width": r.choice([800, 900, 1000, 1200])})
+    for i in range(10):                                                                          # strict mode: a parameter name the command does not have (a typo)
+        r = random.Random(SEED + 6700 + i)
+        good, typo = r.choice([("height", "heigth"), ("thickness", "thikness"), ("start", "strat"), ("end", "edn"), ("height", "hieght"), ("thickness", "thickess")])
+        out.append({"id": f"B{61 + i:03d}", "group": "bim", "kind": "strict_unknown", "good": good, "typo": typo, "length": r.choice([4000, 6000, 9000])})
     return out
 
 
@@ -272,6 +280,49 @@ def run_bim(fx: dict) -> dict:
             res["rejected"], res["error"] = True, type(exc).__name__
         res["state_unchanged"] = _digest(p) == before
         res["supervised_supports_revision"] = _supports("expected_revision")
+    elif k == "strict_opening":
+        p, lv, w = _wall_project(float(fx["length"]))
+        cmd = "model.add_door" if fx["opening"] == "door" else "model.add_window"
+        params = {"wall": w, "offset": fx["offset"], "width": fx["width"]}
+        if fx["opening"] == "window":
+            params.update(height=1200, sill=900)
+        d0 = _digest(p)
+        try:
+            p.execute(cmd, dict(params), strict=True)
+            res["strict_refused"] = False
+        except TypeError:                                                                         # the baseline has no strict mode
+            res["absent"] = True
+        except Exception as exc:                                                                  # noqa: BLE001
+            res["strict_refused"] = True
+            res["structured"] = any(i.get("code") == "spatial.opening_outside_host" for i in (getattr(exc, "details", None) or {}).get("issues", []))
+            res["state_unchanged"] = _digest(p) == d0
+        if not res.get("absent"):
+            q, _, wq = _wall_project(float(fx["length"]))
+            ok = q.execute(cmd, {**params, "wall": wq, "offset": fx["length"] / 2000.0}, strict=True)         # the same opening placed where it fits is accepted in strict mode
+            res["inside_accepted"] = bool(ok.get("result"))
+            r2, _, w2 = _wall_project(float(fx["length"]))
+            got = r2.execute(cmd, {**params, "wall": w2})["result"]                                         # without strict the old behaviour is unchanged: accepted and clipped
+            res["default_unchanged"] = abs(float(E.meta_of(r2, got["id"]).get("spadra:offset")) - fx["offset"]) > 1e-9
+    elif k == "strict_unknown":
+        p, lv, w = _wall_project(float(fx["length"]))
+        base = {"start": [0, 1000], "end": [fx["length"], 1000], "level": lv, "height": 3.0, "thickness": 200}
+        params = {**base, fx["typo"]: 3.0}
+        d0 = _digest(p)
+        try:
+            p.execute("model.add_wall", dict(params), strict=True)
+            res["strict_refused"] = False
+        except TypeError:
+            res["absent"] = True
+        except Exception as exc:                                                                  # noqa: BLE001
+            issues = (getattr(exc, "details", None) or {}).get("issues", [])
+            res["strict_refused"] = True
+            res["structured"] = any(i.get("code") == "input.unknown_parameter" and i.get("parameter") == fx["typo"] for i in issues)
+            res["suggested"] = any(fx["good"] in str(i.get("remediation", "")) for i in issues)
+            res["state_unchanged"] = _digest(p) == d0
+        q, lv2, _ = _wall_project(float(fx["length"]))
+        before = len(E.element_ids(q))
+        q.execute("model.add_wall", {**base, "level": lv2, fx["typo"]: 3.0})                       # without strict: the typo is silently ignored (the previous behaviour)
+        res["default_silently_ignored"] = len(E.element_ids(q)) == before + 1
     elif k == "recovery":
         from applications.SPADRA.project import Project
         from applications.tools.errors import AppError
@@ -333,7 +384,26 @@ def recovery_fixtures() -> list[dict]:
         r = random.Random(SEED + 11000 + i)
         w, d, h = r.uniform(80, 150), r.uniform(50, 100), r.uniform(15, 40)
         add(family="unoriented_cloud", rotated=i % 2 == 0, seed=i, dims=[w, d, h], holes=_holes(r, w, d, h, r.randint(1, 2)), noise=0.02, tol=0.3, form="points", oriented=False)
-    kinds = ["disc", "sphere", "l_shape", "cavity", "disc", "sphere", "l_shape", "cavity", "disc", "l_shape"]
+    for i in range(20):                                                                          # footprints that are not convex: L, T, U and Z (stair) outlines, exact meshes
+        r = random.Random(SEED + 13000 + i)
+        a, b = r.uniform(80, 140), r.uniform(60, 110)
+        add(family="non_convex", outline="LTUZ"[i % 4], rotated=i % 2 == 1, seed=i, dims=[a, b, r.uniform(12, 35)], cut=[r.uniform(0.3, 0.55) * a, r.uniform(0.3, 0.5) * b], holes=[], tol=None, form="mesh")
+    for i in range(10):                                                                          # the same outlines as noisy oriented clouds
+        r = random.Random(SEED + 14000 + i)
+        a, b = r.uniform(90, 140), r.uniform(70, 110)
+        add(family="non_convex_cloud", outline="LTUZ"[i % 4], rotated=i % 2 == 0, seed=i, dims=[a, b, r.uniform(15, 35)], cut=[r.uniform(0.3, 0.55) * a, r.uniform(0.3, 0.5) * b], holes=[],
+            noise=[0.0, 0.02, 0.05][i % 3], tol=0.3, form="points", oriented=True)
+    for i in range(16):                                                                          # round bosses standing on a cap, top and bottom, with and without holes: exact meshes
+        r = random.Random(SEED + 16000 + i)
+        w, d, h = r.uniform(80, 150), r.uniform(60, 110), r.uniform(12, 30)
+        bs, hs = _bosses_and_holes(r, w, d, h, r.randint(1, 2), r.randint(0, 2))
+        add(family="boss", rotated=i % 2 == 1, seed=i, dims=[w, d, h], holes=hs, bosses=bs, tol=None, form="mesh")
+    for i in range(8):                                                                           # the same as noisy oriented clouds
+        r = random.Random(SEED + 17000 + i)
+        w, d, h = r.uniform(90, 150), r.uniform(70, 110), r.uniform(15, 30)
+        bs, hs = _bosses_and_holes(r, w, d, h, 1, r.randint(0, 1))
+        add(family="boss_cloud", rotated=i % 2 == 0, seed=i, dims=[w, d, h], holes=hs, bosses=bs, noise=[0.0, 0.02, 0.05][i % 3], tol=0.3, form="points", oriented=True)
+    kinds = ["disc", "sphere", "tapered", "cavity", "disc", "sphere", "rounded_rect", "cavity", "disc", "l_fillet", "domed_boss", "conical_boss"]
     for i, kd in enumerate(kinds):                                                               # outside the model: nothing may be invented
         add(family="out_of_scope", shape=kd, seed=i, rotated=False, dims=[80, 50, 30], holes=[], tol=None, form="mesh")
     for i in range(10):                                                                          # features at or below the resolution of the sampling
@@ -341,6 +411,25 @@ def recovery_fixtures() -> list[dict]:
         add(family="small_feature", rotated=i % 2 == 0, seed=i, dims=[100, 60, 20], holes=[[r.uniform(25, 75), r.uniform(20, 40), r.uniform(0.6, 1.6), "through"]], tol=None, form="mesh")
     assert len(out) == N_RECOVERY
     return out
+
+
+def _bosses_and_holes(r: random.Random, w: float, d: float, h: float, nb: int, nh: int) -> tuple[list[list], list[list]]:
+    """Bosses (x, y, radius, "top:<height>" | "bottom:<height>") and holes that keep clear of each other and of the edges."""
+    placed: list[list] = []
+    bosses: list[list] = []
+    holes: list[list] = []
+    for want, kind in ([("boss", None)] * nb) + ([("hole", None)] * nh):
+        for _ in range(200):
+            rad = r.uniform(5, 10) if want == "boss" else r.uniform(3, 7)
+            x, y = r.uniform(rad + 8, w - rad - 8), r.uniform(rad + 8, d - rad - 8)
+            if all(math.hypot(x - o[0], y - o[1]) > rad + o[2] + 8 for o in placed):
+                placed.append([x, y, rad])
+                if want == "boss":
+                    bosses.append([x, y, rad, "%s:%.2f" % (r.choice(["top", "bottom"]), r.uniform(6, 20))])
+                else:
+                    holes.append([x, y, rad, r.choice(["through", "top:%.2f" % (h * 0.4), "bottom:%.2f" % (h * 0.4)])])
+                break
+    return bosses, holes
 
 
 def _holes(r: random.Random, w: float, d: float, h: float, count: int) -> list[list]:
@@ -365,16 +454,47 @@ def _build(fx: dict) -> dict:
             m = trimesh.creation.cylinder(radius=25, height=12, sections=128)
         elif s == "sphere":
             m = trimesh.creation.icosphere(subdivisions=3, radius=20)
-        elif s == "l_shape":
-            a = trimesh.creation.box(extents=[60, 20, 15])
-            b = trimesh.creation.box(extents=[20, 50, 15])
-            b.apply_translation([-20, 15, 0])
-            m = trimesh.boolean.union([a, b], engine="manifold")
+        elif s in ("rounded_rect", "l_fillet"):                                                  # outlines with rounded corners: not planar walls, so not a prism of straight walls
+            from shapely.geometry import Polygon
+            if s == "rounded_rect":
+                m = trimesh.creation.extrude_polygon(Polygon([(0, 0), (80, 0), (80, 50), (0, 50)]).buffer(-8).buffer(8), 15)
+            else:
+                m = trimesh.creation.extrude_polygon(Polygon([(0, 0), (60, 0), (60, 20), (20, 20), (20, 50), (0, 50)]).buffer(5).buffer(-5), 15)
+        elif s in ("domed_boss", "conical_boss"):                                                 # a boss whose end is not a flat plane: its height is not determined
+            from applications.SPADRA.tests import recon_part_fixtures as FX2
+            m = trimesh.boolean.union([FX2._box(0, 0, 80, 50, 15), FX2._cyl(8, 14, 20, 60, 25)], engine="manifold")
+            if s == "domed_boss":
+                cap = trimesh.creation.icosphere(subdivisions=3, radius=8)
+                cap.apply_translation([60, 25, 20])
+            else:
+                cap = trimesh.creation.cone(radius=8, height=8, sections=96)
+                cap.apply_translation([60, 25, 20])
+            m = trimesh.boolean.union([m, cap], engine="manifold")
+        elif s == "tapered":                                                                       # side walls with a draft angle: not parallel to the extrusion
+            import numpy as np
+            v = np.vstack([np.c_[np.array([[0, 0], [80, 0], [80, 50], [0, 50]]), np.zeros(4)], np.c_[np.array([[8, 6], [72, 6], [72, 44], [8, 44]]), np.full(4, 20.0)]])
+            m = trimesh.convex.convex_hull(v)
         else:
             return {**FX.prism(80, 50, 30, [(40, 25, 6, "mid:10:20")]), "truth": []}
         return {"vertices": m.vertices.copy(), "faces": m.faces.copy(), "truth": [], "volume": float(m.volume)}
+    if fx["family"] in ("non_convex", "non_convex_cloud"):
+        w, d, h = fx["dims"]
+        poly = FX.non_convex_outline(fx["outline"], w, d, fx["cut"][0], fx["cut"][1])
+        r = random.Random(SEED + 15000 + fx["seed"] + (1000 if fx["family"] == "non_convex_cloud" else 0))
+        holes: list = []
+        for _ in range(80):
+            if len(holes) == 2:
+                break
+            rad, x, y = r.uniform(3, 7), r.uniform(0, w), r.uniform(0, d)
+            if FX.inside_polygon(poly, x, y, rad + 4) and all(math.hypot(x - o[0], y - o[1]) > rad + o[2] + 6 for o in holes):
+                holes.append((x, y, rad, r.choice(["through", "top:%.2f" % (h * 0.4)])))
+        base = FX.prism_outline(poly, h, holes)
+        return FX.rotated(base, fx["seed"] + 100) if fx["rotated"] else base
     holes = [(x, y, rad if rad else fx["holes"][0][2], kind) for x, y, rad, kind in fx["holes"]]
     w, d, h = fx["dims"]
+    if fx["family"] in ("boss", "boss_cloud"):
+        base = FX.prism(w, d, h, holes, bosses=[tuple(b) for b in fx["bosses"]])
+        return FX.rotated(base, fx["seed"] + 100) if fx["rotated"] else base
     base = FX.prism(w, d, h, holes, polygon=[tuple(p) for p in fx["polygon"]] if fx.get("polygon") else None)
     return FX.rotated(base, fx["seed"] + 100) if fx["rotated"] else base
 
@@ -401,6 +521,7 @@ def run_recovery(fx: dict, trace_memory: bool = False) -> dict:
         res.update(RF.score_features(cand, part["truth"], rep["tolerance"]))
     else:
         res["invented_holes"] = len((cand or {}).get("holes") or [])
+        res["invented_bosses"] = len((cand or {}).get("bosses") or [])
     if cand is not None:
         t2 = time.perf_counter()
         v = RA.validate(cand, src, unit="mm", model_unit="mm", tolerance=rep["tolerance"], seed=fx["seed"])
@@ -409,6 +530,17 @@ def run_recovery(fx: dict, trace_memory: bool = False) -> dict:
         if v["built"]:
             m = v["metrics"]
             res.update(iou=m["iou"], chamfer=m["chamfer"], hausdorff=m["hausdorff"], chamfer_p95=m["chamfer_p95"], input_unexplained=m["input_unexplained"], rebuilt_class=v["rebuilt"]["class"])
+    if fx["family"] in ("boss", "boss_cloud"):
+        bs = RF.score_bosses(cand, part["truth_bosses"], rep["tolerance"])
+        res.update(boss_truth=bs["truth_features"], boss_recovered=bs["recovered_features"], boss_recall=bs["recall"], boss_precision=bs["precision"], boss_false_merges=bs["false_merges"], boss_fragmentation=bs["fragmentation"])
+    if fx["family"] in ("non_convex", "non_convex_cloud"):                                                 # the recovered outline against the known one: corner count, and area (frame-invariant)
+        poly = FX.non_convex_outline(fx["outline"], fx["dims"][0], fx["dims"][1], fx["cut"][0], fx["cut"][1])
+        res["truth_corners"] = len(poly)
+        res["footprint_corners"] = len(cand["base"]["outline"]) if cand else 0
+        if cand:
+            o = cand["base"]["outline"]
+            area = abs(0.5 * sum(o[k][0] * o[(k + 1) % len(o)][1] - o[(k + 1) % len(o)][0] * o[k][1] for k in range(len(o))))
+            res["footprint_area_error"] = abs(area - FX._area(poly)) / FX._area(poly)
     res["seconds"] = time.perf_counter() - t0
     if trace_memory:
         res["peak_traced_mb"] = tracemalloc.get_traced_memory()[1] / 1e6
@@ -479,6 +611,7 @@ def aggregate(d: str | None) -> dict:
     if bim:
         by = lambda k: [r for r in bim if r["kind"] == k]                                       # noqa: E731
         oo, pr, lk, st, rc = by("opening_outside"), by("protected"), by("locked"), by("stale"), by("recovery")
+        so, su = by("strict_opening"), by("strict_unknown")
         out["bim"] = {"fixtures": len(bim), "crashed": sum(1 for r in bim if r.get("crashed")),
                       "opening_outside": {"valid_placement_committed": _rate([r.get("valid_status") == "committed" for r in oo]), "valid_placement_statuses": {x: sum(1 for r in oo if r.get("valid_status") == x) for x in sorted({r.get("valid_status") for r in oo})}, "unguarded_command_clipped_silently": sum(1 for r in oo if r.get("direct_clipped")), "silently_committed_clipped": sum(1 for r in oo if r.get("silent_clip")), "committed_without_confirmation": sum(1 for r in oo if r.get("committed_first")),
                                           "held_for_confirmation": sum(1 for r in oo if r.get("first_status") == "needs_confirmation"), "refused_before_commit": sum(1 for r in oo if r.get("first_status") == "rejected"), "inside_wall_after_confirm": _rate([bool(r.get("inside_after_confirm")) for r in oo if "inside_after_confirm" in r]),
@@ -489,6 +622,11 @@ def aggregate(d: str | None) -> dict:
                       "stale": {"rejected": _rate([bool(r.get("rejected")) for r in st]), "state_unchanged": _rate([bool(r.get("state_unchanged")) for r in st]), "via_supervised": any(r.get("supervised_supports_revision") for r in st)},
                       "recovery": {"nan_refused": _rate([bool(r.get("nan_refused")) for r in rc]), "rollback_exact": _rate([bool(r.get("rollback_exact")) for r in rc]), "undo_redo_exact": _rate([bool(r.get("undo_redo_exact")) for r in rc]),
                                    "reopen_equal": _rate([bool(r.get("reopen_equal")) for r in rc])},
+                      "strict_opening": ({"absent": True, "n": len(so)} if all(r.get("absent") for r in so) else {"n": len(so), "refused": _rate([bool(r.get("strict_refused")) for r in so]), "structured": _rate([bool(r.get("structured")) for r in so]),
+                                          "state_unchanged": _rate([bool(r.get("state_unchanged")) for r in so]), "inside_accepted": _rate([bool(r.get("inside_accepted")) for r in so]), "default_behaviour_unchanged": _rate([bool(r.get("default_unchanged")) for r in so])}) if so else None,
+                      "strict_unknown": ({"absent": True, "n": len(su)} if all(r.get("absent") for r in su) else {"n": len(su), "refused": _rate([bool(r.get("strict_refused")) for r in su]), "structured": _rate([bool(r.get("structured")) for r in su]),
+                                          "suggests_the_right_name": _rate([bool(r.get("suggested")) for r in su]), "state_unchanged": _rate([bool(r.get("state_unchanged")) for r in su]),
+                                          "default_silently_ignored": _rate([bool(r.get("default_silently_ignored")) for r in su])}) if su else None,
                       "seconds_median": statistics.median(r["seconds"] for r in bim if "seconds" in r), "seconds_p95": _pct([r["seconds"] for r in bim if "seconds" in r], 95)}
     rec = _load(d, "recovery")
     if rec and not all(r.get("crashed") for r in rec):
@@ -496,7 +634,9 @@ def aggregate(d: str | None) -> dict:
         scope = [r for r in ok if r["family"] != "out_of_scope"]
         main = [r for r in scope if r["family"] != "small_feature"]
         small = [r for r in scope if r["family"] == "small_feature"]
-        exact = [r for r in ok if r["family"] in ("exact_mesh", "polygon", "coaxial_opposed") and r.get("iou") is not None]
+        nc = [r for r in scope if r["family"] in ("non_convex", "non_convex_cloud")]
+        bo = [r for r in scope if r["family"] in ("boss", "boss_cloud")]
+        exact = [r for r in ok if r["family"] in ("exact_mesh", "polygon", "coaxial_opposed", "non_convex", "boss") and r.get("iou") is not None]
         sum_ = lambda rs, k: int(sum(r.get(k, 0) for r in rs))                                  # noqa: E731
         truth, got = sum_(main, "truth_features"), sum_(main, "recovered_features")
         out["recovery"] = {"fixtures": len(rec), "crashed": len(rec) - len(ok),
@@ -504,8 +644,16 @@ def aggregate(d: str | None) -> dict:
                                         "precision": float(np.mean([r["precision"] for r in main])) if main else None, "fragmentation_total": sum_(main, "fragmentation"), "false_merges_total": sum_(main, "false_merges"),
                                         "by_family": {f: {"n": len(rs), "recall": float(np.mean([r["recall"] for r in rs])), "precision": float(np.mean([r["precision"] for r in rs])), "false_merges": sum_(rs, "false_merges"), "fragmentation": sum_(rs, "fragmentation")}
                                                       for f in sorted({r["family"] for r in main}) for rs in [[r for r in main if r["family"] == f]]}},
+                           "non_convex_footprints": ({"fixtures": len(nc), "candidates": sum(1 for r in nc if r.get("has_candidate")), "validated": sum(1 for r in nc if r.get("validated")),
+                                                      "corners_exact": sum(1 for r in nc if r.get("has_candidate") and r.get("footprint_corners") == r.get("truth_corners")),
+                                                      "area_error_median": statistics.median([r["footprint_area_error"] for r in nc if "footprint_area_error" in r] or [0.0]), "area_error_max": max([r["footprint_area_error"] for r in nc if "footprint_area_error" in r] or [0.0]),
+                                                      "hole_recall": float(np.mean([r["recall"] for r in nc])), "false_merges": sum_(nc, "false_merges"), "fragmentation": sum_(nc, "fragmentation"),
+                                                      "iou_min_exact": min([r["iou"] for r in nc if r["family"] == "non_convex" and r.get("iou") is not None], default=None)} if nc else None),
+                           "bosses": ({"fixtures": len(bo), "truth_bosses": sum_(bo, "boss_truth"), "recovered_bosses": sum_(bo, "boss_recovered"), "recall": float(np.mean([r["boss_recall"] for r in bo])), "precision": float(np.mean([r["boss_precision"] for r in bo])),
+                                       "false_merges": sum_(bo, "boss_false_merges"), "fragmentation": sum_(bo, "boss_fragmentation"), "candidates": sum(1 for r in bo if r.get("has_candidate")), "validated": sum(1 for r in bo if r.get("validated")),
+                                       "iou_min_exact": min([r["iou"] for r in bo if r["family"] == "boss" and r.get("iou") is not None], default=None)} if bo else None),
                            "below_resolution_features": {"fixtures": len(small), "recall": float(np.mean([r["recall"] for r in small])) if small else None, "invented_holes": sum(max(0, r["recovered_features"] - r["truth_features"]) for r in small)},
-                           "out_of_scope": {"fixtures": len([r for r in ok if r["family"] == "out_of_scope"]), "invented_holes": sum_([r for r in ok if r["family"] == "out_of_scope"], "invented_holes"),
+                           "out_of_scope": {"fixtures": len([r for r in ok if r["family"] == "out_of_scope"]), "invented_holes": sum_([r for r in ok if r["family"] == "out_of_scope"], "invented_holes"), "invented_bosses": sum_([r for r in ok if r["family"] == "out_of_scope"], "invented_bosses"),
                                             "candidates_built": sum(1 for r in ok if r["family"] == "out_of_scope" and r.get("has_candidate")),
                                             "validated": sum(1 for r in ok if r["family"] == "out_of_scope" and r.get("validated"))},
                            "validation": {"candidates": sum(1 for r in ok if r.get("has_candidate")), "validated": sum(1 for r in ok if r.get("validated")),
