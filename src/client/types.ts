@@ -315,14 +315,35 @@ export interface Viewport {
   projection?: Projection | null; section_marks?: SectionMark[]; schedule?: ScheduleData;
   azimuth?: number; elevation?: number; solid?: SolidView;
   image?: SnapshotImage; paper_width?: number; paper_height?: number; report?: ReportBox;
-  locked?: boolean; manual?: boolean; bounds_mm?: [number, number, number, number];
+  locked?: boolean; manual?: boolean;
+  /** What the viewport occupies on the paper (annotations, title and rotation included), mm, y up: x0, y0, x1, y1. */
+  bounds_mm?: Rect4;
+  /** The drawing alone, turned as the viewport is. */
+  content_mm?: Rect4;
+  /** The occupied rectangle and the drawing alone, relative to the viewport's origin (x, y) and not turned. */
+  local_extent_mm?: Rect4; local_content_mm?: Rect4;
+  /** Where the viewport's title is drawn (baseline start, relative to the origin) and in what size; null when it has none. */
+  title_mm?: { x: number; y: number; size: number; text: string } | null;
+  /** Degrees counter-clockwise about the viewport's origin. */
+  rot?: number; annotations?: string[];
 }
+export type Rect4 = [number, number, number, number];
+export interface NameElement {
+  visible: boolean; locked: boolean; dx: number; dy: number; font: string; size: number; weight: "normal" | "bold"; style: "normal" | "italic"; color: string;
+  halign: "left" | "center" | "right"; valign: "top" | "middle" | "bottom"; rotation: number;
+  /** Where its anchor is on the paper (mm, y up) and the rectangle it covers (null when hidden or the sheet has no name). */
+  anchor: [number, number]; rect_mm: Rect4 | null;
+}
+export interface SheetProblem { kind: "overlap" | "spacing" | "reserved" | "outside"; viewport: string; other?: string; region?: string; name: string; message: string }
+export interface SheetGuide { id: string; axis: "x" | "y"; at: number }
+export interface SheetSet { id: string; name: string; sheets: string[] }
 export interface SheetNote { id: string; text: string; x: number; y: number; size: number }
 export interface SheetRevision { rev: string; date: string; description: string; by: string; model_revision: number }
 export interface SheetData {
   id: string; number: string; name: string; paper: string; scale: string; revision: string; width: number; height: number; project: string;
   viewports: Viewport[]; revision_number: number;
   title_block?: Record<string, string | SheetRevision[]>; notes?: SheetNote[]; revisions?: SheetRevision[]; status?: { issued: boolean; state: string; revision: string; changed: string[] };
+  name_element?: NameElement; reserved_mm?: Array<{ name: string; rect: Rect4 }>; frame_mm?: Rect4; area_mm?: Rect4; problems?: SheetProblem[]; guides?: SheetGuide[]; sets?: SheetSet[];
 }
 
 /** The SLAI STEM Agent's beam answer, with the inputs that were used. Units are SI as the agent reports them. */

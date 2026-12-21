@@ -164,6 +164,17 @@ def sheet(app: SpadraApp, req: Request) -> Any:
         return app.require().sheet_data(req.params["sheet"])
 
 
+@router.route("POST", "/api/sheet/{sheet}/arrange/preview")
+def sheet_arrange_preview(app: SpadraApp, req: Request) -> Any:
+    """What Smart Arrange would do, without doing it: where each viewport would go, what cannot be placed and why, and what would help (see ``sheetlayout``)."""
+    from . import sheetlayout as SL
+    from . import sheets as SH
+    body = req.json()
+    with app.lock:
+        project = app.require()
+        return SL.plan_arrangement(project, SH.find(project, req.params["sheet"]), body)
+
+
 @router.route("GET", "/api/scene")
 def scene(app: SpadraApp, req: Request) -> Any:
     with app.lock:
@@ -1188,6 +1199,53 @@ def export_sheet_printable(app: SpadraApp, req: Request) -> Any:
             raise Conflict("The project changed while the sheet was being exported; try again")
         data, name = SH.to_sldc(project, req.params["sheet"], preview, vector)
         return {"data": base64.b64encode(data).decode("ascii"), "filename": name}
+
+
+# ---------------------------------------------------------------------------------------------------------------- batch print and export of sheets
+def _sheet_ids(body: dict[str, Any]) -> list[str]:
+    ids = body.get("sheets")
+    if not isinstance(ids, list) or not all(isinstance(i, str) for i in ids):
+        raise BadRequest("sheets must be a list of sheet ids")
+    return ids
+
+
+@router.route("POST", "/api/print/plan")
+def print_plan(app: SpadraApp, req: Request) -> Any:
+    """Read-only: the page of each chosen sheet, the options as they were understood, and every reason a sheet cannot be exported."""
+    from . import sheet_print as SP
+    body = req.json()
+    with app.lock:
+        return SP.plan(app.require(), _sheet_ids(body), body.get("options"))
+
+
+@router.route("POST", "/api/print/session")
+def print_session(app: SpadraApp, req: Request) -> Any:
+    """Prepare an export: the sheets and options are checked and a session is opened for the sheets' drawings (one request each, then the job ``export.sheets``)."""
+    from . import sheet_print as SP
+    body = req.json()
+    with app.lock:
+        project = app.require()
+        plan = SP.plan(project, _sheet_ids(body), body.get("options"))
+        staged = app.print_staging.create(_sheet_ids(body), plan["options"], project.revision, project.manifest["id"])
+    return {"session": staged.id, "revision": staged.revision, "plan": plan}
+
+
+@router.route("POST", "/api/print/session/{session}/sheet/{sheet}")
+def print_session_sheet(app: SpadraApp, req: Request) -> Any:
+    """Upload the drawing (SVG) the browser made of one sheet."""
+    from . import sheet_print as SP
+    body = req.json()
+    svg = body.get("svg")
+    if not isinstance(svg, str) or not svg.lstrip().startswith(("<svg", "<?xml")):
+        raise BadRequest("svg must be the sheet's drawing as SVG text")
+    staged = app.print_staging.put(req.params["session"], req.params["sheet"], svg)
+    return {"received": sorted(staged.svgs), "waiting": [i for i in staged.ids if i not in staged.svgs]}
+
+
+@router.route("POST", "/api/print/session/{session}/discard")
+def print_session_discard(app: SpadraApp, req: Request) -> Any:
+    app.print_staging.discard(req.params["session"])
+    return {"discarded": True}
 
 
 @router.route("GET", "/api/export/sheet/{sheet}/verify")

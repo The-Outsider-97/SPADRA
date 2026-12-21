@@ -22,5 +22,5 @@ pytesseract>=0.3      # tested with 0.3.13 : printed dimensions in reconstruct.p
 pdfplumber>=0.10      # tested with 0.11.10 : vector PDF plans in reconstruct.py
 #
 # Not on PyPI, part of the SLAI checkout: src/utils (SGEO, SDRW, SLDC, spatial_formats) and src/agents.
-# Optional file exchange (DXF, IFC) is in requirements-interop.txt. SPADRA reports those formats as unavailable without it. There is no PDF writer: sheets print from the browser.
+# Optional file exchange (DXF, IFC) is in requirements-interop.txt. SPADRA reports those formats as unavailable without it. Sheets are exported as PDF by SPADRA's own dependency-free writer (pdfwrite.py); nothing to install.
 # Web client (Node.js 20 or newer): npm install, then npm run build, in applications/SPADRA.

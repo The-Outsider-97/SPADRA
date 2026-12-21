@@ -121,10 +121,13 @@ export class Browser {
         const open = query ? true : !this.collapsed.has(n.id);
         const current = this.isCurrent(n);
         const row = h("button", {
-            class: "node-row", type: "button", data: { node: n.id, flag: n.flag ?? undefined },
+            class: `node-row${n.open?.kind === "sheet" && this.marked.has(n.open.id) ? " marked" : ""}`, type: "button", data: { node: n.id, flag: n.flag ?? undefined },
             attrs: { role: "treeitem", "aria-level": String(depth + 1), "aria-current": current ? "true" : undefined, "aria-selected": String(current), tabindex: depth === 0 && n === this.store.tree[0] ? "0" : "-1",
                 ...(n.flag === "changed" ? { title: "This sheet differs from its last issue" } : {}), ...(expandable ? { "aria-expanded": String(open) } : {}) },
-            on: { click: () => { void this.activate(n, expandable); }, contextmenu: (e) => { e.preventDefault(); this.menuFor(n, row); } },
+            on: { click: (e) => { if (n.open?.kind === "sheet" && (e.ctrlKey || e.metaKey || e.shiftKey)) {
+                    this.markSheet(n.open.id);
+                    return;
+                } void this.activate(n, expandable); }, contextmenu: (e) => { e.preventDefault(); this.menuFor(n, row); } },
         }, h("span", { class: "twisty", on: { click: (e) => { if (expandable) {
                     e.stopPropagation();
                     this.toggle(n.id);
@@ -182,9 +185,24 @@ export class Browser {
                 }
         }
     }
+    /** Sheets picked with Ctrl or Shift for printing or exporting together (the Project Browser's own multiple selection; opening a sheet is still a plain click). */
+    marked = new Set();
+    markSheet(id) {
+        if (this.marked.has(id))
+            this.marked.delete(id);
+        else
+            this.marked.add(id);
+        this.update();
+    }
     /** What can be done with a row: open it, show its properties, delete it (when the server has a command that deletes that kind of row). */
     menuFor(n, anchor) {
         const entries = [{ label: n.select ? "Select" : "Open", icon: iconFor(n), disabled: !(n.report || n.dialog || n.open || n.select || this.store.levels.some((level) => level.id === n.id)), run: () => { void this.activate(n, false); } }];
+        if (n.open?.kind === "sheet") {
+            const open = n.open.id;
+            const group = this.marked.has(open) && this.marked.size > 1 ? [...this.marked] : [open];
+            const ordered = flatten(this.store.tree).map((t) => t.open?.kind === "sheet" ? t.open.id : "").filter((id) => group.includes(id));
+            entries.push("separator", { label: ordered.length > 1 ? `Print or export these ${ordered.length} sheets…` : "Print or export this sheet…", icon: "print", run: () => this.store.openDialog?.("print", ordered.join(",")) });
+        }
         const del = this.deletion(n);
         if (del)
             entries.push("separator", { label: `Delete ${n.label}`, icon: "close", run: () => { void this.confirmDelete(n, del); } });

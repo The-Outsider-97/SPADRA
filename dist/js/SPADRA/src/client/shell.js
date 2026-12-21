@@ -27,6 +27,7 @@ import { renderProperties } from "./properties.js";
 import { ViewRangeFields } from "./view_range_ui.js";
 import { ScheduleView } from "./schedule.js";
 import { SheetView } from "./sheet.js";
+import { printSheetsDialog } from "./print_ui.js";
 import { flatten, openable, store } from "./store.js";
 import { formatGridSize, UNIT_MM } from "./geom2d.js";
 import { DrawingView } from "./view2d.js";
@@ -255,6 +256,15 @@ export class Shell {
             return;
         await store.run("view.delete", { id: tab.ref.id });
     }
+    alignMenu(anchor) {
+        const how = (label, what) => ({ label, run: () => this.sheet.align(what) });
+        openMenu(anchor, [how("Align left", "left"), how("Align right", "right"), how("Align top", "top"), how("Align bottom", "bottom"), how("Centre horizontally", "centre-horizontal"),
+            how("Centre vertically", "centre-vertical"), "separator", how("Distribute horizontally", "distribute-horizontal"), how("Distribute vertically", "distribute-vertical")], { label: "Align and distribute" });
+    }
+    rotateMenu(anchor) {
+        const by = (label, degrees) => ({ label, run: () => this.sheet.rotateSelection(degrees) });
+        openMenu(anchor, [by("90° counter-clockwise", 90), by("90° clockwise", -90), by("15° counter-clockwise", 15), by("15° clockwise", -15), by("180°", 180)], { label: "Rotate selected viewports" });
+    }
     /** The dialogs the server and the other panels ask for by name (a Properties link, a Project Browser row, a failed job's "Details"). */
     openNamed(name, ref) {
         const sheet = ref ?? (store.selection?.kind === "sheet" ? store.selection.id : undefined);
@@ -274,8 +284,13 @@ export class Shell {
                     issueDialog(store, sheet);
                 break;
             case "arrange":
-                if (sheet)
-                    void store.arrangeSheet(sheet);
+                if (sheet && store.tab?.ref.kind === "sheet" && store.tab.ref.id === sheet)
+                    this.sheet.openArrange();
+                else
+                    toast("Open the sheet to arrange it.", { kind: "info" });
+                break;
+            case "print":
+                void printSheetsDialog(store, this.sheet, store.tab?.ref.kind === "sheet" ? store.tab.ref.id : undefined, ref ? ref.split(",") : undefined);
                 break;
             case "reinforce":
                 void reinforceDialog(store, ref);
@@ -773,16 +788,20 @@ export class Shell {
         if (kind === "sheet") {
             const sheet = store.tab?.ref.id;
             return [[sel], [T("placeview", "Place View", "place-view", true, { run: () => this.sheet.placeViewMenu(this.ribbon) }),
-                    T("arrange", "Arrange", "place-view", !!sheet, { run: () => { if (sheet)
-                            void store.arrangeSheet(sheet); }, note: "Lay the viewports out so none overlaps another or the title block. Locked ones and ones you placed by hand stay put" }),
+                    T("arrange", "Arrange", "place-view", !!sheet, { run: () => this.sheet.openArrange(), note: "Plan a layout in which no viewport overlaps another, the title block, the notes or the frame, see it on the sheet, and apply it. Scales and contents never change; locked viewports stay" }),
                     T("exportsheet", "Export .sldc", "export", !!sheet, { run: () => this.exportSheetFile(), note: "Save this sheet as a .sldc file that keeps everything on it" })],
+                [T("align", "Align", "pf-align", !!sheet, { run: () => this.alignMenu(this.ribbon), note: "Line up the selected viewports with the first one you selected, or spread three or more evenly. Select several with Ctrl or Shift, or draw a rectangle on empty paper" }),
+                    T("rotateview", "Rotate", "rotate", !!sheet, { run: () => this.rotateMenu(this.ribbon), note: "Turn the selected viewports on the sheet. The view, its camera and its scale do not change" }),
+                    T("lockview", "Lock", "pf-unlock", !!sheet, { run: () => this.sheet.toggleLock(), note: "Lock or unlock the selected viewports' position" }),
+                    T("snapview", "Snap", "select", !!sheet, { run: () => this.sheet.snapMenu(this.ribbon), note: "What dragging snaps to: edges, centres, guides, a grid. Hold Alt while dragging to switch snapping off" })],
                 [nope("viewport", "Viewport", "viewport", "Select a viewport on the sheet and edit its scale in Properties")],
                 [nope("titleblock", "Title Block", "title-block", "Edit the title block in Properties with the sheet selected")],
                 [nope("stext", "Text", "text", "Add notes to the sheet from Properties")],
                 [nope("sdim", "Dimension", "dimension"), nope("legend", "Legend", "legend"),
                     T("revision", "Revision", "revision", !!sheet, { run: () => { if (sheet)
                             issueDialog(store, sheet); }, note: "Issue a revision of this sheet" })],
-                [T("print", "Print / PDF", "print", true, { run: () => this.sheet.print(), note: "Print the sheet, or choose Save as PDF in the print dialog" })]];
+                [T("print", "Print / PDF", "print", true, { run: () => this.sheet.print(), note: "Print this sheet, or choose Save as PDF in the browser's print dialog" }),
+                    T("batchprint", "Print or export sheets", "export", !!sheet, { run: () => { void printSheetsDialog(store, this.sheet, sheet); }, note: "Choose several sheets or a saved set and print them, or export one PDF with every sheet or one PDF per sheet" })]];
         }
         return [[sel],
             [T("hatch", "Hatch", "hatch", kind === "drawing", { tool: "hatch" }),

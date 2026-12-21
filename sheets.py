@@ -41,6 +41,123 @@ def prepare(sheet: dict[str, Any]) -> dict[str, Any]:
     return sheet
 
 
+NAME_FONTS = ("Arial", "Times New Roman", "Courier New")
+NAME_GEOMETRY = ("dx", "dy", "rotation", "font", "size", "weight", "style", "color", "halign", "valign")
+_COLOUR = re.compile(r"^#[0-9a-fA-F]{6}$")
+MAX_GUIDES = 50
+MAX_SET_SHEETS = 200
+MAX_SETS = 100
+
+
+def set_name_element(sheet: dict[str, Any], changes: Mapping[str, Any], defaults: Mapping[str, Any]) -> dict[str, Any]:
+    """Change the sheet-name element: whether it shows, whether it is locked, where it is (an offset from its default place at the top left of the frame), and how its
+    text looks. The text itself is always the sheet's name; there is nothing here to type it into. ``reset`` returns place and look to the defaults and keeps what shows.
+    A locked element changes nothing but its lock and its visibility."""
+    prepare(sheet)
+    element = {**defaults, **(sheet.get("name_element") or {})}
+    known = set(defaults) | {"reset"}
+    unknown = sorted(set(changes) - known)
+    if unknown:
+        raise BadRequest(f"Unknown sheet-name setting: {', '.join(unknown)}", hint="Settings: " + ", ".join(sorted(defaults)) + ", reset")
+    wants_change = any(k in NAME_GEOMETRY for k in changes) or changes.get("reset")
+    if element["locked"] and wants_change:
+        raise Conflict("The sheet name is locked", hint="Unlock it to move or restyle it")
+    if changes.get("reset"):
+        element = {**defaults, "visible": element["visible"], "locked": element["locked"]}
+    for key, value in changes.items():
+        if key == "reset":
+            continue
+        if key in ("visible", "locked"):
+            if not isinstance(value, bool):
+                raise BadRequest(f"{key} must be true or false")
+            element[key] = value
+        elif key in ("dx", "dy"):
+            element[key] = round(number(value, key, -5000, 5000), 3)
+        elif key == "rotation":
+            element[key] = round(number(value, key, -360, 360) % 360.0, 3)
+            element[key] = element[key] - 360.0 if element[key] > 180.0 else element[key]
+        elif key == "size":
+            element[key] = round(number(value, key, 1.5, 60), 3)
+        elif key == "font":
+            if value not in NAME_FONTS:
+                raise BadRequest(f"font must be one of: {', '.join(NAME_FONTS)}")
+            element[key] = value
+        elif key == "weight":
+            if value not in ("normal", "bold"):
+                raise BadRequest("weight must be normal or bold")
+            element[key] = value
+        elif key == "style":
+            if value not in ("normal", "italic"):
+                raise BadRequest("style must be normal or italic")
+            element[key] = value
+        elif key == "color":
+            if value != "" and not (isinstance(value, str) and _COLOUR.match(value)):
+                raise BadRequest("color must be empty (the ink colour) or written #rrggbb")
+            element[key] = value.lower()
+        elif key == "halign":
+            if value not in ("left", "center", "right"):
+                raise BadRequest("halign must be left, center or right")
+            element[key] = value
+        elif key == "valign":
+            if value not in ("top", "middle", "bottom"):
+                raise BadRequest("valign must be top, middle or bottom")
+            element[key] = value
+    sheet["name_element"] = {k: v for k, v in element.items() if defaults.get(k) != v or k == "visible"}
+    return {**defaults, **sheet["name_element"]}
+
+
+def set_guides(sheet: dict[str, Any], guides: Any) -> list[dict[str, Any]]:
+    """The sheet's own snap lines: each a vertical (x) or horizontal (y) line at a distance in millimetres from the paper's lower left corner."""
+    prepare(sheet)
+    if not isinstance(guides, list) or len(guides) > MAX_GUIDES:
+        raise BadRequest(f"guides is a list of at most {MAX_GUIDES} lines")
+    out = []
+    for g in guides:
+        if not isinstance(g, dict) or g.get("axis") not in ("x", "y"):
+            raise BadRequest("Each guide is {axis: 'x' or 'y', at: millimetres}")
+        out.append({"id": text(g.get("id") or new_id(), "id", 80), "axis": g["axis"], "at": round(number(g.get("at"), "at", -5000, 10000), 3)})
+    if len({g["id"] for g in out}) != len(out):
+        raise BadRequest("Two guides have the same id")
+    sheet["guides"] = out
+    return out
+
+
+def save_set(project: Any, p: Mapping[str, Any]) -> dict[str, Any]:
+    """Create or change a named set of sheets (``id`` to change one): the sheets and the order they are printed in."""
+    name = text(p.get("name"), "name", 80)
+    ids = p.get("sheets")
+    if not isinstance(ids, list) or not ids or len(ids) > MAX_SET_SHEETS or not all(isinstance(i, str) for i in ids):
+        raise BadRequest(f"sheets is a list of 1 to {MAX_SET_SHEETS} sheet ids")
+    if len(set(ids)) != len(ids):
+        raise BadRequest("A sheet can be in a set only once")
+    known = {s["id"] for s in project.manifest["sheets"]}
+    missing = [i for i in ids if i not in known]
+    if missing:
+        raise NotFound("Some sheets do not exist", details={"sheets": missing})
+    sets = project.manifest.setdefault("sheet_sets", [])
+    existing = next((g for g in sets if g["id"] == p.get("id")), None) if p.get("id") else None
+    if p.get("id") and existing is None:
+        raise NotFound("That set of sheets does not exist")
+    if any(g["name"].lower() == name.lower() and g is not existing for g in sets):
+        raise Conflict(f"A set named {name} already exists")
+    if existing is None:
+        if len(sets) >= MAX_SETS:
+            raise BadRequest(f"A project holds at most {MAX_SETS} sets of sheets")
+        existing = {"id": new_id()}
+        sets.append(existing)
+    existing.update({"name": name, "sheets": list(ids)})
+    return {"id": existing["id"]}
+
+
+def delete_set(project: Any, set_id: Any) -> dict[str, Any]:
+    sets = project.manifest.get("sheet_sets", [])
+    found = next((g for g in sets if g["id"] == set_id), None)
+    if found is None:
+        raise NotFound("That set of sheets does not exist")
+    sets.remove(found)
+    return {"removed": found["id"]}
+
+
 def find(project: Any, sheet_id: Any) -> dict[str, Any]:
     sid = text(sheet_id, "id", 80)
     sheet = next((s for s in project.manifest["sheets"] if s["id"] == sid), None)

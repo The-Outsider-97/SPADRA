@@ -187,7 +187,13 @@ def optimize_beam(app: Any, job: Job, p: Mapping[str, Any]) -> Any:
     return OB.optimize_beam(snap, text(p.get("id"), "id", 80), p)
 
 
+def export_sheets(app: Any, job: Job, p: Mapping[str, Any]) -> Any:
+    from . import sheet_print as SP
+    return SP.run_job(app, job, p)
+
+
 RUNNERS: dict[str, tuple[str, Runner]] = {
+    "export.sheets": ("Export sheets as PDF", export_sheets),
     "import.model": ("Import into the model", import_model), "import.drawing": ("Import into the drawing", import_drawing),
     "export.model": ("Export the model", export_model), "export.drawing": ("Export the drawing", export_drawing),
     "report": ("Make a project report", make_report), "check": ("Check the model", check), "rebuild": ("Rebuild the model", rebuild),

@@ -182,3 +182,34 @@ Open **Plug-ins → Modeller**. Choose **New** and a starting point (blank, towe
 **NURBS and B-rep.** **Create → NURBS shape** or **NURBS through points** makes a smooth surface; **Mesh → Move NURBS point** and **Refine NURBS** edit it. **Create → B-rep shape**, **B-rep extrude** and **B-rep revolve** make exact solids. If an action does nothing, the status line says why (for example, a round that is too wide for the face).
 
 Limits: no NURBS trimming; B-rep fillet only on straight edges between flat faces; Boolean needs optional packages and reports when they are missing. See [docs/MODELLER.md](MODELLER.md).
+
+## Sheets: arrange, edit by hand, print and export
+
+**What you are editing.** On a sheet you edit *where things sit on the paper*. Moving or turning a viewport never changes the view it shows, its camera, its scale, its annotations or the model; to change the view itself, right-click the viewport and choose **Open the view**. A note at the bottom of the sheet says which kind of editing you are in.
+
+### Selecting and moving
+- Click a viewport (or the sheet name) to select it; **Ctrl** or **Shift**-click adds or removes one. Drag on empty paper to draw a selection rectangle: dragging to the right selects what is wholly inside, dragging to the left what the rectangle touches. **Ctrl+A** selects everything, **Esc** clears the selection.
+- Drag to move the selection (several move together and keep their arrangement). Locked viewports do not move; the pointer shows it.
+- **Arrow keys** nudge the selection by 1 mm (Shift: 0.1 mm, Ctrl: 10 mm). With nothing selected the arrow keys pan the sheet. Pan with the middle mouse button, or hold Space and drag; the wheel zooms.
+- **Snapping**: while you drag, edges, middles, the margin, the title block, other viewports and your own guides pull the selection in; the line it landed on is shown, with the clear distance to the neighbours. Overlaps, the title block and the frame are marked in red. Hold **Alt** to switch snapping off for that drag. Right-click empty paper for the snap settings (edges, centres, guides, a grid of 1 to 25 mm). Right-click empty paper to add a vertical or horizontal **guide** at that point; drag a guide to move it, drop it off the paper to remove it.
+- **Rotate**: select one viewport and drag the round handle above it (15° steps, Alt for free), or use Rotate in the ribbon or the context menu. The viewport turns about the middle of what it occupies; its title and annotations turn with it.
+- Right-click a viewport for: open the view, title, lock, rotate, bring to front, align and distribute (align lines up with the first viewport you selected), arrange, remove from the sheet. The Properties panel (with the sheet selected) is the place for exact numbers.
+- Double-click a viewport to change its title, the sheet name to rename the sheet.
+
+### The sheet name on the paper
+The sheet name is one value: renaming the sheet (double-click the name, or Properties) updates the Project Browser, the title block's name field and the exported file names. The **sheet-name element** is the printed copy of it: select it and drag it, lock it, change font, size, weight, style, colour, alignment, rotation and offset in Properties, hide it (the name itself stays) or **Reset position and look**. New sheets show it; sheets made before this feature keep it hidden.
+
+### Arrange
+**Arrange** (ribbon, or right-click) opens a panel and previews the result on the sheet itself before anything moves. It knows what each viewport really occupies (the drawing, its title, grid bubbles, level lines and labels, section marks, room tags, rotation) and the title block, revision table, notes, sheet name and the frame; viewports never overlap any of them and keep the spacing you set (horizontal and vertical, 0 to 100 mm).
+- **Automatic** moves only what is in conflict; **Grid**, **Compact** and **By view type** lay everything out; **Selected viewports only** arranges just the ones you selected.
+- Locked viewports stay. Scales, rotations and contents never change, and nothing is moved to another sheet.
+- If it does not fit, nothing moves; the panel names the viewports that do not fit and why, and offers choices you decide on: a larger paper, a smaller scale for a named view, unlocking, or placing views on another sheet.
+- **Apply** is one undo step (Ctrl+Z puts everything back, Ctrl+Y repeats it); **Cancel** or **Esc** leaves the sheet untouched.
+
+### Print and export several sheets
+**Print or export sheets** (Sheet ribbon, or right-click a sheet in the Project Browser; Ctrl/Shift-click sheets there to pick several) lists every sheet with number, name, paper, orientation and whether it can be exported.
+- Tick sheets, drag them (or use the arrows) into the order to print, use **This sheet**, **All sheets** or a **saved set** (Save as set… keeps the selection and order with the project).
+- **Export PDF** writes one PDF with every sheet, or one PDF per sheet (a zip when downloaded), each page at its sheet's own paper size and orientation, or all placed on one paper (the scale factor is reported, since printed drawing scales then no longer hold). File names come from a pattern (`{number} {name} {revision} {project} {project_number} {paper} {index} {date}`); existing files are never overwritten unless you choose Replace and confirm. Colour, greyscale or black-and-white, and the quality of pictures (drawings stay vectors) are options.
+- The export reports each sheet: written, or why it was not. A failed sheet never discards the others (or choose to stop at the first failure), and no sheet is skipped or written twice without being listed. The export can be cancelled while it runs.
+- **Print…** sends the selected sheets, in order, each on a page of its own paper size, through the browser's print dialog (the printer, its quality and colour are that dialog's).
+- What is not in the PDF: Helvetica, Times and Courier are named, not embedded (viewers use Arial, Times New Roman and Courier New or lookalikes), only PNG pictures can be placed, and a character outside Windows-1252 is replaced by "?" with a warning.

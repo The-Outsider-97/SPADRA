@@ -70,6 +70,8 @@ class SpadraApp:
         self.project: Project | None = None
         self.lock = threading.RLock()
         self.projects_dir = settings.data_dir / "projects"
+        from . import sheet_print as _SP
+        self.print_staging = _SP.Staging()                                         # the drawings of sheets waiting to be written as PDF (see ``sheet_print``)
         self.autosave_dir = settings.data_dir / "autosave"                         # recovery copies of unsaved work, one folder per project id (see ``Project.autosave``)
         self.recent_path = settings.data_dir / "recent.json"
         self.diagnostics = Diagnostics(settings.data_dir / "diagnostics.log")
