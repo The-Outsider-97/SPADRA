@@ -70,6 +70,9 @@ class SpadraApp:
         self.project: Project | None = None
         self.lock = threading.RLock()
         self.projects_dir = settings.data_dir / "projects"
+        from . import sheet_print as _SP
+        self.print_staging = _SP.Staging()                                         # the drawings of sheets waiting to be written as PDF (see ``sheet_print``)
+        self.autosave_dir = settings.data_dir / "autosave"                         # recovery copies of unsaved work, one folder per project id (see ``Project.autosave``)
         self.recent_path = settings.data_dir / "recent.json"
         self.diagnostics = Diagnostics(settings.data_dir / "diagnostics.log")
         self.jobs = JobManager(self, self.diagnostics)
@@ -97,6 +100,10 @@ class SpadraApp:
         from .assistant import ASSISTANT
         if self.project is not None:
             ASSISTANT.release(self.project)
+            # Reaching here means the project was saved or the person chose to discard its changes, so its recovery copies go - except when the new project IS a copy recovered from
+            # them: that copy is unsaved, and its source is the only record of the work until it is saved.
+            if getattr(project, "_recovered_from_autosave", None) != str(self.project.manifest["id"]):
+                Project.discard_autosaves(self.autosave_dir, str(self.project.manifest["id"]))
         self.project = project
 
     def require(self) -> Project:
@@ -154,8 +161,32 @@ class SpadraApp:
         self.history_check = {"state": "recovered", "detail": "A recovered copy starts a new history; the original project's history is unchanged."}
         return self.project
 
+    def autosave_project(self) -> dict[str, Any]:
+        """Write a recovery copy of the open project's unsaved changes (nothing if there are none, or none since the last copy)."""
+        project = self.require()
+        info = project.autosave(self.autosave_dir)
+        return {"autosaved": info, "revision": project.revision, "dirty": project.dirty}
+
+    def list_autosaves(self) -> dict[str, Any]:
+        """Every complete autosave on this computer, newest first, and which of them belong to the project that is open now."""
+        current = str(self.project.manifest["id"]) if self.project is not None else None
+        return {"autosaves": [{**a, "current": a["project"] == current} for a in Project.list_autosaves(self.autosave_dir)]}
+
+    def recover_autosave(self, project_id: str, autosave_id: str, *, discard: bool = False) -> Project:
+        """Open an autosave as a new unsaved copy. The project it came from, and the autosave itself, are not touched until the copy is saved."""
+        if not discard:
+            self._refuse_if_unsaved()
+        recovered = self._adopt(Project.recover_autosave(self.autosave_dir, project_id, autosave_id, undo_depth=self.settings.undo_depth))
+        recovered._recovered_from_autosave = project_id
+        self._switch_project(recovered)
+        self.provenance.attach(self.project)
+        self.provenance.record(self.project, "spadra.project.recover_autosave", payload={"autosave": autosave_id, "project": project_id}, event_id=f"{self.project.manifest['id']}:recover")
+        self.history_check = {"state": "recovered", "detail": "A recovered copy starts a new history; the original project's history is unchanged."}
+        return self.project
+
     def save_project(self, path: str | None, name: str | None, *, save_as: bool = False) -> dict[str, Any]:
         project = self.require()
+        ids = {str(project.manifest["id"])}
         if save_as:                                                    # a copy in a new folder; the original is left as it is
             if not (path or name):
                 raise BadRequest("Give the copy a name or a folder")
@@ -166,6 +197,9 @@ class SpadraApp:
             if path or name or project.root is None:
                 target = self._resolve(path) if path else self._unique_folder(name or project.name)
             result = project.save(target)
+        ids |= {str(project.manifest["id"]), str(getattr(project, "_recovered_from_autosave", "") or "")} - {""}       # saved: the recovery copies of what is now on disk are stale
+        for pid in ids:
+            Project.discard_autosaves(self.autosave_dir, pid)
         self.remember(Path(result["path"]))
         return result
 
