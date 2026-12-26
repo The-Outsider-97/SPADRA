@@ -255,7 +255,7 @@ def build(project_name: str, project_number: str, selected: Sequence[SheetFacts]
             f = pp.sheet
             page = doc.add_page(pp.page_width, pp.page_height, f"{f.number} {f.name}")
             doc.outline.append((f"{f.number} {f.name}".strip(), len(doc.pages) - 1))
-            rep = S.draw_sheet(page, root, S.Options(colour_mode=opts["colour_mode"], max_dpi=dpi), scale=pp.scale, offset=pp.offset)
+            rep = S.draw_sheet(page, root, S.Options(colour_mode=opts["colour_mode"], max_dpi=dpi, embed_fonts=True), scale=pp.scale, offset=pp.offset)
             outcome = todo[id(pp)]
             outcome.warnings = sorted(set(rep.warnings))
             outcome.sheet.update({"pages": 1, "page_width_mm": round(pp.page_width, 3), "page_height_mm": round(pp.page_height, 3), "scale_factor": round(pp.scale, 6)})

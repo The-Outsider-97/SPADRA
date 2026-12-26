@@ -24,6 +24,8 @@ const select = (value, choices, label, on) => {
     el.addEventListener("change", () => on(el.value));
     return el;
 };
+/** "A1 Landscape", once: a paper name usually says which way round it is; a custom size does not. */
+const paperName = (r) => (r.paper.toLowerCase().includes(r.orientation.toLowerCase()) ? r.paper : `${r.paper} ${r.orientation}`);
 const field = (label, control, hint) => h("label", { class: "field" }, h("span", { text: label }), control, hint ? h("small", { class: "muted", text: hint }) : null);
 /** Open the print and export dialog. ``active`` is the sheet on screen (it starts ticked). */
 export async function printSheetsDialog(store, view, active, initial) {
@@ -73,7 +75,7 @@ export async function printSheetsDialog(store, view, active, initial) {
     const drawList = () => {
         list.replaceChildren(...rows.map((r, i) => {
             const box = h("input", { type: "checkbox", checked: r.checked, attrs: { "aria-label": `Include sheet ${r.number} ${r.name}` }, on: { change: (e) => { r.checked = e.target.checked; drawSummary(); } } });
-            const li = h("li", { class: r.id === focus ? "focus" : "", attrs: { draggable: "true", "data-sheet": r.id } }, box, h("button", { class: "textbtn name", type: "button", attrs: { title: "Show this sheet in the preview" }, on: { click: () => { focus = r.id; drawList(); void drawPreview(); } } }, h("strong", { text: r.number || "–" }), " ", h("span", { text: r.name || "Untitled" })), h("span", { class: "muted small", text: `${r.paper} · ${r.orientation}` }), r.ok ? h("span", { class: "muted small", data: { status: r.id }, text: r.checked ? `#${rows.filter((x) => x.checked).indexOf(r) + 1}` : "not selected" }) : h("span", { class: "warn small", text: r.problems[0] ?? "Cannot be exported", attrs: { title: r.problems.join("\n") } }), h("button", { class: "iconbtn tiny", type: "button", text: "↑", disabled: i === 0, attrs: { "aria-label": `Move sheet ${r.number} up` }, on: { click: () => move(r.id, i - 1) } }), h("button", { class: "iconbtn tiny", type: "button", text: "↓", disabled: i === rows.length - 1, attrs: { "aria-label": `Move sheet ${r.number} down` }, on: { click: () => move(r.id, i + 1) } }));
+            const li = h("li", { class: r.id === focus ? "focus" : "", attrs: { draggable: "true", "data-sheet": r.id } }, box, h("button", { class: "textbtn name", type: "button", attrs: { title: "Show this sheet in the preview" }, on: { click: () => { focus = r.id; drawList(); void drawPreview(); } } }, h("strong", { text: r.number || "–" }), " ", h("span", { text: r.name || "Untitled" })), h("span", { class: "muted small", text: paperName(r) }), r.ok ? h("span", { class: "muted small", data: { status: r.id }, text: r.checked ? `#${rows.filter((x) => x.checked).indexOf(r) + 1}` : "not selected" }) : h("span", { class: "warn small", text: r.problems[0] ?? "Cannot be exported", attrs: { title: r.problems.join("\n") } }), h("button", { class: "iconbtn tiny", type: "button", text: "↑", disabled: i === 0, attrs: { "aria-label": `Move sheet ${r.number} up` }, on: { click: () => move(r.id, i - 1) } }), h("button", { class: "iconbtn tiny", type: "button", text: "↓", disabled: i === rows.length - 1, attrs: { "aria-label": `Move sheet ${r.number} down` }, on: { click: () => move(r.id, i + 1) } }));
             li.addEventListener("dragstart", (e) => { dragging = r.id; e.dataTransfer?.setData("text/plain", r.id); if (e.dataTransfer)
                 e.dataTransfer.effectAllowed = "move"; });
             li.addEventListener("dragover", (e) => { if (dragging) {
@@ -110,7 +112,7 @@ export async function printSheetsDialog(store, view, active, initial) {
             svg.style.setProperty(k, v);
         replace(preview, svg);
         const fit = row.scale_factor !== 1 ? `, placed at ${(row.scale_factor * 100).toFixed(1)} % on ${row.page_width_mm.toFixed(0)} × ${row.page_height_mm.toFixed(0)} mm` : "";
-        pageInfo.textContent = `Sheet ${row.number}: ${row.paper} ${row.orientation} (${row.width_mm.toFixed(0)} × ${row.height_mm.toFixed(0)} mm)${fit}.`;
+        pageInfo.textContent = `Sheet ${row.number}: ${paperName(row)} (${row.width_mm.toFixed(0)} × ${row.height_mm.toFixed(0)} mm)${fit}.`;
     };
     /** The page of each sheet depends on the paper chosen (``fit_to``), so the plan is read again when it changes. */
     const replan = async () => {

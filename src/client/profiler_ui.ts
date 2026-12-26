@@ -76,18 +76,22 @@ export class ProfilerWorkspace {
   private opener: HTMLElement | null = document.activeElement instanceof HTMLElement ? document.activeElement : null;
 
   // ---------------------------------------------------------------------------------------------------------- start
-  static async launch(): Promise<void> {
+  static async launch(sid?: string): Promise<void> {
     const open = ProfilerWorkspace.current;
-    if (open) { open.bringBack(); return; }                          // already open (maybe minimised): show it again instead of starting another one
+    if (open) { open.bringBack(); if (sid && open.sid !== sid) toast("Profiler is showing another drawing. Press Profiles there and choose the sketch under “Continue”.", { kind: "info", timeoutMs: 9000 }); return; }                          // already open (maybe minimised): show it again instead of starting another one
     if (ProfilerWorkspace.starting) return;
     ProfilerWorkspace.starting = true;
     try {
       const ws = new ProfilerWorkspace();
-      if (await ws.start()) { ProfilerWorkspace.current = ws; ws.mount(); }
+      if (sid ? await ws.resume(sid) : await ws.start()) { ProfilerWorkspace.current = ws; ws.mount(); }
     } finally { ProfilerWorkspace.starting = false; }
   }
   private async call<T>(work: () => Promise<T>, quiet = false): Promise<T | null> {
     try { return await work(); } catch (error) { const e = errorOf(error); if (!quiet) { toast(e.message, { kind: "error" }); this.say(e.message); } return null; }
+  }
+  private async resume(sid: string): Promise<boolean> {
+    const info = await this.call(() => this.api.info()), view = info ? await this.call(() => this.api.state(sid)) : null; if (!info || !view) return false;
+    this.info = info; this.view = view; this.sid = view.status.id; return true;
   }
   private async start(): Promise<boolean> {
     const info = await this.call(() => this.api.info()); if (!info) return false;
@@ -699,4 +703,5 @@ export class ProfilerWorkspace {
   }
 }
 
-export function openProfiler(): Promise<void> { return ProfilerWorkspace.launch(); }
+/** Open Profiler; with the id of a drawing the server already has open, go straight to it instead of asking what to start with. */
+export function openProfiler(sid?: string): Promise<void> { return ProfilerWorkspace.launch(sid); }

@@ -1,5 +1,5 @@
 /** Modeller's viewport arithmetic with no DOM: bodies placed in the world, the camera that frames them, the nearest face under a pixel, and flat shading. Kept
- *  separate so it is tested on its own (tests_ts/modeller_scene.test.ts). The server sends each body's triangles in the body's own coordinates and the object's
+ *  separate so it is tested on its own (tests_ts/modeller_view.test.ts). The server sends each body's triangles in the body's own coordinates and the object's
  *  4x4 matrix (row-major, translation in the last column); nothing here edits geometry. */
 import { cameraMatrices, HOME_VIEW, rayThrough, rayTriangle, transform, type Camera, type Mat4, type Pt3, type Ray } from "./math3d.js";
 import type { MdBody, MdObject, MdScene } from "./modeller_api.js";

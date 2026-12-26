@@ -13,6 +13,9 @@ from __future__ import annotations
 
 import hashlib
 import math
+import os
+import time
+from pathlib import Path
 from typing import Any, Mapping, Sequence
 
 WELD = 1e-7                                    # m: vertices closer than this are one vertex when topology is counted
@@ -381,13 +384,55 @@ def audit_prediction(pred: Mapping[str, Any], after: Mapping[str, Any]) -> list[
     return out
 
 
+_CHECKPOINTS = (".pt", ".safetensors")
+_NOT_OURS = frozenset({"node_modules", "__pycache__", ".git", ".pytest_cache"})       # npm packages, compiled Python and version control: nobody installs a SPADRA model there, and they hold thousands of folders
+_RACY_NS = 3_000_000_000                                                              # a folder changed this recently may change again without its time moving (FAT and exFAT count in two seconds)
+_checkpoint_index: tuple[Path, dict[str, int], bool] | None = None
+
+
+def _scan_checkpoints(root: Path) -> tuple[dict[str, int], bool]:
+    """Every folder of the application with the time it last changed, and whether any holds a model checkpoint."""
+    folders: dict[str, int] = {}
+    found = False
+    pending = [str(root)]
+    while pending:
+        folder = pending.pop()
+        try:
+            folders[folder] = os.stat(folder).st_mtime_ns                              # read before the listing: a file that arrives in between makes this time stale, never fresh
+            with os.scandir(folder) as entries:
+                for e in entries:
+                    if e.is_dir(follow_symlinks=False):
+                        if e.name not in _NOT_OURS:
+                            pending.append(e.path)
+                    elif e.name.lower().endswith(_CHECKPOINTS):
+                        found = True
+        except OSError:
+            continue
+    return folders, found
+
+
+def has_checkpoint(root: Path | None = None) -> bool:
+    """Whether a trained model's weights lie anywhere in the application. The answer is kept with the time of every folder it came from: adding, removing or renaming a file changes its
+    folder's time, so a later call only asks the folders for theirs and looks again when one differs."""
+    global _checkpoint_index
+    root = root or Path(__file__).parent
+    kept = _checkpoint_index
+    if kept is not None and kept[0] == root:
+        try:
+            if all(os.stat(folder).st_mtime_ns == at for folder, at in kept[1].items()):
+                return kept[2]
+        except OSError:
+            pass
+    folders, found = _scan_checkpoints(root)
+    settled = time.time_ns() - max(folders.values(), default=0) > _RACY_NS
+    _checkpoint_index = (root, folders, found) if settled else None
+    return found
+
+
 def learned_prediction() -> dict[str, Any]:
     """Whether a *trained* impact model exists here. None ships with SPADRA: this reports the probes it ran, and never invents a score."""
     import importlib.util
-    from pathlib import Path
-    probes = {"torch": importlib.util.find_spec("torch") is not None}
-    weights = [str(p) for p in Path(__file__).parent.rglob("*.pt")][:3] + [str(p) for p in Path(__file__).parent.rglob("*.safetensors")][:3]
-    probes["checkpoint_files"] = bool(weights)
+    probes = {"torch": importlib.util.find_spec("torch") is not None, "checkpoint_files": has_checkpoint()}
     return {"available": False, "probes": probes,
             "reason": "no trained geometric-impact model is installed (" + ("PyTorch is missing and " if not probes["torch"] else "") + "no checkpoint file ships with SPADRA); the deterministic analysis below is the only prediction. "
                       "This is not a reproduction of CAD-WAM or any published predictor."}

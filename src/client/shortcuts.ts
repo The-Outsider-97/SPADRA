@@ -302,7 +302,9 @@ export interface Shortcut { keys: string; does: string; where: string }
 
 /** Keys the views and the tree handle themselves while they have the focus: listed for reference, not editable (each is checked against its handler by tests_ts/shortcuts.test.ts). */
 export const SHORTCUTS: Shortcut[] = [
-  { keys: "Esc", does: "Cancel what is being drawn, or go back to the Select tool", where: "2D and 3D views" },
+  { keys: "Esc", does: "Cancel what is being drawn, go back to the Select tool, or clear the selection", where: "2D and 3D views" },
+  { keys: "Drag", does: "Select with a box: to the right takes what lies wholly inside it, to the left takes what it touches; Shift adds", where: "2D and 3D views, sheets" },
+  { keys: "Middle button (or Alt) + drag", does: "Turn the model; dragging the view cube does the same", where: "3D view" },
   { keys: "Enter", does: "Confirm a dimension after two points, or finish a polyline, floor or roof outline", where: "2D and 3D views" },
   { keys: "Shift+double-click", does: "Select all topologically connected walls in the current plan", where: "2D plan" },
   { keys: "Shift+F", does: "Flip the selected section cut direction", where: "2D plan" },

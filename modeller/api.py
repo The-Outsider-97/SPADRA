@@ -423,8 +423,10 @@ def register(router) -> None:
             S = app.modeller_sessions.get(req.params["sid"])
             bid = text(b.get("body"), "body", 40)
             body = S.model.body(bid)
-            src = S.model.object(body["object"])["meta"].get("profile_source")
-            if not src:
+            meta = S.model.object(body["object"])["meta"]
+            sketched = body["base"]["kind"] in IP.SKETCH_BASES
+            src = meta.get("profile_source")
+            if not src and not sketched:
                 raise ModellerError("this body was not made from a Profiler profile")
             frm = b.get("from") or {}
             if frm.get("sid"):
@@ -434,9 +436,24 @@ def register(router) -> None:
                 sk = PIO.open_file(_profile_path(app, text(frm["path"], "path", 1024)))[0].sk
             else:
                 raise BadRequest("say which profile to refresh from: {\"from\": {\"sid\": ...}} or {\"from\": {\"path\": ...}}")
+            if sketched:                                                               # a recovered (or any sketched) feature: its sketch stays lines, arcs and circles, its sizes stay parameters
+                got = IP.rings_from_sketch(sk, S.model.d["unit"])
+                out = S.run("set_sketch", {"body": bid, **got})
+                return {**out, **_view(S), "source": got["source"]}
             made = IP.profile_from_sketch(sk, S.model.d["unit"], edges=src.get("edges") or None, plane=body["base"]["profile"].get("plane", "xy"))
             out = S.run("set_profile", {"body": bid, "profile": made["profile"], "source": made["source"]})
             return {**out, **_view(S), "source": made["source"]}
+
+    @router.route("POST", "/api/modeller/{sid}/sketch_to_profiler")
+    def modeller_sketch(app: SpadraApp, req: Request) -> Any:
+        """Open the sketch a feature is made from in Profiler, as lines, arcs and circles; ``refresh_profile`` brings the changed drawing back. The model does not change."""
+        b = req.json()
+        with app.lock:
+            S = app.modeller_sessions.get(req.params["sid"])
+            P, info = IP.sketch_session(S, text(b.get("body"), "body", 40), text(b["name"], "name", 80) if b.get("name") else None)
+            app.profile_sessions.add(P)
+            from ..profiler import api as PA
+            return {"profiler": PA._view(P), **info}
 
     @router.route("POST", "/api/modeller/{sid}/section_to_profiler")
     def modeller_section(app: SpadraApp, req: Request) -> Any:

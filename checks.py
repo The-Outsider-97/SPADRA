@@ -5,24 +5,28 @@ The single-element checks (missing level or host, openings that do not fit, inva
 needs the whole model at once.
 
 Every finding says what kind of problem it is (``category``): references, hosting, parameters, consistency, associations, geometry or
-documentation. Geometry conflicts are **candidates**: the test is whether two elements' axis-aligned bounding boxes overlap by more than a
-few millimetres in all three directions. That finds real clashes (a table standing in a wall) and also reports boxes that merely enclose each
-other (a table in a doorway, in the box of the wall that has the door in it), so the result says so and the person decides. Walls that meet at a
-corner overlap by design and are not tested against each other; there is no exact solid intersection here, and none is claimed."""
+documentation. Geometry conflicts are found in two steps. Bounding boxes rule out the pairs that cannot touch; a pair whose boxes overlap by more
+than a few millimetres in all three directions is then measured: the solids are intersected (SGEO's mesh Boolean) and the pair is reported when what
+they share is itself more than a few millimetres deep. So a table in a wall is a clash, and a table in the doorway of that wall is not. A pair that
+cannot be measured (the Boolean libraries are not installed, or an element is not a closed solid) stays in the list as a candidate that says "may
+clash". Walls that meet at a corner overlap by design and are not tested against each other."""
 from __future__ import annotations
 
 import math
 from typing import Any
 
+from src.utils.spatial_formats.common.errors import SpatialFormatError
+
 from . import annotations as AN
 from . import elements as E
 
-PENETRATION = 0.005                      # metres a bounding box must overlap in every direction to count
+PENETRATION = 0.005                      # metres two elements must share in every direction to count
+MAX_MEASURED = 400                       # pairs whose shared volume is computed in one check; the rest stay bounding-box candidates
 MAX_PAIRS = 50_000
 MAX_REPORTED = 100
 CLASHING = {"generic": ("wall", "structural", "stair", "floor", "roof", "generic"), "stair": ("wall", "structural", "floor", "roof")}
 LIMITATIONS = [
-    "Geometry conflicts are bounding-box candidates, not exact solid intersections: a box around an element with an opening also covers the opening.",
+    "Geometry conflicts are found by bounding-box overlap and then measured on the elements' solids. One that says 'may clash' could not be measured and is only a bounding-box candidate.",
     "Walls that meet at corners overlap by design, so walls are not tested against each other; clashes are tested for generic elements and stairs against walls, structure, floors and roofs.",
     "These are consistency checks of the model's own data, not a code-compliance or engineering check.",
 ]
@@ -91,8 +95,46 @@ def _glazes_opening_of(project: Any, piece: str, other: str) -> bool:
     return bool(window) and E.alive(project, window) and E.m(E.meta_of(project, window), "host") == other
 
 
+def shared_solid(first: dict[str, Any], second: dict[str, Any]) -> tuple[float, float] | None:
+    """What two tessellated solids have in common: ``(volume, depth)`` in model units, the depth being the smallest side of the common part's box; ``(0, 0)`` when they share nothing and None
+    when it cannot be measured. Coordinates are taken relative to the first solid, so a model far from its origin loses no precision."""
+    try:
+        import numpy as np
+        import trimesh
+        from src.utils.spatial_formats.sgeo.modifier_ops import manifold_boolean
+        origin = np.asarray(first["vertices"], dtype=float).min(axis=0)
+        solids = [trimesh.Trimesh(vertices=np.asarray(m["vertices"], dtype=float) - origin, faces=np.asarray(m["faces"], dtype=np.int64), process=False) for m in (first, second)]
+        for m in solids:
+            m.merge_vertices()
+        common = manifold_boolean(solids[0], solids[1], "intersection")
+    except (ImportError, ValueError, RuntimeError, SpatialFormatError):
+        return None
+    if not len(common.faces):
+        return 0.0, 0.0
+    p = common.vertices[common.faces]
+    volume = float(np.einsum("ij,ij->i", p[:, 0], np.cross(p[:, 1], p[:, 2])).sum() / 6.0)
+    return volume, float(np.ptp(common.vertices, axis=0).min())
+
+
+def _measured(project: Any, a: str, b: str) -> tuple[float, float] | None:
+    """``shared_solid`` of two elements, remembered for as long as neither element's solid changes."""
+    try:
+        meshes = [project.model.tessellate(o) for o in (a, b)]
+    except Exception:                                                       # noqa: BLE001 - an element without a solid is reported by the geometry checks; here it is simply not measurable
+        return None
+    if not all(m.get("faces") for m in meshes):
+        return None
+    key = (a, b, *(hash((tuple(map(tuple, m["vertices"])), len(m["faces"]))) for m in meshes))
+    memory = project.__dict__.setdefault("_clash_memory", {})
+    if key not in memory:
+        if len(memory) > 4 * MAX_MEASURED:
+            memory.clear()
+        memory[key] = shared_solid(*meshes)
+    return memory[key]
+
+
 def clashes(project: Any) -> list[dict[str, str]]:
-    """Bounding-box candidates between generic elements / stairs and what they should not stand inside."""
+    """Generic elements and stairs that stand inside something they should not: box overlaps, each measured on the solids themselves."""
     kinds = {oid: E.category(project, oid) for oid in E.element_ids(project)}
     wanted = {oid: c for oid, c in kinds.items() if c in CLASHING or any(c in v for v in CLASHING.values())}
     if len(wanted) < 2 or not any(c in CLASHING for c in wanted.values()):
@@ -100,7 +142,7 @@ def clashes(project: Any) -> list[dict[str, str]]:
     boxes = project.model._model.bounds_by_object()
     items = sorted(((boxes[o][0][0], o) for o in wanted if o in boxes), key=lambda t: t[0])
     out: list[dict[str, str]] = []
-    checked = 0
+    checked = measured = 0
     for i, (_, a) in enumerate(items):
         lo_a, hi_a = boxes[a]
         for _, b in items[i + 1:]:
@@ -119,7 +161,14 @@ def clashes(project: Any) -> list[dict[str, str]]:
             depth = min(min(hi_a[k], hi_b[k]) - max(lo_a[k], lo_b[k]) for k in range(3))
             if depth > PENETRATION:
                 na, nb = project.model.get(a)["name"] or ca, project.model.get(b)["name"] or cb
-                out.append(E.issue("warning", a, f"{na} and {nb} may clash: their bounding boxes overlap by at least {depth * 1000:.0f} mm in every direction", "geometry"))
+                shared = _measured(project, a, b) if measured < MAX_MEASURED else None
+                measured += 1
+                if shared is None:
+                    out.append(E.issue("warning", a, f"{na} and {nb} may clash: their bounding boxes overlap by at least {depth * 1000:.0f} mm in every direction (the solids themselves could not be compared)", "geometry"))
+                elif shared[1] > PENETRATION:
+                    out.append(E.issue("warning", a, f"{na} and {nb} clash: they share {shared[0]:.4g} m³, at least {shared[1] * 1000:.0f} mm in every direction", "geometry"))
+                else:
+                    continue                                                # the boxes overlap, the solids do not (a table in a doorway)
                 if len(out) >= MAX_REPORTED:
                     out.append(E.issue("info", a, f"Only the first {MAX_REPORTED} candidate clashes are listed", "geometry"))
                     return out

@@ -168,7 +168,8 @@ button { font: inherit; }
 .recent-list .path { color: var(--muted); font-size: .85em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* sheet view */
-.sheet-wrap { position: absolute; inset: 0; overflow: hidden; }
+/* Text on the paper is part of the drawing: a Shift-click that also selected it as browser text turned the next drag into dragging that text, and nothing on the sheet moved. */
+.sheet-wrap { position: absolute; inset: 0; overflow: hidden; -webkit-user-select: none; user-select: none; }
 .issue-list { margin: 0; padding: 0; list-style: none; display: grid; gap: .5rem; }
 .issue-list li { padding: .55rem .7rem; border-radius: 10px; background: var(--danger-soft); }
 .issue-list li[data-severity="warning"] { background: var(--warn-bg); }
@@ -809,7 +810,9 @@ dialog.slai-startup.spadra-startup[open] {
 .sheet-panel .warn, .print-dialog .warn { color: var(--danger, #b3261e); }
 .sheet-panel ul { margin: .2rem 0; padding-left: 1.1rem; }
 .node-row.marked { box-shadow: inset 3px 0 0 var(--accent); }
-.print-dialog { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: .6rem 1rem; min-width: min(60rem, 90vw); }
+.print-dialog { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: .6rem 1rem; min-width: 0; }
+.print-dialog .row select { min-width: 0; max-width: 100%; }
+@media (max-width: 760px) { .print-dialog { grid-template-columns: minmax(0, 1fr); } .print-side, .print-options { grid-column: 1; grid-row: auto; } }
 .print-dialog > .row, .print-dialog > p, .print-dialog > .print-progress, .print-dialog > .print-report { grid-column: 1 / -1; }
 .print-dialog .row { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; }
 .print-list { list-style: none; margin: 0; padding: 0; max-height: 18rem; overflow: auto; border: 1px solid var(--border); border-radius: 8px; }

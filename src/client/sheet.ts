@@ -522,17 +522,14 @@ export class SheetView implements ArrangeHost {
     if (this.data) this.draw(this.data);
   }
 
-  /** Put what was moved into the project: the viewports together (one change, one undo), then the sheet-name element if it was part of the move. */
+  /** Put what was moved into the project: the viewports and, if it was part of the move, the sheet-name element, as one change and one Undo. */
   private async commitMove(ids: string[], dx: number, dy: number): Promise<boolean> {
     const d = this.data;
     if (!d) return false;
     dx = Math.round(dx * 1000) / 1000; dy = Math.round(dy * 1000) / 1000;
     if (dx === 0 && dy === 0) { this.draw(d); return true; }
-    let ok = true;
-    const viewports = ids.filter((i) => i !== E.NAME_ID);
-    if (viewports.length) ok = !!(await this.store.run("sheet.move_viewports", { id: d.id, viewports, delta: [dx, dy] }));
-    const el = d.name_element;
-    if (ok && ids.includes(E.NAME_ID) && el) ok = !!(await this.store.run("sheet.set_name_element", { id: d.id, dx: Math.round((el.dx + dx) * 1000) / 1000, dy: Math.round((el.dy + dy) * 1000) / 1000 }));
+    const viewports = ids.filter((i) => i !== E.NAME_ID), withName = ids.includes(E.NAME_ID) && !!d.name_element;
+    const ok = !!(await this.store.run("sheet.move_viewports", { id: d.id, viewports, ...(withName ? { name_element: true } : {}), delta: [dx, dy] }));
     if (!ok && this.data) this.draw(this.data);
     return ok;
   }
@@ -663,6 +660,15 @@ export class SheetView implements ArrangeHost {
 
   private cmd(op: string, params: Record<string, unknown>): void { const d = this.data; if (d) void this.store.run(op, { id: d.id, ...params }); }
 
+  /** One gesture on several viewports is one change and one Undo: all of them, or none if one is refused. A single one stays the plain edit it always was. */
+  private async editViewports(changes: Array<{ viewport: string; key?: string; value?: unknown; remove?: true }>): Promise<void> {
+    const d = this.data, first = changes[0];
+    if (!d || !first) return;
+    if (changes.length > 1) await this.store.run("sheet.edit_viewports", { id: d.id, changes });
+    else if (first.remove) await this.store.run("sheet.remove_viewport", { id: d.id, viewport: first.viewport });
+    else await this.store.run("sheet.set_viewport", { id: d.id, ...first });
+  }
+
   private viewportEntries(): MenuEntry[] {
     const d = this.data;
     if (!d) return [];
@@ -671,26 +677,26 @@ export class SheetView implements ArrangeHost {
     const one = vps.length === 1 ? vps[0] as Viewport : null;
     const lockedAll = vps.length > 0 && vps.every((v) => v.locked);
     const free = vps.filter((v) => !v.locked);
-    const turn = (by: number): void => { for (const v of free) void this.store.run("sheet.set_viewport", { id: d.id, viewport: v.id, key: "rot", value: (v.rot ?? 0) + by }); };
+    const turn = (by: number): void => { void this.editViewports(free.map((v) => ({ viewport: v.id, key: "rot", value: (v.rot ?? 0) + by }))); };
     const entries: MenuEntry[] = [];
     if (one) {
       const node = flatten(this.store.tree).find((n) => n.open?.id === one.view_id);
       if (node?.open) entries.push({ label: "Open the view (edit the view itself)", icon: iconFor(node), title: "Editing the view changes its content on every sheet that shows it", run: () => { if (node.open) void this.store.openTab(node.open, node.label); } });
       entries.push({ label: "Title…", run: () => { void this.editTitle(one); } });
     }
-    entries.push({ label: lockedAll ? "Unlock position" : "Lock position", run: () => { for (const v of vps) if (!!v.locked === lockedAll) this.cmd("sheet.set_viewport", { viewport: v.id, key: "locked", value: !lockedAll }); } });
+    entries.push({ label: lockedAll ? "Unlock position" : "Lock position", run: () => { void this.editViewports(vps.filter((v) => !!v.locked === lockedAll).map((v) => ({ viewport: v.id, key: "locked", value: !lockedAll }))); } });
     entries.push("separator",
       { label: "Rotate 90° counter-clockwise", disabled: !free.length, run: () => turn(90) },
       { label: "Rotate 90° clockwise", disabled: !free.length, run: () => turn(-90) },
       { label: "Rotate by an angle…", disabled: !free.length, run: () => { void this.askRotation(free); } },
-      { label: "Reset rotation", disabled: !free.some((v) => v.rot), run: () => { for (const v of free) if (v.rot) this.cmd("sheet.set_viewport", { viewport: v.id, key: "rot", value: 0 }); } });
+      { label: "Reset rotation", disabled: !free.some((v) => v.rot), run: () => { void this.editViewports(free.filter((v) => v.rot).map((v) => ({ viewport: v.id, key: "rot", value: 0 }))); } });
     if (one) entries.push("separator", { label: "Bring to front", run: () => this.cmd("sheet.order_viewport", { viewport: one.id, to: "front" }) }, { label: "Send to back", run: () => this.cmd("sheet.order_viewport", { viewport: one.id, to: "back" }) });
     entries.push("separator", ...this.alignEntries(ids));
     entries.push("separator",
       { label: ids.length > 1 ? "Arrange these viewports…" : "Arrange only this viewport…", run: () => this.openArrange("selection") },
       { label: "Arrange the whole sheet…", run: () => { this.selected = []; this.redrawOverlay(); this.openArrange("automatic"); } },
       "separator",
-      { label: ids.length > 1 ? `Remove ${ids.length} viewports from the sheet` : "Remove from the sheet", danger: true, title: "The view itself is not deleted", run: () => { for (const i of ids) this.cmd("sheet.remove_viewport", { viewport: i }); } });
+      { label: ids.length > 1 ? `Remove ${ids.length} viewports from the sheet` : "Remove from the sheet", danger: true, title: "The view itself is not deleted", run: () => { void this.editViewports(ids.map((i) => ({ viewport: i, remove: true }))); } });
     return entries;
   }
 
@@ -706,7 +712,7 @@ export class SheetView implements ArrangeHost {
     const value = await promptDialog({ title: "Rotate viewport", label: "Angle in degrees, counter-clockwise from upright", value: String(free[0]?.rot ?? 0), confirmLabel: "Rotate",
       validate: (v) => (Number.isFinite(Number(v)) ? null : "Enter a number, such as 45.") });
     if (value === null) return;
-    for (const v of free) await this.store.run("sheet.set_viewport", { id: d.id, viewport: v.id, key: "rot", value: Number(value) });
+    await this.editViewports(free.map((v) => ({ viewport: v.id, key: "rot", value: Number(value) })));
   }
 
   private nameEntries(): MenuEntry[] {
@@ -776,7 +782,7 @@ export class SheetView implements ArrangeHost {
     const d = this.data;
     const free = this.selectedViewports().map((i) => d?.viewports.find((v) => v.id === i)).filter((v): v is Viewport => !!v && !v.locked);
     if (!free.length) { toast("Select an unlocked viewport to turn it.", { kind: "info" }); return; }
-    void (async () => { for (const v of free) await this.store.run("sheet.set_viewport", { id: d?.id, viewport: v.id, key: "rot", value: (v.rot ?? 0) + degrees }); })();
+    void this.editViewports(free.map((v) => ({ viewport: v.id, key: "rot", value: (v.rot ?? 0) + degrees })));
   }
 
   toggleLock(): void {
@@ -784,7 +790,7 @@ export class SheetView implements ArrangeHost {
     const vps = this.selectedViewports().map((i) => d?.viewports.find((v) => v.id === i)).filter((v): v is Viewport => !!v);
     if (!vps.length) { toast("Select a viewport to lock or unlock it.", { kind: "info" }); return; }
     const lock = !vps.every((v) => v.locked);
-    void (async () => { for (const v of vps) if (!!v.locked !== lock) await this.store.run("sheet.set_viewport", { id: d?.id, viewport: v.id, key: "locked", value: lock }); })();
+    void this.editViewports(vps.filter((v) => !!v.locked !== lock).map((v) => ({ viewport: v.id, key: "locked", value: lock })));
   }
 
   snapMenu(anchor: HTMLElement): void {

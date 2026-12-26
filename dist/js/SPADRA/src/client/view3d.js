@@ -15,6 +15,7 @@ import { regulationDialog } from "./regulation_ui.js";
 import { ALERT_STYLE, alertBox, alertDistance, alertColor, alertFillAlpha } from "./regulation_alerts.js";
 import { meshArrays } from "./snapshot_render.js";
 import { VisualControls } from "./visual_ui.js";
+import { boxSelect, boxStatus, combine, isCrossing, onScreen } from "./box_select.js";
 import { edgeOffsetFactor, EdgeRenderer, GlUnavailable, placeholderShadowTexture, ShadowPass } from "./visual_gl.js";
 import { cubeHit, paintViewCube } from "./view_cube.js";
 import { standardViews } from "./view_presets.js";
@@ -242,11 +243,13 @@ export class ModelView {
                     const n = normalise(cross(sub(b, a), sub(c, a)));
                     pos.push(...a, ...n, ...b, ...n, ...c, ...n);
                 }
-                const edges = [];
+                const edges = [], lines = [];
                 for (const [p, q] of featureEdges(o.vertices, o.faces)) {
                     const a = o.vertices[p], b = o.vertices[q];
-                    if (a && b)
+                    if (a && b) {
                         edges.push(...a, ...b);
+                        lines.push([a, b]);
+                    }
                 }
                 const tri = gl.createBuffer(), edge = gl.createBuffer();
                 if (!tri || !edge)
@@ -263,7 +266,7 @@ export class ModelView {
                 this.drawables.push({ id: o.id, name: o.name, material: o.material, color: o.color ?? null, layerColors: o.layer_colors ?? [],
                     gradient: o.gradient ?? null, layerGradients: o.layer_gradients ?? null,
                     zMin: Number.isFinite(zMin) ? zMin : 0, zMax: Number.isFinite(zMax) ? zMax : 1,
-                    ridgeHandle: o.ridge_handle ?? null, category: o.category, tri, triCount: pos.length / 6, edge, edgeCount: edges.length / 3, verts: o.vertices, faces: o.faces, layerPoints: o.layer_points ?? [], components: o.components ?? [], doorHandles: o.door_handles ?? [] });
+                    ridgeHandle: o.ridge_handle ?? null, category: o.category, tri, triCount: pos.length / 6, edge, edgeCount: edges.length / 3, lines, verts: o.vertices, faces: o.faces, layerPoints: o.layer_points ?? [], components: o.components ?? [], doorHandles: o.door_handles ?? [] });
             }
         }
         this.buildGrid();
@@ -469,7 +472,11 @@ export class ModelView {
         c.setPointerCapture(e.pointerId);
         c.focus(); // the overlay is what is clicked, so it takes the keyboard (Enter, Esc, Delete)
         const [x, y] = this.pointer(e);
-        this.gesture = { x, y, button: e.button, moved: false, pan: this.panMode || e.button === 2 || e.button === 1, look: e.ctrlKey && !this.panMode && e.button === 0, pivot: this.orbitPivot() };
+        // The same buttons as in the Modeller: left selects (a drag draws a box), middle turns the view, right moves it. Alt+left and dragging the view cube turn it too, for a mouse or touchpad
+        // without a middle button; while a drawing tool is on, a left drag still turns, because there is nothing to box then.
+        const left = e.button === 0 && !this.panMode;
+        this.gesture = { x, y, button: e.button, moved: false, pan: (this.panMode && e.button === 0) || e.button === 2, look: e.ctrlKey && left, pivot: this.orbitPivot(),
+            box: left && !e.ctrlKey && !e.altKey && this.store.tool === "select" && !this.cubeHit(x, y) ? { from: [x, y], to: [x, y] } : null };
         this.beginElementDrag(this.gesture, x, y, e);
     }
     /** A button that floats over the model is for clicking: a press that turns into a drag belongs to the view under it (orbit, or dragging the element). */
@@ -504,6 +511,12 @@ export class ModelView {
             if (g.drag) {
                 if (g.moved)
                     this.dragElement(g.drag, x, y, e.shiftKey);
+                return;
+            }
+            if (g.moved && g.box) {
+                g.box.to = [x, y];
+                this.hover = null;
+                this.draw();
                 return;
             }
             if (g.moved) {
@@ -559,6 +572,10 @@ export class ModelView {
         this.gesture = null;
         if (g?.drag) {
             await this.endElementDrag(g.drag, g.moved);
+            return;
+        }
+        if (g?.box && g.moved) {
+            await this.selectBox(g.box.from, g.box.to, e.shiftKey);
             return;
         }
         if (!g || g.moved || e.button !== 0)
@@ -643,6 +660,25 @@ export class ModelView {
         else
             await this.store.select(hit ? { kind: "model", ids: [hit], member: e.ctrlKey } : null); // a group is picked as one; Ctrl+click picks one member
     }
+    /** Select every element the box holds, also those hidden behind others. */
+    async selectBox(from, to, add) {
+        if (!this.matrices)
+            return;
+        const m = this.matrices.viewProjection, crossing = isCrossing(from, to), shapes = [];
+        const show = (id, lines) => {
+            const { segments, whole } = onScreen(lines, m, this.width, this.height);
+            if (segments.length && (whole || crossing))
+                shapes.push({ id, segments });
+        };
+        for (const d of this.drawables)
+            show(d.id, d.lines);
+        for (const r of this.store.scene?.references ?? [])
+            show(r.id, r.points.slice(1).map((q, i) => [r.points[i], q]));
+        const current = add ? this.selectedIds() : [];
+        const ids = combine(current, boxSelect(shapes, from, to), add);
+        await this.store.select(ids.length ? { kind: "model", ids } : null);
+        this.store.setStatus(boxStatus(this.selectedIds().length, crossing));
+    }
     /** Move the camera from the keyboard: arrows orbit (Shift for bigger steps), Ctrl+arrows walk, Page Up and Page Down raise and lower it. */
     navigate(e) {
         if (e.altKey || e.metaKey)
@@ -685,6 +721,15 @@ export class ModelView {
             this.cancelMove();
             return;
         }
+        if (e.key === "Escape" && this.gesture?.box) {
+            this.gesture = null;
+            this.draw();
+            return;
+        }
+        if (e.key === "Escape" && this.store.tool === "select" && !this.wallStart && !this.polyPts.length && this.store.selection) {
+            await this.store.select(null);
+            return;
+        }
         if (e.key === "Escape") {
             if (this.wallStart || this.polyPts.length) {
                 this.wallStart = null;
@@ -718,9 +763,7 @@ export class ModelView {
         const ids = this.selectedIds();
         if ((e.key === "Delete" || e.key === "Backspace") && ids.length) {
             e.preventDefault();
-            for (const id of ids)
-                if (!(await this.store.run("model.delete", { id })))
-                    break;
+            await this.store.deleteElements(ids);
         }
     }
     // --------------------------------------------------------------------------------------------------------- drag to key
@@ -984,11 +1027,12 @@ export class ModelView {
             return;
         }
         const level = this.levelSelect.value;
+        this.wallStart = p; // the chain goes on from the new end at once: the next click may come before the server answers
+        this.draw();
         const out = await this.store.run("model.add_wall", { start: [start[0] * f, start[1] * f], end: [p[0] * f, p[1] * f], level, height, thickness,
             reference: this.store.wallOptions.reference, reference_offset: this.store.wallOptions.offset });
-        // Keep the chain going from the new end, as drawing tools do, unless it was ended (Esc, another tool) while the server was answering.
-        if (out && this.wallStart === start)
-            this.wallStart = p;
+        if (!out && this.wallStart === p)
+            this.wallStart = start; // refused: try again from the same start, unless the chain was ended or went on meanwhile
         this.draw();
     }
     num(key) { return Number(this.fields[key]?.value); }
@@ -1022,8 +1066,8 @@ export class ModelView {
         if (Math.hypot(p[0] - start[0], p[1] - start[1]) < 0.01)
             return;
         const f = 1000 / MM_PER[this.store.unit];
-        const out = await this.store.run("view.add_section", { a: [start[0] * f, start[1] * f], b: [p[0] * f, p[1] * f] });
         this.wallStart = null;
+        const out = await this.store.run("view.add_section", { a: [start[0] * f, start[1] * f], b: [p[0] * f, p[1] * f] });
         this.draw();
         const made = out?.result;
         if (made?.id)
@@ -1095,10 +1139,11 @@ export class ModelView {
         if (Math.hypot(p[0] - start[0], p[1] - start[1]) < 1e-6)
             return;
         const f = 1000 / MM_PER[this.store.unit];
+        this.wallStart = null;
         const out = await this.store.run("model.add_beam", { start: [start[0] * f, start[1] * f], end: [p[0] * f, p[1] * f], level: this.levelSelect.value,
             top: this.num("beam.top"), ...(this.beamProfile()) });
-        if (out)
-            this.wallStart = null;
+        if (!out && !this.wallStart)
+            this.wallStart = start;
         this.draw();
     }
     /** Finish a floor or roof outline from the clicked corners. */
@@ -1875,6 +1920,20 @@ export class ModelView {
         if (!this.clean) {
             this.paintRelations(ctx);
             this.measure?.paint(ctx, font, select, this.css("--paper", "#fff"), ink);
+        }
+        const box = this.gesture?.moved ? this.gesture.box : null;
+        if (box && !this.clean) {
+            const [x, y, w, h2] = [box.from[0], box.from[1], box.to[0] - box.from[0], box.to[1] - box.from[1]];
+            ctx.save();
+            ctx.strokeStyle = select;
+            ctx.fillStyle = select;
+            ctx.lineWidth = 1;
+            ctx.setLineDash(isCrossing(box.from, box.to) ? [5, 4] : []); // dashed: takes what it touches
+            ctx.globalAlpha = 0.13;
+            ctx.fillRect(x, y, w, h2);
+            ctx.globalAlpha = 1;
+            ctx.strokeRect(x, y, w, h2);
+            ctx.restore();
         }
         // wall rubber band
         if ((this.store.tool === "reference_line" || this.store.tool === "wall" || this.store.tool === "beam" || this.store.tool === "column" || this.store.tool === "section") && this.ground) {

@@ -212,7 +212,7 @@ class Export(Layout):
     """A sheet leaves as .sldc and comes back with everything it holds; 'preserved' is a comparison, not a claim."""
 
     def build(self):
-        from .test_sheet_contents import png
+        from .test_sheets import png
         self.run_("model.add_door", wall=next(iter(self.p.model.object_ids())) if False else self.wall(a=(0, 20000), b=(6000, 20000)), offset=2.0)
         self.run_("sheet.set", id=self.sheet, key="drawn_by", value="Alejandro")
         self.run_("sheet.add_note", id=self.sheet, text="Check on site", x=30, y=30)
@@ -240,7 +240,7 @@ class Export(Layout):
     def test_graphical_sheet_export_keeps_the_a1_page_and_editable_viewport_structure(self):
         from applications.SPADRA import sheets as SH
         from src.utils import sldc as S
-        from .test_sheet_contents import png
+        from .test_sheets import png
         viewport = self.place(scale="1:100")["id"]
         sheet_png = png(841, 594)
         data, _ = SH.to_sldc(self.p, self.sheet, sheet_png)
@@ -265,7 +265,7 @@ class Export(Layout):
     def test_graphical_export_retains_real_svg_vectors_with_a_verified_page_size(self):
         from applications.SPADRA import sheets as SH
         from src.utils import sldc as S
-        from .test_sheet_contents import png
+        from .test_sheets import png
         self.place(scale="1:100")
         # A concrete vector drawing: not a text-only description or a raster-only package.
         svg = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 841 594" '
@@ -283,7 +283,7 @@ class Export(Layout):
 
     def test_graphical_export_rejects_wrong_sized_or_unsafe_svg(self):
         from applications.SPADRA import sheets as SH
-        from .test_sheet_contents import png
+        from .test_sheets import png
         valid_png = png(841, 594)
         for xml in (
             '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 210 297"/>',
@@ -303,7 +303,7 @@ class Export(Layout):
         import tempfile
         from pathlib import Path
         from applications.SPADRA import sheets as SH
-        from .test_sheet_contents import png
+        from .test_sheets import png
         if not shutil.which("inkscape"):
             self.skipTest("Inkscape is unavailable for independent vector PDF rendering")
         try:
@@ -327,7 +327,7 @@ class Export(Layout):
 
     def test_sheet_export_refuses_a_preview_with_incorrect_page_proportions(self):
         from applications.SPADRA import sheets as SH
-        from .test_sheet_contents import png
+        from .test_sheets import png
         with self.assertRaises(BadRequest):
             SH.to_sldc(self.p, self.sheet, png(210, 297))
 
@@ -398,7 +398,7 @@ class Export(Layout):
 class OverHttp(ServerCase):
     def test_the_sheet_downloads_as_sldc_and_verifies_against_itself(self):
         from src.utils import sldc
-        from .test_sheet_contents import png
+        from .test_sheets import png
         import base64
         a = self.api
         a.post("/api/project/new", {"name": "S", "unit": "mm"})

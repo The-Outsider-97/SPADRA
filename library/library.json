@@ -362,6 +362,167 @@
         "ThumbL": 56,
         "ThumbW": 14
       }
+    },
+    {
+      "file": "models/Fridge - Samsung RF48A4010B4 French door.sgeo",
+      "name": "Fridge - Samsung RF48A4010B4 French door",
+      "category": "equipment",
+      "tags": [
+        "appliance",
+        "kitchen",
+        "fridge",
+        "refrigerator",
+        "french door",
+        "samsung"
+      ],
+      "description": "Samsung RF48A4010B4/TC French door fridge-freezer, 833 x 1793 x 740 mm, gentle black: four doors, water dispenser, control strip.",
+      "size_mm": [
+        833.0,
+        740.0,
+        1793.0
+      ],
+      "parameters": {}
+    },
+    {
+      "file": "models/Washer - Samsung WW10DB7U34GW 10kg.sgeo",
+      "name": "Washer - Samsung WW10DB7U34GW 10kg",
+      "category": "equipment",
+      "tags": [
+        "appliance",
+        "laundry",
+        "washer",
+        "washing machine",
+        "samsung"
+      ],
+      "description": "Samsung WW10DB7U34GWTC 10 kg front-load washer, 600 x 850 x 595 mm, white: porthole door, dial, display, detergent drawer.",
+      "size_mm": [
+        600.0,
+        595.0,
+        850.0
+      ],
+      "parameters": {}
+    },
+    {
+      "file": "models/Dryer - Samsung DV90BB7440GE 9kg.sgeo",
+      "name": "Dryer - Samsung DV90BB7440GE 9kg",
+      "category": "equipment",
+      "tags": [
+        "appliance",
+        "laundry",
+        "dryer",
+        "samsung"
+      ],
+      "description": "Samsung DV90BB7440GETC 9 kg dryer, 600 x 850 x 600 mm, white with black fascia: porthole door, perforated drum, vent slots.",
+      "size_mm": [
+        600.0,
+        600.0,
+        850.0
+      ],
+      "parameters": {}
+    },
+    {
+      "file": "models/Microwave - Samsung MS23K3515AS 23L.sgeo",
+      "name": "Microwave - Samsung MS23K3515AS 23L",
+      "category": "equipment",
+      "tags": [
+        "appliance",
+        "kitchen",
+        "microwave",
+        "oven",
+        "samsung"
+      ],
+      "description": "Samsung MS23K3515AS/TC 23 L solo microwave, 489 x 275 x 374 mm, silver with black door, handle, read-out, keys and dial.",
+      "size_mm": [
+        489.2,
+        374.0,
+        275.0
+      ],
+      "parameters": {}
+    },
+    {
+      "file": "models/Air conditioner - Samsung WindFree wall unit.sgeo",
+      "name": "Air conditioner - Samsung WindFree wall unit",
+      "category": "equipment",
+      "tags": [
+        "appliance",
+        "hvac",
+        "air conditioner",
+        "split",
+        "windfree",
+        "samsung"
+      ],
+      "description": "Samsung WindFree wall-mounted indoor unit (AR12TXCAAWK size, 889 x 299 x 215 mm). Stands on z = 0: raise it to 1.8 m or more on the wall.",
+      "size_mm": [
+        889.0,
+        215.8,
+        299.0
+      ],
+      "parameters": {}
+    },
+    {
+      "file": "models/Car - Polestar 3.sgeo",
+      "name": "Car - Polestar 3",
+      "category": "equipment",
+      "tags": [
+        "car",
+        "vehicle",
+        "suv",
+        "electric",
+        "polestar",
+        "entourage",
+        "parking"
+      ],
+      "description": "Polestar 3 electric SUV, 4900 x 1968 (2120 with mirrors) x 1614 mm, wheelbase 2985 mm",
+      "size_mm": [
+        2120.0,
+        4900.0,
+        1614.0
+      ],
+      "parameters": {}
+    },
+    {
+      "file": "models/Column - Horrah Ionic-Doric.sgeo",
+      "name": "Column - Horrah Ionic-Doric",
+      "category": "structure",
+      "tags": [
+        "column",
+        "ionic",
+        "doric",
+        "classical",
+        "temple",
+        "horrah"
+      ],
+      "description": "Temple column mixing the orders: Ionic base and volutes, Doric fluted shaft and echinus. 3450 mm high, 390 mm at the foot of the shaft.",
+      "size_mm": [
+        646.0,
+        540.0,
+        3450.0
+      ],
+      "parameters": {
+        "Height": 3450.0,
+        "Diameter": 390.0
+      }
+    },
+    {
+      "file": "models/Dome tip - Horrah finial.sgeo",
+      "name": "Dome tip - Horrah finial",
+      "category": "detail",
+      "tags": [
+        "finial",
+        "dome",
+        "gold",
+        "temple",
+        "horrah"
+      ],
+      "description": "Gilded dome tip: collar, two balls and a point. 880 mm high.",
+      "size_mm": [
+        400.0,
+        400.0,
+        880.0
+      ],
+      "parameters": {
+        "Height": 880.0
+      }
     }
   ],
   "textures": [

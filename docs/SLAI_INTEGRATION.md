@@ -44,7 +44,7 @@ SPADRA does not choose who may be told what: that is the operator's decision. `c
 
 1. **A service directory** created with SLAI's own tool (`python -m src.communication --service-dir <dir> init`), outside the Git checkout, with owner-only permissions. SPADRA never creates or initialises it and holds no keys: the root and archive keys stay in SLAI's `service.env`.
 2. **The root fingerprint**, verified independently, in `SLAI_COMM_TRUSTED_ROOT`; the directory in `SLAI_COMM_SERVICE_DIR`.
-3. **A policy file** (`SPADRA_COMM_POLICY`), JSON, owned by the operator and not writable by anyone else (checked on POSIX; NTFS ACLs are not verified by the code and must be set and tested by the operator):
+3. **A policy file** (`SPADRA_COMM_POLICY`), JSON, owned by the operator and not writable by anyone else (checked from the file mode on Linux and macOS and from the access list on Windows, including the folders above it; a file that others can change is refused, and `GET /api/communication` names the account and the command that takes the right away):
 
 ```json
 {"schema": "spadra.communication-policy.v1", "sender": "spadra", "revoked": false,
@@ -57,11 +57,13 @@ SPADRA does not choose who may be told what: that is the operator's decision. `c
 
 `GET /api/communication` says what is still missing (without secrets) or, once connected, lists the ledger. `POST /api/communication/cancel` cancels an undelivered entry. Sending and retrying are Python calls (`bridge.send`, `bridge.retry`) because a retry needs the original payload: the ledger keeps metadata and a SHA-256 of the payload, never the message body, which lives only in SLAI's encrypted journal.
 
+Several SPADRA processes may share one ledger. Writing it, and each attempt to send, is under a lock between processes; the operating system releases it when a process dies. An attempt is closed as `uncertain` only when no living process holds it. A send that cannot get its lock answers `busy`, and one whose ledger cannot be written answers `ledger_unavailable`; neither sends anything. If the recipient was reached but writing the outcome failed, the answer is still what happened, with `"recorded": false`, and the next start asks SLAI's own journal what became of the message instead of sending it again.
+
 Outcomes: `delivered`; `denied` (refused before anything was written); `not_dispatched` (journalled, delivery route never called, for example a revocation between the two checks); `uncertain` (the route was called and did not return normally, so the recipient may have the message); `cancelled`; `rejected` (not a valid message). `denied` and `not_dispatched` entries may be retried up to three attempts; an `uncertain` entry is retried only with `confirm_duplicate=True`, because that can deliver twice. A cancel is final, also when it arrives after the journal write.
 
 Verified in `tests/test_comm_authorization.py`: fail-closed startup and status; default deny; sender fixed by configuration; revoked, malformed, wildcard, wrong-sender and group-writable policies; payload minimisation with no values in the ledger; revocation and cancel between journal and delivery; retry, duplicate confirmation and attempt bound; a torn ledger line after a crash; Governance in enforce mode (no governed context denies before anything is written, a lease withdrawn in flight stops delivery, another agent's context is refused); the two routes on a real server.
 
-Not verified and not claimed: binding the SPADRA process to an operating-system or Governance identity (the host's composition root issues the sender); a real recipient route; NTFS ACLs; several SPADRA processes sharing one ledger (the ledger is locked inside one process only); crash recovery of the journal itself beyond what SLAI tests. The ledger is not tamper-evident; SLAI's signed audit is the authoritative record of dispatch. Only the SLAI Communication path is covered: worker, tool, export and delegation enforcement are still open.
+Not verified and not claimed: binding the SPADRA process to an operating-system or Governance identity (the host's composition root issues the sender); a real recipient route; the access-list check on a real Windows disk (it was run with Windows Python under Wine, and its rules against recorded access lists); crash recovery of the journal itself beyond what SLAI tests. The ledger is not tamper-evident; SLAI's signed audit is the authoritative record of dispatch. Only the SLAI Communication path is covered: worker, tool, export and delegation enforcement are still open.
 
 ## Regression results for implementation commit 6edf851
 
@@ -76,3 +78,27 @@ Not verified and not claimed: binding the SPADRA process to an operating-system 
 | SLAI native SLDC suites | 194 passed, six skipped, one failed. The future-format preview of a malformed heading contains a null level field. The compatibility contract expects that field to be absent. The failure is in the shared SLAI source. |
 
 The original SPADRA run exposed stale Provenance role assertions, a Profiler session leak and an intermittent SDRW decompression error. The CADCon registry test also required the actual submodule at the commit pinned by SLAI. The final run used that submodule. Development runs caught two implementation regressions involving the shared call recorder and undoing design alternatives individually. Both regression tests pass on the implementation commit.
+
+## Which SLAI this SPADRA works with
+
+`configs/slai_compat.json` records the SLAI release SPADRA was tested with, and the content of every SLAI file it depends on. Run from the SLAI root:
+
+- `python -m applications.SPADRA.tests.compat_gate --pinned`: is this checkout that release, and do the contract tests pass on it? It refuses a checkout that differs.
+- `python -m applications.SPADRA.tests.compat_gate --moving`: what differs from that release here, and do the same contract tests pass anyway?
+- `python -m applications.SPADRA.tests.compat_gate --pin`: record this checkout as the new release, after both passed.
+
+The contract tests use SLAI's real modules: SPADRA is started, used, stopped and started again as a real program; it is started with the agents, Communication and the optional libraries missing; and the native formats, commits, history and Communication are exercised. `.github/workflows/spadra-ci.yml` runs both gates on Linux and Windows.
+
+## Who owns which geometry and numbers
+
+Reviewed on 24 December 2026. No code was merged, because no two parts were found to do the same job.
+
+| Part | Owns |
+|---|---|
+| SLAI `src/utils/spatial_formats` | The SGEO, SDRW and SLDC files: schema, validation, atomic writing, transforms. SPADRA has no second reader or writer. |
+| `project.py`, `elements.py` | The building model and its commands, in metres. |
+| `modeller/` | Free-form modelling with its own history. `modeller/sgeo_io.py` stores it through SLAI's SGEO document and does not define a format. |
+| `numerics.py` | What a number from outside may be (finite, unit, range) and how a refusal is worded. It does no geometry. |
+| `recon_features.py`, `modeller/recon_apply.py` | The first measures, the second builds and compares. |
+
+Several files have their own three-line vector helpers (`_dot`, `_cross`, `_unit`). They look alike, but differ in what counts as zero length (exactly 0, 1e-12, or the tool's own tolerance) and in the error the user gets. Merging them would change results at the edges and save about forty lines, so they stay.

@@ -80,13 +80,23 @@ def _placement(a: dict) -> dict:
 LITERAL_TYPES = ("choice", "text", "faces", "ids", "points", "body", "offsets")
 
 
+SCALAR_TYPES = ("length", "position", "angle", "number", "integer")
+
+
+def _scalar(name: str, typ: str, v: Any, default: Any) -> Any:
+    """A size is a finite number or a formula. A tick, a list or not-a-number is refused here by name, before anything is built from it."""
+    if typ in SCALAR_TYPES and not M.is_expr(v) and not (v is None and default is None) and (isinstance(v, bool) or not isinstance(v, (int, float)) or not abs(v) < 1e12):
+        raise ModellerError("'%s' must be a finite number or a formula" % name, details={"arg": name})
+    return v
+
+
 def _args_for(kind_args: dict, given: dict | None) -> dict:
     out = {}
     for k, v in (given or {}).items():
         if k not in kind_args:
             raise ModellerError("unknown argument %r (known: %s)" % (k, ", ".join(sorted(kind_args))))
-        typ = kind_args[k][0]
-        out[k] = v if (typ in LITERAL_TYPES or typ.startswith("choice")) else val(v)      # a choice, a name or an id is never a formula
+        typ, default = kind_args[k]
+        out[k] = v if (typ in LITERAL_TYPES or typ.startswith("choice")) else _scalar(k, typ, val(v), default)      # a choice, a name or an id is never a formula
     return out
 
 
@@ -184,7 +194,7 @@ def set_dimension(m: Model, a: dict, S: Session):
     name = _req(a, "name")
     if name not in reg:
         raise ModellerError("a %s has no dimension %r (it has: %s)" % (kind, name, ", ".join(sorted(reg))))
-    b["base"].setdefault("args", {})[name] = val(_req(a, "value"))
+    b["base"].setdefault("args", {})[name] = _scalar(name, reg[name][0], val(_req(a, "value")), reg[name][1])
     return {"body": b["id"], "name": name}
 
 

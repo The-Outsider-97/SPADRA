@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createServer } from "node:net";
+import { idle } from "./support/idle.mjs";
 import { chromium } from "playwright";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -38,7 +39,7 @@ const api = (path, init) => page.evaluate(async ([p, i]) => {
   return (await r.json()).data;
 }, [path, init]);
 
-const settle = (ms = 350) => page.waitForTimeout(ms);
+const settle = (ms = 350) => idle(page, ms);
 const root = () => page.locator(".pf-root");
 const box = async (locator) => (await locator.boundingBox());
 const near = (a, b, tolerance, what) => assert.ok(Math.abs(a - b) <= tolerance, `${what}: ${a} is not within ${tolerance} of ${b}`);

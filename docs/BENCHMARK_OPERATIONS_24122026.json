@@ -1,0 +1,107 @@
+{
+ "schema": "spadra.operations-benchmark-comparison/1",
+ "before": {
+  "schema": "spadra.operations-benchmark/1",
+  "python": "3.12.13",
+  "system": "Linux-6.18.44-fc-v5705-x86_64-with-glibc2.39",
+  "processors": 2,
+  "walls": 300,
+  "cases": {
+   "checkpoint_probe": {
+    "cold_ms": 61.361531000329705,
+    "warm_p50_ms": 10.338401500121108,
+    "warm_p95_ms": 10.621169999467384,
+    "calls": 21,
+    "peak_mb": 19.06640625
+   },
+   "add_wall": {
+    "cold_ms": 915.903445999902,
+    "warm_p50_ms": 449.3206559995997,
+    "warm_p95_ms": 909.5203159995435,
+    "calls": 21,
+    "peak_mb": 216.79296875
+   },
+   "undo_redo": {
+    "cold_ms": 0.20171600044704974,
+    "warm_p50_ms": 0.12089149913663277,
+    "warm_p95_ms": 0.1439890002075117,
+    "calls": 21,
+    "peak_mb": 204.80078125
+   },
+   "save": {
+    "cold_ms": 488.2910950000223,
+    "warm_p50_ms": 506.67353750031907,
+    "warm_p95_ms": 931.0183389989106,
+    "calls": 21,
+    "peak_mb": 220.4765625
+   },
+   "open": {
+    "cold_ms": 463.3913890011172,
+    "warm_p50_ms": 381.34271899980376,
+    "warm_p95_ms": 813.5881580001296,
+    "calls": 21,
+    "peak_mb": 209.39453125
+   },
+   "sheet_pdf": {
+    "cold_ms": 655.5519459998322,
+    "warm_p50_ms": 635.3007160005291,
+    "warm_p95_ms": 641.9293789986114,
+    "calls": 21,
+    "file_kb": 94.79296875,
+    "peak_mb": 86.84375
+   }
+  }
+ },
+ "after": {
+  "schema": "spadra.operations-benchmark/1",
+  "python": "3.12.13",
+  "system": "Linux-6.18.44-fc-v5705-x86_64-with-glibc2.39",
+  "processors": 2,
+  "walls": 300,
+  "cases": {
+   "checkpoint_probe": {
+    "cold_ms": 1.5462720002688002,
+    "warm_p50_ms": 0.1354020005237544,
+    "warm_p95_ms": 0.18352799997956026,
+    "calls": 21,
+    "peak_mb": 19.12890625
+   },
+   "add_wall": {
+    "cold_ms": 663.1602899997233,
+    "warm_p50_ms": 369.5483649999005,
+    "warm_p95_ms": 742.0731470010651,
+    "calls": 21,
+    "peak_mb": 216.96875
+   },
+   "undo_redo": {
+    "cold_ms": 0.2461479998601135,
+    "warm_p50_ms": 0.1643979994696565,
+    "warm_p95_ms": 0.19624500055215321,
+    "calls": 21,
+    "peak_mb": 204.68359375
+   },
+   "save": {
+    "cold_ms": 376.2764879993483,
+    "warm_p50_ms": 485.70384699996794,
+    "warm_p95_ms": 885.0944260011602,
+    "calls": 21,
+    "peak_mb": 221.87890625
+   },
+   "open": {
+    "cold_ms": 456.28521899925545,
+    "warm_p50_ms": 365.62272800074425,
+    "warm_p95_ms": 860.2945049988193,
+    "calls": 21,
+    "peak_mb": 210.96875
+   },
+   "sheet_pdf": {
+    "cold_ms": 625.8229619998019,
+    "warm_p50_ms": 637.0686929994918,
+    "warm_p95_ms": 782.854679000593,
+    "calls": 21,
+    "file_kb": 101.54296875,
+    "peak_mb": 94.71875
+   }
+  }
+ }
+}

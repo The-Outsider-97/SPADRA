@@ -52,6 +52,8 @@ def _fail(code: str, parameter: str, expected: str, actual: Any, fix: str) -> Ba
 def _array(value: Any, parameter: str, width: int, limit: int) -> np.ndarray:
     try:
         a = np.asarray(value, dtype=float)
+    except OverflowError:                                                   # an integer that no float can hold
+        raise _fail("numeric.overflow", parameter, f"|value| <= {MAX_MAGNITUDE:g}", "an integer too large for a number", "Check the unit") from None
     except (TypeError, ValueError):
         raise _fail("recon.input_type", parameter, f"a list of [{', '.join('xyz'[:width])}] numbers", type(value).__name__, "Send numbers only") from None
     if a.ndim != 2 or a.shape[1] != width or a.shape[0] == 0:
@@ -903,7 +905,10 @@ def iou(v1: np.ndarray, t1: np.ndarray, v2: np.ndarray, t2: np.ndarray) -> float
     """Volume IoU of two closed triangle meshes, by exact Boolean (trimesh + manifold3d). None when either is not a closed solid or the backend is missing."""
     try:
         import trimesh
-        a, b = trimesh.Trimesh(v1, t1, process=True), trimesh.Trimesh(v2, t2, process=True)
+        def solid(v, t):                                                          # corners are only welded when the mesh needs it: welding a good solid can fold its smallest triangles
+            m = trimesh.Trimesh(v, t, process=False)
+            return m if m.is_watertight else trimesh.Trimesh(v, t, process=True)
+        a, b = solid(v1, t1), solid(v2, t2)
         if not (a.is_watertight and b.is_watertight):
             return None
         inter = trimesh.boolean.intersection([a, b], engine="manifold")

@@ -3,6 +3,7 @@ lookup) come from ``applications.tools``; only what is specific to a CAD/BIM pro
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import shutil
@@ -29,7 +30,7 @@ from .engineering_bridge import BRIDGE as ENGINEERING
 from .optimization_bridge import status as OPTIMIZATION_STATUS
 from .simulation_bridge import status as SIMULATION_STATUS
 from .spatial_bridge import BRIDGE as SPATIAL
-from .project import SUFFIX, Project, slug
+from .project import SUFFIX, AutosaveOwner, Project, slug
 from .provenance_bridge import SpadraProvenance
 from .utils.spadra_errors import StartupError
 from .utils.config_loader import DEFAULT_PORT, Plan, builtin_plan, config_file, load_settings_values
@@ -49,6 +50,7 @@ class Settings:
     config_path: Path
     note: str | None = None
     backups_kept: int = 5
+    recovery_copy_seconds: int = 60
     plan: Plan = field(default_factory=builtin_plan)
 
 
@@ -81,6 +83,11 @@ class SpadraApp:
         self.history_check: dict[str, Any] | None = None      # what opening the project found about its saved history (verified, damaged, none)
 
     @cached_property
+    def autosave_owner(self) -> AutosaveOwner:
+        """This SPADRA as the owner of its recovery copies; made when the first one is written, and gone (to every other SPADRA) the moment this process ends."""
+        return AutosaveOwner(self.autosave_dir)
+
+    @cached_property
     def profile_sessions(self):
         from .profiler.session import SessionStore
         return SessionStore()
@@ -103,7 +110,7 @@ class SpadraApp:
             # Reaching here means the project was saved or the person chose to discard its changes, so its recovery copies go - except when the new project IS a copy recovered from
             # them: that copy is unsaved, and its source is the only record of the work until it is saved.
             if getattr(project, "_recovered_from_autosave", None) != str(self.project.manifest["id"]):
-                Project.discard_autosaves(self.autosave_dir, str(self.project.manifest["id"]))
+                Project.discard_autosaves(self.autosave_dir, str(self.project.manifest["id"]), self._owner())
         self.project = project
 
     def require(self) -> Project:
@@ -148,11 +155,12 @@ class SpadraApp:
         self.remember(folder)
         return self.project
 
-    def recover_project(self, backup_id: str, *, discard: bool = False) -> Project:
-        """Open one of the open project's backups as a new unsaved copy. The project it came from is not touched."""
+    def recover_project(self, backup_id: str, *, discard: bool = False, path: str | None = None) -> Project:
+        """Open one of a project's backups as a new unsaved copy: of the open project, or of the folder ``path`` (a project too damaged to open). The project it came from is not
+        touched."""
         if not discard:
             self._refuse_if_unsaved()
-        source = self.require().root
+        source = self._resolve(path) if path else self.require().root
         if source is None:
             raise BadRequest("This project has not been saved, so it has no backups")
         self._switch_project(self._adopt(Project.recover(source, backup_id, undo_depth=self.settings.undo_depth)))
@@ -164,13 +172,18 @@ class SpadraApp:
     def autosave_project(self) -> dict[str, Any]:
         """Write a recovery copy of the open project's unsaved changes (nothing if there are none, or none since the last copy)."""
         project = self.require()
-        info = project.autosave(self.autosave_dir)
+        info = project.autosave(self.autosave_dir, self.autosave_owner)
         return {"autosaved": info, "revision": project.revision, "dirty": project.dirty}
 
+    def _owner(self) -> AutosaveOwner | None:
+        return self.__dict__.get("autosave_owner")                                # not made just to look
+
     def list_autosaves(self) -> dict[str, Any]:
-        """Every complete autosave on this computer, newest first, and which of them belong to the project that is open now."""
-        current = str(self.project.manifest["id"]) if self.project is not None else None
-        return {"autosaves": [{**a, "current": a["project"] == current} for a in Project.list_autosaves(self.autosave_dir)]}
+        """Every complete autosave on this computer, newest first: which belong to the project that is open now, and which are ``in_use``: written by another SPADRA that is still
+        running, so not left behind by a crash."""
+        current, owner = str(self.project.manifest["id"]) if self.project is not None else None, self._owner()
+        rows = [{**a, "current": a["project"] == current, "in_use": a["in_use"] and (owner is None or a["owner"] != owner.id)} for a in Project.list_autosaves(self.autosave_dir)]
+        return {"autosaves": [{k: v for k, v in a.items() if k != "owner"} for a in rows]}
 
     def recover_autosave(self, project_id: str, autosave_id: str, *, discard: bool = False) -> Project:
         """Open an autosave as a new unsaved copy. The project it came from, and the autosave itself, are not touched until the copy is saved."""
@@ -199,7 +212,7 @@ class SpadraApp:
             result = project.save(target)
         ids |= {str(project.manifest["id"]), str(getattr(project, "_recovered_from_autosave", "") or "")} - {""}       # saved: the recovery copies of what is now on disk are stale
         for pid in ids:
-            Project.discard_autosaves(self.autosave_dir, pid)
+            Project.discard_autosaves(self.autosave_dir, pid, self._owner())
         self.remember(Path(result["path"]))
         return result
 
@@ -260,10 +273,22 @@ class SpadraApp:
                              "simulation": SIMULATION_STATUS()["available"], "optimization": OPTIMIZATION_STATUS()["available"], "spatial": SPATIAL.status()["available"],
                              "calculator": ENGINEERING.available, "history": self.provenance.available},
             "storage": {"dataDir": str(self.settings.data_dir), "projectsDir": str(self.projects_dir)},
+            "recovery_copy_seconds": self.settings.recovery_copy_seconds,
             "plan": self.settings.plan.to_dict(),
             "errors": {code: dict(info) for code, info in CATEGORIES.items()},
             "jobs": sorted(JOB_KINDS),
         }
+
+
+@dataclass(frozen=True)
+class SpadraIdentity(Identity):
+    """SPADRA with a sign-in cookie of its own for each running copy. A browser keeps cookies per computer, not per port, so with one shared name opening a second SPADRA signed the first
+    one out: its window could no longer save."""
+    copy: str = ""
+
+    @property
+    def cookie(self) -> str:
+        return f"slai_{self.slug}_token_{self.copy}" if self.copy else super().cookie
 
 
 def build_server(settings: Settings, token: str, *, root: Path | None, client_dir: Path | None = None, host: str = "127.0.0.1") -> tuple[LocalServer, SpadraApp]:
@@ -273,7 +298,8 @@ def build_server(settings: Settings, token: str, *, root: Path | None, client_di
     options = ServerOptions(token=token, client_dir=client_dir or HERE / "dist", host=host, port=settings.port,
                             tools_web_dir=slai.applications_dir() / "tools" / "web",
                             asset_dirs=(HERE / "assets", slai.shared_assets_dir()), max_body_bytes=settings.max_request_bytes)
-    return LocalServer(app, Identity(SLUG, TITLE), router, options), app
+    copy = str(settings.port) if settings.port else hashlib.sha256(token.encode("utf-8")).hexdigest()[:8]       # the port is fixed for a normal start, so restarting reuses the same cookie
+    return LocalServer(app, SpadraIdentity(SLUG, TITLE, copy), router, options), app
 
 
 def start_communication() -> tuple[Any, str | None]:

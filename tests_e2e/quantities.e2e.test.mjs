@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createServer } from "node:net";
+import { idle } from "./support/idle.mjs";
 import { chromium } from "playwright";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -38,7 +39,7 @@ const api = (path, init) => page.evaluate(async ([p, i]) => {
   return body.data;
 }, [path, init]);
 const cmd = async (op, params) => (await api("/command", { method: "POST", body: JSON.stringify({ op, params }) })).result;
-const settle = () => page.waitForTimeout(500);
+const settle = () => idle(page, 500);
 const overlay = () => page.locator(".view-overlay").first();
 const click3d = async (p) => {
   const box = await overlay().boundingBox();
@@ -135,6 +136,7 @@ describe("quantities", () => {
   it("is available from a floor plan and downloads a CSV of what is shown", async () => {
     await page.getByRole("treeitem", { name: "Level 01", exact: true }).first().click(); await settle();
     await analyzeTab().click();
+    await page.locator(".view-canvas").first().focus(); await page.keyboard.press("Escape"); await settle();               // what was selected in 3D is still selected here: measure everything
     assert.equal(await quantitiesButton().isDisabled(), false, "not limited to the 3D tab");
     await quantitiesButton().click();
     await page.locator("dialog table[aria-label='Quantities']").waitFor();

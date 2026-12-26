@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createServer } from "node:net";
+import { idle } from "./support/idle.mjs";
 import { chromium } from "playwright";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -40,7 +41,7 @@ const api = (path, init) => page.evaluate(async ([p, i]) => {
 }, [path, init]);
 const command = (op, params) => api("/command", { method: "POST", body: JSON.stringify({ op, params }) });
 
-const settle = () => page.waitForTimeout(350);
+const settle = () => idle(page, 350);
 /** A Modifier tool: open its section's dropdown, then choose it. */
 const modifier = async (section, name) => {
   await page.getByRole("button", { name: section, exact: true }).click();

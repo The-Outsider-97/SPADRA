@@ -3,7 +3,8 @@
 Element ids come from the geometry's own construction (a box vertex is ``v1_0_2`` whatever the box's size), so a parameter change normally keeps every id and a
 reference simply stays valid. When a *modifier* replaces faces it reports where each went (its remap); a reference follows that chain. Where an id disappears
 without a remap (an edit that rebuilt the surface) the reference is **re-found by position** if exactly one element of the same kind lies within a tolerance of
-where it was last seen, and is marked ``remapped``; if there is none or more than one it is marked ``lost`` and says why. A lost reference is never guessed:
+where it was last seen, and is marked ``remapped``; if there is none or more than one it is marked ``lost`` and says why. A Boolean names every face of its result after
+the face it came from (``lineage``), so a reference survives a cut, follows a face that was split only as far as the pieces can be told apart, and is lost when the face was cut away. A lost reference is never guessed:
 whatever uses it (an anchor of a constraint, say) is refused with the reason, and the person can rebind it.
 """
 from __future__ import annotations
@@ -12,6 +13,7 @@ import math
 from typing import Any
 
 from . import geom as G
+from . import lineage as LN
 from .errors import ModellerError, ModellerNotFound
 from .model import Model
 from .session import Session, op
@@ -57,8 +59,14 @@ def _tolerance(mesh: G.PolyMesh) -> float:
     return 1e-3 * (G.length(G.sub(b[1], b[0])) if b else 1.0) + 1e-9
 
 
+def _same_place(mesh: G.PolyMesh, kind: str, el: str, sig: dict, tol: float) -> bool:
+    if math.dist(_centre(mesh, kind, el), tuple(sig["at"])) > tol:
+        return False
+    return kind != "face" or not sig.get("normal") or G.dot(mesh.face_normal(el), sig["normal"]) > 0.99
+
+
 def _follow(model_refs_remaps: list, kind: str, el: str) -> tuple[list[str], str | None]:
-    """Candidate ids after the modifiers' remaps (faces only), and a note if a step could not say."""
+    """Candidate ids after the modifiers' remaps (faces only), and a note if a step could not say. An empty list without a note means a Boolean cut the face away entirely."""
     cur = [el]
     note = None
     for mid, remap in model_refs_remaps:
@@ -66,6 +74,8 @@ def _follow(model_refs_remaps: list, kind: str, el: str) -> tuple[list[str], str
             nxt: list[str] = []
             for f in cur:
                 nxt += remap["faces"].get(f, [f])
+            if not nxt and cur and not remap.get("lineage"):
+                note = "%s replaced %s with nothing it can name" % (mid, el)
             cur = list(dict.fromkeys(nxt))
         if remap.get("unresolved"):
             note = remap["unresolved"]
@@ -85,15 +95,24 @@ def resolve(model: Model, state: Any) -> dict[str, dict[str, Any]]:
             out[rid] = st
             continue
         mesh = res.mesh
-        if _exists(mesh, kind, el) and not any(kind == "face" and el in rm.get("faces", {}) and rm["faces"][el] != [el] for _, rm in res.remaps):
+        tol = _tolerance(mesh)
+        # a numbered name (one of several pieces nothing tells apart) can now belong to another piece: it is only trusted while the element is still where it was
+        moved = LN.is_ambiguous(el) and _exists(mesh, kind, el) and not _same_place(mesh, kind, el, ref["sig"], tol)
+        if _exists(mesh, kind, el) and not moved and not any(kind == "face" and el in rm.get("faces", {}) and rm["faces"][el] != [el] for _, rm in res.remaps):
             ref["sig"] = signature(mesh, kind, el)
             ref["state"] = "ok"
             out[rid] = st
             continue
         cands, note = _follow(res.remaps, kind, el)
+        if kind == "face" and not cands and note is None:
+            ref["state"] = "lost"
+            st.update(state="lost", note="%s was cut away completely" % el, deleted=True)
+            out[rid] = st
+            continue
         cands = [c for c in cands if _exists(mesh, kind, c)]
+        if moved:
+            cands, note = [], "%s is one of several pieces that cannot be told apart, and it is no longer where it was" % el
         last = tuple(ref["sig"]["at"])
-        tol = _tolerance(mesh)
         if len(cands) > 1 and note is None:
             ref["state"] = "lost"
             st.update(state="lost", note="%s was split into %d pieces (%s%s): rebind to the one you mean" % (el, len(cands), ", ".join(cands[:6]), ", ..." if len(cands) > 6 else ""),

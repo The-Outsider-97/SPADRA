@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createServer } from "node:net";
+import { idle } from "./support/idle.mjs";
 import { chromium } from "playwright";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -34,7 +35,7 @@ const api = (path, init) => page.evaluate(async ([p, i]) => {
   if (!body.ok) throw new Error(body.error?.message ?? "request failed");
   return body.data;
 }, [path, init]);
-const settle = () => page.waitForTimeout(450);
+const settle = () => idle(page, 450);
 const menuTab = (n) => page.getByRole("tab", { name: n, exact: true }).click();
 
 before(async () => {

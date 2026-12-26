@@ -16,7 +16,7 @@ import { familiesDialog, issueDialog, levelsDialog, newReportDialog, reportDialo
 import { optimizeDialog, scriptsDialog, stairDesignDialog } from "./parametric_ui.js";
 import { reconstructDialog } from "./reconstruct_ui.js";
 import { recoverFeaturesDialog } from "./recon_features_ui.js";
-import { propertiesDialog, recoverDialog, recoverUnsavedDialog } from "./project_dialogs.js";
+import { damagedProjectDialog, propertiesDialog, recoverDialog, recoverUnsavedDialog } from "./project_dialogs.js";
 import { appearanceDialog, arrayDialog, releaseArray, modifierDialog, ensureClean, newProjectDialog, numberPrompt, openProjectDialog, reviewDialog } from "./dialogs.js";
 import { moveReferenceDialog, deleteReferenceTree, referencePlaneDialog } from "./reference_ui.js";
 import { mirrorElements } from "./transfer_ui.js";
@@ -129,6 +129,7 @@ export class Shell {
     this.resizePanel(workspace, right, "right");
     this.el.append(this.title, this.menubar, this.ribbon, workspace, this.status, this.toastEl, this.assistant.el);
     store.openDialog = (name, ref) => this.openNamed(name, ref);
+    store.offerBackups = (damage, reason, discard) => damagedProjectDialog(store, damage, reason, discard);
     store.openAssistant = () => { if (!this.assistant.isOpen) void this.assistant.open(); else void this.assistant.load(); };
     store.changed.on(() => this.render());
     store.jobsChanged.on(() => this.renderStatus());
@@ -664,7 +665,7 @@ export class Shell {
         [nope("sdim", "Dimension", "dimension"), nope("legend", "Legend", "legend"),
           T("revision", "Revision", "revision", !!sheet, { run: () => { if (sheet) issueDialog(store, sheet); }, note: "Issue a revision of this sheet" })],
         [T("print", "Print / PDF", "print", true, { run: () => this.sheet.print(), note: "Print this sheet, or choose Save as PDF in the browser's print dialog" }),
-          T("batchprint", "Print or export sheets", "export", !!sheet, { run: () => { void printSheetsDialog(store, this.sheet, sheet); }, note: "Choose several sheets or a saved set and print them, or export one PDF with every sheet or one PDF per sheet" })]];
+          T("batchprint", "Print sheets", "export", !!sheet, { run: () => { void printSheetsDialog(store, this.sheet, sheet); }, note: "Choose several sheets or a saved set and print them, or export one PDF with every sheet or one PDF per sheet" })]];
     }
     return [[sel],
       [T("hatch", "Hatch", "hatch", kind === "drawing", { tool: "hatch" }),
@@ -684,6 +685,31 @@ export class Shell {
   }
 
   // ------------------------------------------------------------------------------------------------------------- render
+  /** What each field of the Properties panel showed when it was drawn, to tell a field being edited from one only looked at. */
+  private readonly drawn = new WeakMap<Element, string>();
+  private drawnFor = "";
+  /** Redraw the Properties panel without taking it out of the person's hands: every refresh (a finished job, a message in the status bar, the answer to the previous field) rebuilds the
+   *  panel, so the field that has the keyboard keeps it, with what has been typed so far and the caret, as long as the panel still shows the same thing. */
+  private renderProps(): void {
+    const subject = JSON.stringify(store.properties?.ref ?? null);
+    const active = document.activeElement;
+    const held = subject === this.drawnFor && active instanceof HTMLElement && active.id && this.props.contains(active) ? active : null;
+    const editing = held instanceof HTMLInputElement || held instanceof HTMLTextAreaElement ? held : null;
+    const typed = editing && this.drawn.get(editing) !== editing.value ? editing.value : null;
+    const caret = editing && editing.type !== "color" ? [editing.selectionStart, editing.selectionEnd] as const : null;
+    replace(this.props, renderProperties(store));
+    for (const field of this.props.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea")) this.drawn.set(field, field.value);
+    this.drawnFor = subject;
+    if (!held) return;
+    const next = this.props.querySelector<HTMLElement>(`#${CSS.escape(held.id)}`);
+    if (!next) return;
+    next.focus({ preventScroll: true });
+    if (next instanceof HTMLInputElement || next instanceof HTMLTextAreaElement) {
+      if (typed !== null) next.value = typed;
+      if (caret) next.setSelectionRange(caret[0], caret[1]);
+    }
+  }
+
   private render(): void {
     this.renderTitle();
     this.renderMenubar();
@@ -691,7 +717,7 @@ export class Shell {
     this.renderTabs();
     this.renderStage();
     this.browser.update();
-    replace(this.props, renderProperties(store));
+    this.renderProps();
     this.renderStatus();
     this.renderToast();
   }

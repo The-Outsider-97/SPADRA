@@ -199,7 +199,8 @@ def open_file(path: str, *, user: str = "user") -> tuple[Session, dict[str, Any]
 
 def import_document(doc: Any) -> tuple[Model, dict[str, Any]]:
     """Make an editable model from a plain SGEO scene. Boxes, spheres and cylinders become parametric primitives; triangle meshes become editable meshes;
-    groups keep the hierarchy and transforms. NURBS and B-rep objects are not editable here: they are skipped and named in ``skipped``."""
+    B-reps are kept as they are (their faces can be selected, referenced, cut and recovered as features, but the surfaces themselves are not edited); groups keep the hierarchy and transforms.
+    NURBS objects, and B-reps SGEO cannot tessellate, are skipped and named in ``skipped`` with the reason."""
     unit = doc.unit
     if unit not in ("mm", "cm", "m", "in", "ft"):
         raise ModellerError("this file uses the unit %r, which Modeller does not edit; export it in mm, cm, m, in or ft" % unit)
@@ -241,6 +242,13 @@ def import_document(doc: Any) -> tuple[Model, dict[str, Any]]:
                 for i, f in enumerate(g["faces"]):
                     pm.face("f%d" % i, ["v%d" % j for j in f])
                 base = {"kind": "mesh", "mesh": pm.to_dict()}
+            elif k == "brep":                                                          # kept exactly as it came; the body's mesh is SGEO's own tessellation with one name per B-rep face
+                from . import feature as FT
+                try:
+                    FT.imported_mesh(g, 48)
+                    base = {"kind": "sgeo_brep", "args": {"segments": 48}, "brep": g}
+                except ModellerError as exc:
+                    skipped.append({"id": sid, "name": o.get("name"), "kind": k, "reason": str(exc)})
             else:
                 skipped.append({"id": sid, "name": o.get("name"), "kind": k, "reason": "%s geometry cannot be edited in Modeller yet" % k})
                 if k in ("point", "segment"):

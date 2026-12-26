@@ -27,9 +27,9 @@ export function backupLabel(b) {
 export function autosaveLabel(a) {
     return `${a.name || "Untitled"} · ${formatStamp(a.created)} · revision ${a.revision} · ${formatBytes(a.bytes)}`;
 }
-/** The recovery copies worth offering: those of the project that is open now are not (its own work is on screen). Newest first. */
+/** The recovery copies worth offering: those of the project that is open now are not (its own work is on screen), nor those another running SPADRA is writing. Newest first. */
 export function offeredRecoveryCopies(all) {
-    return all.filter((a) => !a.current).sort((x, y) => (x.created < y.created ? 1 : x.created > y.created ? -1 : 0));
+    return all.filter((a) => !a.current && !a.in_use).sort((x, y) => (x.created < y.created ? 1 : x.created > y.created ? -1 : 0));
 }
 const friendly = (e, fallback) => (e instanceof ApiError ? e.friendly : fallback);
 export async function propertiesDialog(store, onRecover) {
@@ -112,6 +112,25 @@ export async function recoverDialog(store) {
         actions: [],
     });
     await handle.result;
+}
+/** A project whose own file list is damaged: its backups are complete projects, so offer them. Resolves to the opened copy, or null when none was chosen. */
+export async function damagedProjectDialog(store, damage, reason, discard) {
+    const message = h("p", { class: "muted", attrs: { role: "alert" } });
+    const pick = async (b) => {
+        try {
+            handle.close(await store.api.post("/project/recover", { backup: b.id, path: damage.path, discard }));
+        }
+        catch (e) {
+            message.textContent = friendly(e, "That backup could not be opened.");
+        }
+    };
+    const list = h("ul", { class: "recent-list", attrs: { "aria-label": "Backups of the damaged project" } }, damage.backups.map((b) => h("li", {}, h("button", { type: "button", data: { backup: b.id }, on: { click: () => { void pick(b); } } }, h("strong", { text: backupLabel(b) }), h("span", { class: "path", text: b.name })))));
+    const handle = openDialog({
+        title: "This project is damaged", size: "wide", noCancel: false,
+        body: h("div", { css: { display: "grid", gap: ".8rem" } }, h("p", { text: reason }), h("p", { text: "Its folder still holds the versions below. Choosing one opens it as a new, unsaved copy; nothing in the damaged folder is changed." }), list, message),
+        actions: [],
+    });
+    return (await handle.result) ?? null;
 }
 /** Unsaved work left behind by a crash or a closed window. Choosing one opens it as a new, unsaved project; "Throw away" removes the copies of that project. `quiet` shows nothing when there is nothing to offer. */
 export async function recoverUnsavedDialog(store, quiet = false) {

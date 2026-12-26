@@ -142,10 +142,15 @@ export function entityBounds(e: Entity): [Pt, Pt] | null {
   return [[Math.min(...xs), Math.min(...ys)], [Math.max(...xs), Math.max(...ys)]];
 }
 
-/** A window selection takes entities fully inside the box. */
-export function insideBox(e: Entity, lo: Pt, hi: Pt): boolean {
-  const b = entityBounds(e);
-  return !!b && b[0][0] >= lo[0] && b[0][1] >= lo[1] && b[1][0] <= hi[0] && b[1][1] <= hi[1];
+/** The lines an entity is drawn with, for the selection box; a text is its frame. */
+export function entityOutline(e: Entity): Array<[Pt, Pt]> {
+  const ring = (q: Pt[], open = false): Array<[Pt, Pt]> => q.flatMap((a, i) => (i + 1 < q.length ? [[a, q[i + 1] as Pt] as [Pt, Pt]] : open || q.length < 3 ? [] : [[a, q[0] as Pt] as [Pt, Pt]]));
+  if (e.kind === "circle") return ring(closedLoop(e) ?? []);
+  if (e.kind === "arc") return ring(arcPoints(e.geometry), true);
+  if (e.kind === "hatch") return hatchLoops(e).flatMap((loop) => ring(loop));
+  const box = textBox(e);
+  if (box) { const [x, y] = box.origin; return ring([[x, y], [x + box.width, y], [x + box.width, y + box.height], [x, y + box.height]]); }
+  return segments(e);
 }
 
 /** 1, 2 or 5 times a power of ten, at least `minimum`: the grid spacing that keeps lines a readable distance apart. */

@@ -8,4 +8,5 @@ app:
   max_scene_vertices: 400000  # the 3D view refuses to draw more than this many vertices in one go
   recent_projects: 12         # how many projects the File menu remembers
   backups_kept: 5             # how many previous versions are kept inside a project each time it is saved again
+  recovery_copy_seconds: 60   # how often unsaved work is copied aside for recovery after a crash (0 = never; the project itself is only saved when you save, or by File > Autosave)
   plan: standard              # which resource plan in spadra_plans.yaml applies (it can only lower the values above)

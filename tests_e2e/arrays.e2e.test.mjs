@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createServer } from "node:net";
+import { idle } from "./support/idle.mjs";
 import { chromium } from "playwright";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -40,7 +41,7 @@ const api = (path, init) => page.evaluate(async ([p, i]) => {
 }, [path, init]);
 const cmd = async (op, params) => (await api("/command", { method: "POST", body: JSON.stringify({ op, params }) })).result;
 
-const settle = () => page.waitForTimeout(350);
+const settle = () => idle(page, 350);
 const tree = async () => (await api("/project/tree")).tree;
 const flat = (n) => [n, ...(n.children ?? []).flatMap(flat)];
 const planId = async () => (await tree()).sections[0].children[1].children[0].id;

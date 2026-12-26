@@ -248,18 +248,28 @@ class Tracked(dict):
         return [k for k in dict.keys(self) if k not in self.read]
 
 
+def _near(params: Tracked, key: Any) -> str | None:
+    import difflib
+    found = difflib.get_close_matches(str(key), sorted(str(k) for k in params.read), n=1, cutoff=0.6)
+    return found[0] if found else None
+
+
+def unread(params: Tracked) -> list[dict[str, str]]:
+    """The parameters a command was given and never looked at, each with the nearest one it did read. Outside strict mode they are reported beside the result instead of refused."""
+    return [{"parameter": str(k), **({"suggestion": near} if (near := _near(params, k)) else {})} for k in params.unread()][:20]
+
+
 def require_all_read(params: Tracked, operation: str) -> None:
     """Refuse a request that carries a key the command never looked at (strict mode). The message names the key and, when one is close, the parameter the command did read."""
-    import difflib
     unknown = params.unread()
     if not unknown:
         return
     read = sorted(str(k) for k in params.read)
     found = []
     for k in unknown:
-        near = difflib.get_close_matches(str(k), read, n=1, cutoff=0.6)
+        near = _near(params, k)
         found.append(issue("input.unknown_parameter", operation, str(k), "a parameter this command reads" + (f" (it read: {', '.join(read)})" if read else ""), "present but not read",
-                           f"Did you mean '{near[0]}'?" if near else "Remove it, or check the spelling against the command's parameters"))
+                           f"Did you mean '{near}'?" if near else "Remove it, or check the spelling against the command's parameters"))
     first = found[0]
     raise BadRequest(f"{operation}: '{first['parameter']}' is not a parameter this command reads" + (f" ({len(found)} such)" if len(found) > 1 else ""), hint=first["remediation"],
                      details={"issues": found[:20], "count": len(found), "operation": operation})

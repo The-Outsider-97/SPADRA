@@ -173,7 +173,10 @@ export async function startupDialog(store: Store): Promise<void> {
     action("New Project", "plus", "new"), action("Open Project", "folder", "open"),
     action(latest ? `Latest Project · ${latest.name}` : "Latest Project", "clock", "latest", !latest),
     latest ? h("details", {}, h("summary", { text: "Recent projects" }), ...(store.boot?.recent ?? []).map(r => action(r.name, "folder", "recent:" + r.path))) : null) });
+  // Work recovered after a crash is offered at the same moment, over this dialog. Once a project is open, however it was opened, there is nothing left to ask here.
+  const off = store.changed.on(() => { if (store.project) handle.close(""); });
   const choice = await handle.result;
+  off();
   if (choice === "new") await newProjectDialog(store);
   if (choice === "open") await openProjectDialog(store);
   if (choice?.startsWith("recent:") && !await store.openProject(choice.slice(7))) await openProjectDialog(store);

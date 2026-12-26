@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import math
 from collections import defaultdict
-from typing import Any
+from typing import Any, Iterable, Iterator
 
 from . import geom as G
 from .geom import PolyMesh
@@ -17,37 +17,137 @@ from .geom import PolyMesh
 SELF_INTERSECTION_LIMIT = 40000         # triangles; above this the check is reported as skipped, not silently passed (about 0.5 s per 10,000 triangles)
 
 
+def _span(t: tuple, d: list, along, eps: float) -> tuple[float, float]:
+    """The part of the line between two planes that lies in triangle ``t`` (its corners at distances ``d`` from the other plane), as positions in the direction ``along``."""
+    at = [G.dot(along, x) for x in t]
+    on = [at[i] for i in range(3) if abs(d[i]) <= eps]
+    for i in range(3):
+        j = (i + 1) % 3
+        if (d[i] > eps and d[j] < -eps) or (d[i] < -eps and d[j] > eps):
+            on.append(at[i] + (at[j] - at[i]) * d[i] / (d[i] - d[j]))
+    return min(on), max(on)
+
+
 def _tri_tri(p: tuple, q: tuple, eps: float) -> bool:
-    """True when two triangles (not sharing any vertex) intersect: an edge of one passes through the other."""
-    for a, b in ((p, q), (q, p)):
-        n = G.cross(G.sub(a[1], a[0]), G.sub(a[2], a[0]))
-        nl = G.length(n)
+    """True when two triangles (not sharing any vertex) intersect: they have a stretch in common, or a corner of one ends inside the other. Meeting in one point on the
+    outline is touching: a triangle edge of the floor round a hole may run through a corner of the hole's rim, where the wall of the hole begins. The old test took that for an intersection and
+    called a perfectly good counterbore (a 20 mm bore round a 10 mm one) self-intersecting. Two triangles in one plane are not compared. All distances are lengths, like eps, so
+    the answer does not depend on the model's unit."""
+    normal, dist = [], []
+    for (a0, a1, a2), b in ((p, q), (q, p)):                      # written out: this runs for every pair of triangles whose boxes meet, and most pairs end here
+        ox, oy, oz = a0
+        ux, uy, uz, wx, wy, wz = a1[0] - ox, a1[1] - oy, a1[2] - oz, a2[0] - ox, a2[1] - oy, a2[2] - oz
+        nx, ny, nz = uy * wz - uz * wy, uz * wx - ux * wz, ux * wy - uy * wx
+        nl = math.sqrt(nx * nx + ny * ny + nz * nz)
         if nl < 1e-300:
+            return False
+        nx, ny, nz = nx / nl, ny / nl, nz / nl
+        d = [nx * (x[0] - ox) + ny * (x[1] - oy) + nz * (x[2] - oz) for x in b]                     # the corners of ``b`` from the plane of ``a``
+        lo, hi = min(d), max(d)
+        if lo > eps or hi < -eps or (lo >= -eps and hi <= eps):
+            return False
+        normal.append((nx, ny, nz))
+        dist.append(d)
+    line = G.cross(normal[0], normal[1])
+    ll = G.length(line)
+    if ll < 1e-12:
+        return False
+    line = tuple(c / ll for c in line)
+    (l0, h0), (l1, h1) = _span(q, dist[0], line, eps), _span(p, dist[1], line, eps)
+    cuts = [min(d) < -eps and max(d) > eps for d in dist]         # does this triangle go through the other's plane, or only reach it?
+    if min(h0, h1) - max(l0, l1) > eps:
+        return True
+    for a, b, n, d, through in ((p, q, normal[0], dist[0], cuts[0]), (q, p, normal[1], dist[1], cuts[1])):
+        if through:
             continue
-        for i in range(3):
-            s, e = b[i], b[(i + 1) % 3]
-            ds, de = G.dot(n, G.sub(s, a[0])) / nl, G.dot(n, G.sub(e, a[0])) / nl
-            if (ds > eps and de > eps) or (ds < -eps and de < -eps):
-                continue
-            if abs(ds - de) < 1e-300:
-                continue
-            t = ds / (ds - de)
-            if t < -1e-12 or t > 1 + 1e-12:
-                continue
-            x = G.lerp(s, e, t)
-            # inside the triangle? (barycentric via the three edge normals)
-            inside = True
-            for k in range(3):
-                edge = G.sub(a[(k + 1) % 3], a[k])
-                el = G.length(edge)
-                # signed distance of x from this edge line, in the plane of the triangle: a length, like eps (the old test compared an area with eps, so the
-                # same geometry read as "touching" more easily the larger the model unit was, and metre models reported crossings that millimetre ones did not)
-                if el > 1e-300 and G.dot(G.cross(edge, G.sub(x, a[k])), n) / (nl * el) < -eps:
-                    inside = False
-                    break
-            if inside:
-                return True
+        for x, dx in zip(b, d):                                   # a corner that ends on the other triangle, clearly inside its outline
+            if abs(dx) <= eps:
+                inside = True
+                for k in range(3):
+                    edge = G.sub(a[(k + 1) % 3], a[k])
+                    el = G.length(edge)
+                    if el > 1e-300 and G.dot(G.cross(n, edge), G.sub(x, a[k])) / el < eps:
+                        inside = False
+                        break
+                if inside:
+                    return True
     return False
+
+
+BATCH = 200_000                         # triangle pairs handled at a time, so memory stays bounded
+
+
+def _tri_tri_many(P, Q, eps: float, np):
+    """:func:`_tri_tri` for many pairs at once (arrays of shape (n, 3, 3)); the same steps in the same order."""
+    out = np.zeros(len(P), dtype=bool)
+    rows = np.arange(len(P))
+
+    def plane(a):
+        n = np.cross(a[:, 1] - a[:, 0], a[:, 2] - a[:, 0])
+        ln = np.sqrt(np.einsum("ij,ij->i", n, n))
+        return n / np.maximum(ln, 1e-300)[:, None], ln >= 1e-300
+
+    def apart(n, a, b):
+        d = np.einsum("ij,ikj->ik", n, b - a[:, None, 0])
+        lo, hi = d.min(axis=1), d.max(axis=1)
+        return d, ~((lo > eps) | (hi < -eps) | ((lo >= -eps) & (hi <= eps)))
+    np_, okp = plane(P)
+    d0, k = apart(np_, P, Q)
+    k &= okp
+    rows, P, Q, n0, d0 = rows[k], P[k], Q[k], np_[k], d0[k]
+    n1, okq = plane(Q)
+    d1, k = apart(n1, Q, P)
+    line = np.cross(n0, n1)
+    ll = np.sqrt(np.einsum("ij,ij->i", line, line))
+    k &= okq & (ll >= 1e-12)
+    rows, P, Q, n0, n1, d0, d1, line = rows[k], P[k], Q[k], n0[k], n1[k], d0[k], d1[k], line[k] / ll[k][:, None]
+    if not len(rows):
+        return out
+
+    def span(t, d):
+        at = np.einsum("ij,ikj->ik", line, t)
+        lo, hi = np.full(len(t), np.inf), np.full(len(t), -np.inf)
+        for a in range(3):
+            b = (a + 1) % 3
+            on = np.abs(d[:, a]) <= eps
+            through = ((d[:, a] > eps) & (d[:, b] < -eps)) | ((d[:, a] < -eps) & (d[:, b] > eps))
+            x = at[:, a] + (at[:, b] - at[:, a]) * d[:, a] / np.where(through, d[:, a] - d[:, b], 1.0)
+            for use, v in ((on, at[:, a]), (through, x)):
+                lo, hi = np.where(use, np.minimum(lo, v), lo), np.where(use, np.maximum(hi, v), hi)
+        return lo, hi
+    (l0, h0), (l1, h1) = span(Q, d0), span(P, d1)
+    hit = np.minimum(h0, h1) - np.maximum(l0, l1) > eps
+    for a, b, n, d in ((P, Q, n0, d0), (Q, P, n1, d1)):
+        ends = ~((d.min(axis=1) < -eps) & (d.max(axis=1) > eps)) & ~hit
+        for c in range(3):
+            inside = ends & (np.abs(d[:, c]) <= eps)
+            if not inside.any():
+                continue
+            for e in range(3):
+                edge = a[:, (e + 1) % 3] - a[:, e]
+                el = np.sqrt(np.einsum("ij,ij->i", edge, edge))
+                inside &= (el <= 1e-300) | (np.einsum("ij,ij->i", np.cross(n, edge), b[:, c] - a[:, e]) >= eps * el)
+            hit |= inside
+    out[rows[hit]] = True
+    return out
+
+
+def _pairs(lo, hi, np):
+    """Index pairs of the boxes that meet, in batches: sorted along x, each box is compared with those that start before it ends."""
+    order = np.argsort(lo[:, 0], kind="stable")
+    lo, hi = lo[order], hi[order]
+    count = np.searchsorted(lo[:, 0], hi[:, 0], side="right") - np.arange(1, len(lo) + 1)
+    total = np.cumsum(count)
+    start = 0
+    while start < len(lo):
+        done = total[start - 1] if start else 0
+        stop = max(start + 1, int(np.searchsorted(total, done + BATCH, side="right")))
+        c = count[start:stop]
+        i = np.repeat(np.arange(start, stop), c)
+        j = i + 1 + np.arange(len(i)) - np.repeat(np.cumsum(c) - c, c)
+        k = np.all((lo[i, 1:] <= hi[j, 1:]) & (lo[j, 1:] <= hi[i, 1:]), axis=1)
+        yield order[i[k]], order[j[k]]
+        start = stop
 
 
 def self_intersections(mesh: PolyMesh, tolerance: float = 1e-9) -> list[tuple[str, str]] | None:
@@ -61,29 +161,47 @@ def self_intersections(mesh: PolyMesh, tolerance: float = 1e-9) -> list[tuple[st
             continue
     if len(tris) > SELF_INTERSECTION_LIMIT:
         return None
+    hits: set[tuple[str, str]] = set()
+    if len(tris) < 2:
+        return []
+    try:
+        if len(tris) < 32:                                                             # a handful of triangles is done before numpy has set up its arrays
+            raise ImportError
+        import numpy as np
+    except ImportError:                                                                # numpy is optional in SPADRA: the same answer, slower
+        np = None
+    if np is None:
+        found: Iterable[tuple[int, int]] = _crossing_slowly(mesh, tris, tolerance)
+    else:
+        number = {v: i for i, v in enumerate(mesh.v)}
+        T = np.array([[number[x] for x in t] for t, _ in tris], dtype=np.int64)
+        P = np.array(list(mesh.v.values()), dtype=float)[T]
+        found = []
+        for i, j in _pairs(P.min(axis=1) - tolerance, P.max(axis=1) + tolerance, np):
+            free = ~(T[i][:, :, None] == T[j][:, None, :]).any(axis=(1, 2))
+            i, j = i[free], j[free]
+            k = _tri_tri_many(P[i], P[j], tolerance, np)
+            found += zip(i[k].tolist(), j[k].tolist())
+    for i, j in found:
+        a, b = tris[i][1], tris[j][1]
+        hits.add((a, b) if a <= b else (b, a))
+    return sorted(hits)
+
+
+def _crossing_slowly(mesh: PolyMesh, tris: list, tolerance: float) -> Iterator[tuple[int, int]]:
     boxes = []
     for (a, b, c), fid in tris:
         pts = (mesh.v[a], mesh.v[b], mesh.v[c])
-        boxes.append((min(p[0] for p in pts) - tolerance, max(p[0] for p in pts) + tolerance, min(p[1] for p in pts) - tolerance, max(p[1] for p in pts) + tolerance,
-                      min(p[2] for p in pts) - tolerance, max(p[2] for p in pts) + tolerance))
-    order = sorted(range(len(tris)), key=lambda i: boxes[i][0])
-    hits: set[tuple[str, str]] = set()
+        boxes.append([(min(p[k] for p in pts) - tolerance, max(p[k] for p in pts) + tolerance) for k in range(3)])
     active: list[int] = []
-    for i in order:
-        bi = boxes[i]
-        active = [j for j in active if boxes[j][1] >= bi[0]]
+    for i in sorted(range(len(tris)), key=lambda i: boxes[i][0][0]):
+        active = [j for j in active if boxes[j][0][1] >= boxes[i][0][0]]
         for j in active:
-            bj = boxes[j]
-            if bi[3] < bj[2] or bj[3] < bi[2] or bi[5] < bj[4] or bj[5] < bi[4]:
+            if any(boxes[i][k][1] < boxes[j][k][0] or boxes[j][k][1] < boxes[i][k][0] for k in (1, 2)) or set(tris[i][0]) & set(tris[j][0]):
                 continue
-            ti, tj = tris[i][0], tris[j][0]
-            if set(ti) & set(tj):
-                continue
-            if _tri_tri(tuple(mesh.v[x] for x in ti), tuple(mesh.v[x] for x in tj), tolerance):
-                a, b = tris[i][1], tris[j][1]
-                hits.add((a, b) if a <= b else (b, a))
+            if _tri_tri(tuple(mesh.v[x] for x in tris[i][0]), tuple(mesh.v[x] for x in tris[j][0]), tolerance):
+                yield i, j
         active.append(i)
-    return sorted(hits)
 
 
 def _components(mesh: PolyMesh) -> int:
@@ -96,7 +214,7 @@ def _components(mesh: PolyMesh) -> int:
         return x
     owner: dict[str, str] = {}
     for fid, loop in mesh.f.items():
-        for v in loop:
+        for v in [*loop, *(x for hole in mesh.h.get(fid, ()) for x in hole)]:          # a face is joined to what stands in its holes: the wall of a through hole is no separate piece
             if v in owner:
                 a, b = find(fid), find(owner[v])
                 if a != b:

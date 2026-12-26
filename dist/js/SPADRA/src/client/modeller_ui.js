@@ -10,6 +10,8 @@ import { oneLine, present, presentUnexpected } from "./errors.js";
 import { ModellerApi } from "./modeller_api.js";
 import { bodiesOf, constraintFields, describeConstraint, facesOf, fieldsFor, parseArg, readArgs, readConstraint, showArg } from "./modeller_forms.js";
 import { bodySummary, formatLength } from "./modeller_scene.js";
+import { featureParams, interferenceSummary, pairLine, readinessSummary, stageLine } from "./modeller_checks.js";
+import { featureTitle, recoverFeaturesDialog } from "./recon_features_ui.js";
 import { ModellerBar } from "./modeller_bar.js";
 import { SHAPES } from "./modeller_create.js";
 import { gridSpacing } from "./modeller_grid.js";
@@ -74,6 +76,13 @@ export class ModellerWorkspace {
     keyHandler = (e) => this.keydown(e);
     unloadHandler = (e) => { if (this.view?.status.dirty)
         e.preventDefault(); };
+    /** Supports and loads marked on faces for the readiness check, the last answers, and the Profiler drawing each feature's sketch was opened as. */
+    marks = new Map();
+    ready = null;
+    clash = null;
+    drawings = new Map();
+    elementSize = "";
+    clearance = "";
     headerEl = null;
     sizeWatch = null;
     // ----------------------------------------------------------------------------------------------------------- start
@@ -517,6 +526,10 @@ export class ModellerWorkspace {
                 ]];
             case "Analyze": return [[
                     { label: "Check", icon: "check-circle", run: () => { this.rightTab = "check"; this.renderPanels(); } },
+                    { label: "Recover features", icon: "layers", enabled: !noBody, note: "Read the selected body into extruded and turned features you can edit, compare them with it, then put them in its place", run: () => this.recoverFeatures() },
+                    { label: "Simulation check", icon: "check", enabled: !noBody, note: "Whether the selected body can be handed to a mesher: units, steps, solid, surface, supports and loads. Nothing is simulated", run: () => this.checkReadiness() },
+                    { label: "Clashes", icon: "section", enabled: this.view.scene.bodies.length > 1, note: "Which visible bodies overlap, touch or come too close, measured on the solids", run: () => this.checkClashes() },
+                    { label: "Labelled mesh", icon: "download", enabled: !noBody, note: "Download the selected body as triangles that say which face and feature they belong to (.json), for a mesher or another program", run: () => this.labelledMesh() },
                     { label: "Assistant", icon: "sparkle", note: "Ask for a change in words; it becomes a proposal you approve", run: () => { this.rightTab = "assist"; this.renderPanels(); void this.loadAssistant(); } },
                     { label: "Stack", icon: "layers", enabled: !noBody, run: () => { this.rightTab = "stack"; this.renderPanels(); } }
                 ]];
@@ -1048,6 +1061,108 @@ export class ModellerWorkspace {
             this.apply(v);
         this.say("Refreshed from the drawing. The modifiers are unchanged.");
     }
+    // ------------------------------------------------------------------------------------------------ recovered features
+    async reload() { const v = await this.call(() => this.api.state(this.sid)); if (v)
+        this.apply(v); }
+    async recoverFeatures() {
+        const body = this.activeBody;
+        if (!body)
+            return;
+        const b = this.view.scene.bodies.find((x) => x.id === body), name = this.view.scene.objects.find((o) => o.id === b?.object)?.name ?? this.bodyName(body);
+        await recoverFeaturesDialog(store, { session: this.sid, body, name, changed: () => { void this.reload(); } });
+    }
+    async editSketch(body) {
+        const r = await this.call(() => this.api.sketchToProfiler(this.sid, { body }));
+        if (!r)
+            return;
+        this.drawings.set(body, r.profiler.status.id);
+        this.renderPanels();
+        this.say("Change the sketch in Profiler, then press Update from sketch here.");
+        await openProfiler(r.profiler.status.id);
+    }
+    async updateFromSketch(body, sid) {
+        const r = await this.call(() => this.api.refreshProfile(this.sid, { body, from: { sid } }));
+        if (!r)
+            return;
+        this.applyOp(r);
+        await this.reload();
+        this.say(r.changed ? "The part follows the changed sketch. Ctrl+Z takes it back." : "The sketch is the same as before; nothing changed.");
+    }
+    featureList(object) {
+        const rec = this.view.scene.objects.find((o) => o.id === object)?.recovered;
+        if (!rec)
+            return null;
+        return h("div", {}, h("strong", { text: "Recovered features" }), h("p", { class: "note", text: rec.validated ? "Validated against the input when it was added." : "Not validated: added by your choice." }), ...rec.features.map((f) => {
+            const drawn = this.drawings.get(f.body);
+            return h("div", { class: "pf-check", attrs: { role: "group", "aria-label": f.feature } }, h("div", { class: "pf-row" }, f.modifier ? h("button", { class: "iconbtn", type: "button", attrs: { "aria-label": `${f.enabled ? "Turn off" : "Turn on"} ${f.feature}`, title: f.enabled ? "Turn off" : "Turn on", "aria-pressed": String(f.enabled) },
+                on: { click: () => { void this.op("edit_modifier", { modifier: f.modifier, enabled: !f.enabled }, f.feature); } } }, glyph(f.enabled ? "pf-eye" : "pf-eye-off")) : null, h("span", { text: featureTitle(f) })), ...featureParams(f, this.view.params.parameters).map((p) => h("div", { class: "pf-kv" }, h("span", { class: "muted", text: p.name }), h("button", { class: "pf-value", type: "button", text: String(+Number(p.value).toPrecision(8)), attrs: { "aria-label": `Change ${p.name}` }, on: { click: () => { void this.setParam(p.key); } } }))), f.sketch ? h("div", { class: "pf-row" }, h("button", { class: "btn", type: "button", text: "Edit sketch", attrs: { "aria-label": `Edit the sketch of ${f.feature}`, title: "Open the sketch in Profiler as lines, arcs and circles" }, on: { click: () => { void this.editSketch(f.body); } } }), drawn ? h("button", { class: "btn primary", type: "button", text: "Update from sketch", attrs: { "aria-label": `Update ${f.feature} from its sketch` }, on: { click: () => { void this.updateFromSketch(f.body, drawn); } } }) : null) : null);
+        }));
+    }
+    // ------------------------------------------------------------------------------------------------ checks before a simulation
+    async checkReadiness() {
+        const body = this.activeBody;
+        if (!body)
+            return;
+        this.rightTab = "check";
+        const size = Number(this.elementSize), marks = this.marks.get(body);
+        const r = await this.call(() => this.api.op(this.sid, "readiness", { body, spec: { unit: this.unit(), ...(this.elementSize.trim() ? { element_size: Number.isFinite(size) ? size : this.elementSize } : {}), ...(marks?.length ? { boundaries: marks } : {}) } }));
+        if (r) {
+            this.ready = { ...r.result, revision: r.revision };
+            this.say(`${r.result.name}: ${readinessSummary(r.result)}`);
+        }
+        this.renderPanels();
+    }
+    async checkClashes() {
+        this.rightTab = "check";
+        const gap = Number(this.clearance.trim() || "0");
+        if (!(gap >= 0)) {
+            this.say("Write the clearance as a number of zero or more.");
+            this.renderPanels();
+            return;
+        }
+        const r = await this.call(() => this.api.op(this.sid, "interference", { clearance: gap }));
+        if (r) {
+            this.clash = { ...r.result, revision: r.revision };
+            this.say(interferenceSummary(r.result));
+        }
+        this.renderPanels();
+    }
+    mark(kind) {
+        const body = this.activeBody;
+        if (!body)
+            return;
+        const faces = facesOf(body, this.vp.selectedFaceKeys());
+        if (!faces.length) {
+            this.say("Select one or more faces first (choose Face at the bottom of the window).");
+            return;
+        }
+        const list = this.marks.get(body) ?? [];
+        list.push({ name: `${kind === "support" ? "Support" : "Load"} ${list.filter((m) => m.kind === kind).length + 1}`, kind, faces });
+        this.marks.set(body, list);
+        void this.checkReadiness();
+    }
+    async labelledMesh() {
+        const body = this.activeBody;
+        if (!body)
+            return;
+        const r = await this.call(() => this.api.op(this.sid, "labelled_mesh", { body }));
+        if (!r)
+            return;
+        const name = `${this.bodyName(body).replace(/[^\p{L}\p{N}._-]+/gu, "_") || "body"}_labelled_mesh.json`;
+        saveBlob(new Blob([JSON.stringify(r.result)], { type: "application/json" }), name);
+        toast(`Saved ${name}`, { kind: "info" });
+    }
+    readinessPanel() {
+        const body = this.activeBody, r = this.ready?.body === body ? this.ready : null, marks = (body && this.marks.get(body)) || [], c = this.clash, now = this.view.status.revision;
+        const size = h("input", { type: "text", value: this.elementSize, attrs: { "aria-label": `Element size (${this.unit()})`, placeholder: "optional", inputmode: "decimal" }, css: { width: "6rem" } });
+        size.addEventListener("change", () => { this.elementSize = size.value; });
+        const gap = h("input", { type: "text", value: this.clearance, attrs: { "aria-label": `Clearance (${this.unit()})`, placeholder: "0", inputmode: "decimal" }, css: { width: "6rem" } });
+        gap.addEventListener("change", () => { this.clearance = gap.value; });
+        const old = (rev) => rev === now ? null : h("p", { class: "note", text: "The model has changed since; check again." });
+        const btn = (label, run, off = false) => h("button", { class: "btn", type: "button", text: label, disabled: off, on: { click: run } });
+        return h("div", {}, h("div", { class: "pf-check", attrs: { role: "group", "aria-label": "Simulation check" } }, h("strong", { text: "Simulation check" }), h("div", { class: "pf-kv" }, h("span", { class: "muted", text: `Element size (${this.unit()})` }), size), h("div", { class: "pf-row" }, btn("Check body", () => { void this.checkReadiness(); }, !body), btn("Faces are a support", () => { this.mark("support"); }, !body), btn("Faces carry a load", () => { this.mark("load"); }, !body)), ...marks.map((m, i) => h("div", { class: "pf-row" }, h("span", { text: `${m.name}: ${m.faces.length} face${m.faces.length === 1 ? "" : "s"}` }), h("button", { class: "iconbtn", type: "button", attrs: { "aria-label": `Remove ${m.name}`, title: "Remove" }, on: { click: () => { marks.splice(i, 1); this.renderPanels(); } } }, glyph("trash")))), ...(r ? [h("p", { attrs: { role: "status" }, text: readinessSummary(r) }), ...r.stages.map((x) => h("div", { class: `pf-issue ${x.state === "failed" ? "error" : x.state === "warning" ? "warning" : "info"}`, text: stageLine(x) })), h("p", { class: "note", text: r.scope }), old(r.revision)] : [])), h("div", { class: "pf-check", attrs: { role: "group", "aria-label": "Clashes" } }, h("strong", { text: "Clashes" }), h("div", { class: "pf-kv" }, h("span", { class: "muted", text: `Clearance (${this.unit()})` }), gap), h("div", { class: "pf-row" }, btn("Compare visible bodies", () => { void this.checkClashes(); }, this.view.scene.bodies.length < 2)), ...(c ? [h("p", { attrs: { role: "status" }, text: interferenceSummary(c) }), ...c.pairs.map((p) => h("div", { class: `pf-issue ${p.state === "overlap" || p.state === "crossing" ? "error" : p.state === "too_close" ? "warning" : "info"}`, text: pairLine(p, c.unit) })),
+            ...c.not_assessed.map((p) => h("div", { class: "pf-issue warning", text: `○ ${p.names[0]} and ${p.names[1]} could not be measured: ${p.reason}` })), old(c.revision)] : [])));
+    }
     async sectionToProfiler() {
         const body = this.activeBody;
         if (!body)
@@ -1116,7 +1231,7 @@ export class ModellerWorkspace {
         const row = (k, v) => h("div", { class: "pf-kv" }, h("span", { class: "muted", text: k }), h("span", { text: v }));
         const dims = this.stack?.base.args ?? {};
         const spec = this.catalog?.primitives[this.stack?.base.kind ?? ""]?.args ?? [];
-        return h("div", { class: "pf-panel-body" }, h("strong", { text: b.name }), row("Kind", this.stack?.base.kind ?? "—"), row("Result", bodySummary(b)), r?.volume != null && r.class === "closed_solid" ? row("Volume", `${+r.volume.toPrecision(6)} ${this.unit()}³`) : null, r?.area != null ? row("Surface area", `${+r.area.toPrecision(6)} ${this.unit()}²`) : null, o ? row("Position", o.transform.pos.map((n) => formatLength(n, this.unit())).join(", ")) : null, this.measured(b.id), row("Selected faces", faces.length ? faces.slice(0, 6).join(", ") + (faces.length > 6 ? ` … (${faces.length})` : "") : "none"), spec.length ? h("div", {}, h("strong", { text: "Dimensions" }), ...spec.map((s) => h("div", { class: "pf-kv" }, h("span", { class: "muted", text: s.name.replace(/_/g, " ") }), h("button", { class: "pf-value", type: "button", text: showArg(s.type, dims[s.name] ?? s.default), on: { click: () => { void this.editDimension(b.id, s.name, s.type, dims[s.name] ?? s.default); } } })))) : null);
+        return h("div", { class: "pf-panel-body" }, h("strong", { text: b.name }), row("Kind", this.stack?.base.kind ?? "—"), row("Result", bodySummary(b)), r?.volume != null && r.class === "closed_solid" ? row("Volume", `${+r.volume.toPrecision(6)} ${this.unit()}³`) : null, r?.area != null ? row("Surface area", `${+r.area.toPrecision(6)} ${this.unit()}²`) : null, o ? row("Position", o.transform.pos.map((n) => formatLength(n, this.unit())).join(", ")) : null, this.measured(b.id), row("Selected faces", faces.length ? faces.slice(0, 6).join(", ") + (faces.length > 6 ? ` … (${faces.length})` : "") : "none"), spec.length ? h("div", {}, h("strong", { text: "Dimensions" }), ...spec.map((s) => h("div", { class: "pf-kv" }, h("span", { class: "muted", text: s.name.replace(/_/g, " ") }), h("button", { class: "pf-value", type: "button", text: showArg(s.type, dims[s.name] ?? s.default), on: { click: () => { void this.editDimension(b.id, s.name, s.type, dims[s.name] ?? s.default); } } })))) : null, this.featureList(b.object));
     }
     /** The size the body measures now (its bounding box), for shapes whose sizes are not parameters (B-rep, NURBS, edited meshes). */
     measured(body) {
@@ -1171,7 +1286,7 @@ export class ModellerWorkspace {
         const rows = Object.entries(this.view.diagnostics.bodies);
         if (!rows.length)
             return h("div", { class: "pf-panel-body" }, h("p", { class: "note", text: "Nothing to check yet." }));
-        return h("div", { class: "pf-panel-body" }, ...rows.map(([id, d]) => h("div", { class: "pf-check" }, h("strong", { text: this.bodyName(id) }), h("span", { class: `chip${d.ok ? "" : " warn"}`, text: d.ok ? "valid" : "problems" }), h("small", { class: "muted", text: `${d.class ?? "unchecked"} · ${d.faces} faces · ${d.components} piece${d.components === 1 ? "" : "s"}` }), ...(d.issues.length ? d.issues.map((i) => h("div", { class: `pf-issue ${i.severity}`, text: `${i.severity === "error" ? "Error" : i.severity === "warning" ? "Warning" : "Note"}: ${i.message}` })) : [h("p", { class: "note", text: "No problems found." })]))));
+        return h("div", { class: "pf-panel-body" }, this.readinessPanel(), ...rows.map(([id, d]) => h("div", { class: "pf-check" }, h("strong", { text: this.bodyName(id) }), h("span", { class: `chip${d.ok ? "" : " warn"}`, text: d.ok ? "valid" : "problems" }), h("small", { class: "muted", text: `${d.class ?? "unchecked"} · ${d.faces} faces · ${d.components} piece${d.components === 1 ? "" : "s"}` }), ...(d.issues.length ? d.issues.map((i) => h("div", { class: `pf-issue ${i.severity}`, text: `${i.severity === "error" ? "Error" : i.severity === "warning" ? "Warning" : "Note"}: ${i.message}` })) : [h("p", { class: "note", text: "No problems found." })]))));
     }
     // ------------------------------------------------------------------------------------------------ constraints and dimensions
     async loadConstraints() {

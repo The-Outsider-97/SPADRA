@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createServer } from "node:net";
+import { idle } from "./support/idle.mjs";
 import { chromium } from "playwright";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -32,7 +33,7 @@ async function startServer() {
   });
 }
 
-const settle = () => page.waitForTimeout(300);
+const settle = () => idle(page, 300);
 const dialog = () => page.getByRole("dialog", { name: "Keyboard shortcuts" });
 const row = (action) => dialog().locator(`.keymap-row[data-action='${action}']`);
 const activeTool = async () => ((await page.locator(".ribbon .tool[aria-pressed='true']").first().textContent({ timeout: 1500 }).catch(() => "")) ?? "").trim();

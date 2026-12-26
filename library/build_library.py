@@ -14,9 +14,12 @@ from pathlib import Path
 from applications.SPADRA.modeller import library as ML
 from applications.SPADRA.profiler import sdrw_io as PIO
 
+from . import build_appliances as BA
+from . import build_horrah as BH
 from . import build_models as BM
 from . import build_profiles as BP
 from . import build_textures as BT
+from . import build_vehicles as BV
 
 ROOT = Path(__file__).resolve().parent
 
@@ -34,7 +37,7 @@ def build(root: Path = ROOT) -> dict:
         res = PIO.save_copy(S, str(root / sub / (stem + ".sdrw")), overwrite=True)
         manifest["profiles"].append({"file": "%s/%s.sdrw" % (sub, stem), "name": spec["name"], "group": spec["group"], "description": spec["description"],
                                      "parameters": {k: S.sk.d["params"][k]["value"] for k in spec["params"]}, "area_mm2": check["summary"]["area"], "bytes": res["bytes"]})
-    for stem, (fn, category, tags, description) in BM.MODELS.items():
+    for stem, (fn, category, tags, description) in {**BM.MODELS, **BA.MODELS, **BV.MODELS, **BH.MODELS}.items():
         S = fn()
         bad = [S.model.d["bodies"][b]["name"] for b, r in S.state.reports.items() if r["class"] != "closed_solid"]
         if bad:

@@ -10,6 +10,17 @@ After the loading screen, choose **New Project**, **Open Project**, or **Latest 
 
 Use **Save** to write changes. **Save As** creates a separate project. Before switching projects, the unsaved-changes dialog lets you save, discard, or cancel. The existing autosave settings control the interval for saving dirty projects. Use the project's backups and recovery controls to open an earlier revision as a separate, unsaved project.
 
+## Select elements
+
+- **Click** an element to select it. Shift+click adds or removes one.
+- **Drag a box** in any view: plan, section, elevation, 3D or sheet. Dragged **to the right** it takes what lies completely inside; dragged **to the left** (dashed box) it takes everything it touches. **Shift** adds to what is already selected. A room is only taken when it is completely inside.
+- In a plan, dragging an element still moves it. A floor, roof, foundation or room fills the drawing, so dragging from its middle draws a box; to move one, select it first or drag its edge.
+- In 3D the box also takes elements that are hidden behind others.
+- **The selection stays when you go to another view.** If the element is not shown there, the status bar says so, and Delete in a drawing leaves it alone. **Esc** clears the selection.
+- **Delete** removes everything selected in one step; one Undo brings it all back.
+
+In the 3D view the mouse works as in the Modeller: left selects, the **middle button turns** the model, the right button moves the view, the wheel zooms. Without a middle button, hold **Alt** and drag, or drag the view cube.
+
 ## Draw a straight reference line
 
 1. Open a floor plan. In the **Modifier** ribbon choose **Reference Line**.
@@ -62,19 +73,36 @@ The preview of a plan taken from a drawing of this project is now fitted to the 
 
 ## Recover construction features from a mesh or points
 
-Model → **Recover features** reads an OBJ mesh or an XYZ point list (`x y z`, optionally `nx ny nz`), finds planes and cylinders, and proposes an editable part: a footprint extruded between two parallel faces, with through and blind holes and bosses (cylinders that stand on the top or bottom face). The footprint may be convex or non-convex (L, T, U, Z shapes whose walls are flat). Choose the file's unit; leave the tolerance empty to use 0.2 % of the part's size.
+Turns a shape without a history into a part you can edit: extruded and turned features, added to each other and cut out of each other.
 
-- **Observed** are the planes and cylinders that were measured. **Candidate** is the proposed part. **Validated** means the part was rebuilt and compared with your input (distance, left-over points, IoU for a closed mesh) and passed. **Accepted** means you pressed Accept and it was added to the Modeller model you chose, as one undo step there.
-- The dialog shows the plan view and a 3D preview of the rebuilt part that you can turn. Each feature has its **lineage**: which measured cylinder or plane it came from, how many points support it, its fit error and coverage, and, for a boss, the flat end plane its height was measured to. A footprint read wall by wall says so.
-- **Accept** adds the part to the Modeller model. **Reject** discards the candidate without touching the model. **Undo accept** takes the part out again (one step). A candidate that failed validation cannot be accepted unless you explicitly override it.
-- **Download .sgeo** gives a Modeller file with the editable parameters (base height, hole and boss radii and heights); **Download .sdrw** gives a plan drawing with the outline, holes, bosses, centre marks, diameters and a note of the state and tolerance. Both carry the state the server measured, not what the page claims.
-- Separate pieces are joined only when the evidence says they are one surface; pieces that were kept apart are listed with the other reading.
-- Anything it cannot model (cavities, slanted holes or bosses, rounded or chamfered corners, curved or tapered walls, domed or conical boss ends) is listed under *Not modelled*, with the reason. Holes smaller than the point spacing cannot be seen, and neither can a wall edge shorter than about five point spacings.
-- The same shape is not proof of how the part was drawn.
+**From a body in Modeller.** Select it, press **Analyze → Recover features**, then **Accept into model**. The new part takes the place of the old one; the old one is hidden, not deleted.
+
+**From a file.** Press **Insert → Recover features**, choose an OBJ mesh or an XYZ point list (`x y z`, optionally `nx ny nz`) and its unit, press **Analyse**, then **Accept into model**. A solid stored as a B-rep in a plain `.sgeo` file can be opened in Modeller and read from there.
+
+What you see before you accept:
+
+- **The picture** shows the rebuilt part: grey is the base, green was added, blue was cut away. Drag it or use the arrow keys to turn it. Move over a feature to mark it in the list; click to choose it.
+- **The list** has the same features with their sizes. Change a size or take out a feature with its tick box and the part is rebuilt and compared again. **Undo my changes** goes back to what was read.
+- **State.** *Candidate* is a proposal. *Validated* means the server rebuilt it and compared it with your input (distances, left-over surface, shared volume, overall size) and every check passed. *Accepted* means it is in your model, as one undo step. If your changes make the part differ from the input, SPADRA says so and asks before adding it.
+- **More than one way.** A plate can be read as extruded upwards or sideways. When other readings fit just as well they are named, the button says *Accept this reading*, and you can pick another one under the feature.
+- **Not modelled** lists what could not be read, with its share of the volume and the reason. **Evidence** and **Where each part came from** show what every feature was read from, down to the faces of the source when it has named faces.
+- **Stop** ends a long analysis; nothing has been changed. **Reject** throws the proposal away. **Download .sgeo** gives the editable part; **Download .sdrw** gives a drawing of the sketch of every feature.
+
+After accepting, select the part in Modeller. **Properties → Recovered features** lists its features:
+
+- Click a size to change it. Holes that go through stay through when the part gets thicker.
+- The eye switches a feature off and on.
+- **Edit sketch** opens the feature's outline in Profiler as lines, arcs and circles. Change it there, then press **Update from sketch**. The outline has to stay one closed line, with holes inside it if you like.
+
+Limits: lofts, sweeps, fillets and free-form surfaces are not read. A triangle mesh holds no true curves, so a round is read from its flat facets and a polygon with many sides looks the same as a circle. Point lists and simple drilled plates are read by the older plate reader: a flat-sided outline with round holes and bosses. The same shape is not proof of how the part was made.
 
 ## Recover unsaved work
 
-While a project has unsaved changes, SPADRA keeps a recovery copy of it every minute (the newest two). If the program or the computer stops before you save, the next start offers them, and **File → Recover unsaved work…** lists them with their time and revision. A copy is checked file by file before it opens; it opens as a new, unsaved project (named "…(recovered)"), and nothing is overwritten. When you save, the recovery copies of that project are removed. A recovery copy holds the model, drawings and reports, not the provenance history.
+While a project has unsaved changes, SPADRA keeps a recovery copy of it every minute (the newest two). The interval is `recovery_copy_seconds` in `configs/spadra_config.yaml`; 0 turns recovery copies off, and SPADRA then says so. When a copy cannot be written, for example because the disk is full, the status bar says so and your work stays open. If the program or the computer stops before you save, the next start offers them, and **File → Recover unsaved work…** lists them with their time and revision. A copy is checked file by file before it opens; it opens as a new, unsaved project (named "…(recovered)"), and nothing is overwritten. When you save, the recovery copies that this window made are removed; those of another open SPADRA window stay, and a copy that a running window still uses is marked as in use. A recovery copy holds the model, drawings and reports, not the provenance history.
+
+**If a save is interrupted** (power, a crash, a full disk) the project is never left half old and half new: a save is first written completely next to the project and then put in place. The next time the project is opened or saved, SPADRA finishes a save that was complete and drops one that was not. Two SPADRA windows cannot save into the same project at the same moment; the second is told to try again.
+
+**If a project's own file list is damaged**, opening it shows the backups that are inside its folder. Choose one to open it as a new, unsaved copy; the damaged folder is not changed.
 
 ## Strict mode for commands
 
@@ -173,6 +201,12 @@ Open **Plug-ins → Modeller**. Choose **New** and a starting point (blank, towe
 
 **Assistant.** Type a request such as "Create a curved facade with 24 vertical divisions and a maximum panel size of 1,500 mm", "Set Twist to 120 degrees" or "Check the model". It is a fixed set of patterns, not a language model; anything else is answered with what it can do. The result is a proposal you can review (with its check) and approve or reject. If the model changed since the proposal was made, approval is refused and you ask again. An approved proposal is one undo step.
 
+**Before a simulation.** **Analyze → Simulation check** goes through the steps an analysis needs and says for each whether it passed: the units and values, the modelling steps, a closed valid solid, a surface a mesher can use, and supports and loads. To add those, choose *Face* at the bottom, select faces and press **Faces are a support** or **Faces carry a load**. *Element size* is optional; it points out edges shorter than your elements. SPADRA has no finite-element solver, so *Simulation* always says **not assessed**. "Ready for a mesher" is about the geometry only, never about strength or safety.
+
+**Clashes.** **Analyze → Clashes** compares the visible bodies: which overlap and how much volume they share, which only touch, and which are closer than the *Clearance* you give. A pair that could not be measured is listed as such.
+
+**Labelled mesh.** **Analyze → Labelled mesh** saves the body as triangles (`.json`) that say which face, body and step each one came from, with the sharp edges, for a mesher or another program.
+
 **Library.** *Save to library* keeps the model by category for reuse.
 
 **Constraints.** The **Constraints** tab on the right lists constraints and dimensions; choose a kind, the objects and a value, and the solver reports the degrees of freedom left.
@@ -207,9 +241,10 @@ The sheet name is one value: renaming the sheet (double-click the name, or Prope
 - **Apply** is one undo step (Ctrl+Z puts everything back, Ctrl+Y repeats it); **Cancel** or **Esc** leaves the sheet untouched.
 
 ### Print and export several sheets
-**Print or export sheets** (Sheet ribbon, or right-click a sheet in the Project Browser; Ctrl/Shift-click sheets there to pick several) lists every sheet with number, name, paper, orientation and whether it can be exported.
+**Print sheets** (Sheet ribbon, or right-click a sheet in the Project Browser; Ctrl/Shift-click sheets there to pick several) lists every sheet with number, name, paper, orientation and whether it can be exported.
 - Tick sheets, drag them (or use the arrows) into the order to print, use **This sheet**, **All sheets** or a **saved set** (Save as set… keeps the selection and order with the project).
 - **Export PDF** writes one PDF with every sheet, or one PDF per sheet (a zip when downloaded), each page at its sheet's own paper size and orientation, or all placed on one paper (the scale factor is reported, since printed drawing scales then no longer hold). File names come from a pattern (`{number} {name} {revision} {project} {project_number} {paper} {index} {date}`); existing files are never overwritten unless you choose Replace and confirm. Colour, greyscale or black-and-white, and the quality of pictures (drawings stay vectors) are options.
 - The export reports each sheet: written, or why it was not. A failed sheet never discards the others (or choose to stop at the first failure), and no sheet is skipped or written twice without being listed. The export can be cancelled while it runs.
 - **Print…** sends the selected sheets, in order, each on a page of its own paper size, through the browser's print dialog (the printer, its quality and colour are that dialog's).
-- What is not in the PDF: Helvetica, Times and Courier are named, not embedded (viewers use Arial, Times New Roman and Courier New or lookalikes), only PNG pictures can be placed, and a character outside Windows-1252 is replaced by "?" with a warning.
+- Fonts are put inside the PDF, only the characters that are used, so it looks the same on every computer, also with Greek, Cyrillic, Arabic, Hebrew or Asian text. The characters come from fonts installed on the computer that exports. A character that none of them has is replaced by "?" with a warning that names it. Without the `fonttools` library the older behaviour applies: fonts are named, not embedded, and only Western European characters are written.
+- PNG and JPEG pictures can be placed. Other picture types are refused by name.

@@ -1,8 +1,9 @@
-"""SPADRA's utils: typed errors, helpers, and the configuration / resource-plan loader, against the shipped files and hostile ones."""
+"""Shared helpers, errors, configuration and portability of the source."""
 from __future__ import annotations
 
 import contextlib
 import io
+import json
 import re
 import tempfile
 import unittest
@@ -10,15 +11,16 @@ from pathlib import Path
 
 from applications.SPADRA import app as spadra_app
 from applications.SPADRA.project import Project
+from applications.SPADRA.tests.harness import ServerCase
 from applications.SPADRA.utils import config_loader as CL
 from applications.SPADRA.utils.spadra_errors import BackupDamaged, ConfigError, FeatureUnavailable, PlanError, PlanLimitExceeded, SpadraError
 from applications.SPADRA.utils.spadra_helpers import MM_PER, UNITS, clamp, format_bytes, now_iso, sha256_hex, slug
-from applications.tools import errors as shared
-from applications.tools import slai
-
-from .harness import ServerCase
+from applications.tools import errors as shared, slai
 
 
+# ----------------------------------------------------------------------------------------------------
+# utils
+# SPADRA's utils: typed errors, helpers, and the configuration / resource-plan loader, against the shipped files and hostile ones.
 class Errors(unittest.TestCase):
     def test_they_extend_the_shared_hierarchy_so_the_http_layer_renders_them(self):
         for cls in (SpadraError, ConfigError, PlanError, PlanLimitExceeded, BackupDamaged, FeatureUnavailable):
@@ -184,6 +186,33 @@ class Applied(ServerCase):
         self.assertEqual(code, 1)
         self.assertIn("enterprise", err.getvalue())
         self.assertIn("compact", err.getvalue())
+
+
+# ----------------------------------------------------------------------------------------------------
+# portability
+# What differs between the systems SPADRA runs on, and between a developer's machine and a user's: names and folders with spaces and accents,
+# and the text encoding a file is written in (Windows opens text files in a legacy code page unless told otherwise).
+NAME = "Café — Œuvre 住宅 ☃"
+
+
+class SavedProjects(unittest.TestCase):
+    def test_a_project_with_accented_names_in_an_accented_folder_saves_and_reopens(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / "Mijn projecten — één" / "Dossier Café.spadra"
+            a = Project.create(NAME)
+            level = a.manifest["levels"][0]["id"]
+            a.execute("model.add_wall", {"start": [0, 0], "end": [4000, 0], "level": level, "thickness": 200, "height": 3, "name": NAME})
+            a.save(folder)
+            b = Project.open(folder)
+            self.assertEqual(b.manifest["name"], NAME)
+            self.assertEqual([o["name"] for o in b.scene_data()["objects"]], [o["name"] for o in a.scene_data()["objects"]])
+
+    def test_the_manifest_is_utf8_whatever_the_system_code_page_is(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / "p.spadra"
+            Project.create(NAME).save(folder)
+            raw = (folder / "project.json").read_bytes()
+            self.assertEqual(json.loads(raw.decode("utf-8"))["name"], NAME)       # decoding as UTF-8 must work and give the name back
 
 
 if __name__ == "__main__":

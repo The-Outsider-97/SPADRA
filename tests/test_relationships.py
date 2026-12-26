@@ -15,7 +15,7 @@ from applications.SPADRA import elements as E
 from applications.SPADRA import relationships as RS
 from applications.SPADRA.tests import profiler_env  # noqa: F401  (skips only the JSON-schema step where jsonschema is too old)
 from applications.SPADRA.project import Project
-from applications.tools.errors import BadRequest, NotFound
+from applications.tools.errors import BadRequest, Conflict, NotFound
 
 
 class Case(unittest.TestCase):
@@ -490,6 +490,41 @@ class Scale(Case):
         self.assertEqual(first, RS.descendants(self.p, ids[0]))
         self.assertLess(elapsed, 1.0)
         self.assertEqual(len(RS.ancestors(self.p, ids[-1])), 9)
+
+
+class DeletingSeveral(Case):
+    """``model.delete_many``: what a selection box and one press of Delete do."""
+
+    def alive(self, *ids):
+        return [E.alive(self.p, i) for i in ids]
+
+    def test_a_wall_with_its_door_goes_in_one_step_and_one_undo_brings_all_back(self):
+        a, b, keep = self.walls(3)
+        door = self.do("model.add_door", wall=a, offset=1.0)["id"]
+        steps = len(self.p.undo_stack)
+        self.do("model.delete_many", ids=[a, door, b, a])                                     # the door goes with its wall, and naming something twice is no error
+        self.assertEqual(self.alive(a, door, b, keep), [False, False, False, True])
+        self.assertEqual(len(self.p.undo_stack), steps + 1)
+        self.p.undo()
+        self.assertEqual(self.alive(a, door, b, keep), [True] * 4)
+
+    def test_one_that_may_not_go_keeps_them_all(self):
+        a = self.wall(0)
+        b = self.do("model.add_reference_line", start=[0, 0], length=1200)["id"]
+        self.do("model.set_property", id=b, key="pinned", value="pinned")
+        revision = self.p.revision
+        for ids, error in (([a, b], Conflict), ([a, "nothing"], NotFound), ([], BadRequest)):
+            with self.subTest(ids=ids), self.assertRaises(error):
+                self.do("model.delete_many", ids=ids)
+            self.assertEqual((self.alive(a, b), self.p.revision), ([True, True], revision))
+
+    def test_a_reference_goes_with_what_it_hosts_only_when_both_are_named(self):
+        host = self.do("model.add_reference_line", start=[0, 0], length=1200)["id"]
+        child = self.do("model.place_on_reference", host=host, plane="longitudinal", start=[0, 0], end=[200, 0])["id"]
+        with self.assertRaises(Conflict):
+            self.do("model.delete_many", ids=[host])
+        self.do("model.delete_many", ids=[host, child])
+        self.assertEqual(self.alive(host, child), [False, False])
 
 
 if __name__ == "__main__":

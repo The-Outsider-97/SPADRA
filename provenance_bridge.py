@@ -308,8 +308,9 @@ class SpadraProvenance:
                     event_id=f"{pid}:open:{int(time.time() * 1000)}")
         return found
 
-    def snapshot_for_save(self, project: Any, target: Path) -> dict[str, Any] | None:
-        """Called by ``Project.save`` before the manifest is written: put the ledger beside the project and return the manifest entry (the chain head)."""
+    def snapshot_for_save(self, project: Any, target: Path, into: Path | None = None) -> dict[str, Any] | None:
+        """Called by ``Project.save`` before the manifest is written: put the ledger beside the project (or in ``into``, the folder a save is prepared in) and return the manifest
+        entry (the chain head)."""
         if self._ledger_cls is None:
             return None
         with self._lock:
@@ -327,7 +328,7 @@ class SpadraProvenance:
                 self.record(project, "spadra.project.save", actor=HUMAN, payload={"target": target.name}, event_id=f"{pid}:save:r{project.revision}:{int(time.time() * 1000)}")
                 ledger = self._open(project)
                 head = ledger.head()
-                dest = target / LEDGER_NAME
+                dest = (into or target) / LEDGER_NAME
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(ledger.path, dest)
                 return {"schema": "spadra.provenance.v1", "head": head, "file": LEDGER_NAME, "signed": self._hmac_key is not None}

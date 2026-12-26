@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createServer } from "node:net";
+import { idle } from "./support/idle.mjs";
 import { chromium } from "playwright";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -36,7 +37,7 @@ const call = (path, body) => page.evaluate(async ([p, b]) => {
 }, [path, body]);
 const api = async (path, body) => { const r = await call(path, body); if (!r.ok) throw new Error(r.error?.message ?? "request failed"); return r.data; };
 const cmd = async (op, params) => (await api("/command", { op, params })).result;
-const settle = () => page.waitForTimeout(400);
+const settle = () => idle(page, 400);
 const reload = async () => { await page.reload(); await page.waitForTimeout(900); await page.getByRole("treeitem", { name: /^Level 01$/ }).first().click(); await settle(); };
 const revision = async () => (await api("/project/tree")).project.revision;
 const drawing = () => api(`/drawing/${plan}`);

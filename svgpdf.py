@@ -5,7 +5,8 @@ The sheet view paints with a small, known set of SVG features (``svg g rect line
 
 * a line weight under ``non-scaling-stroke`` is a width on the page, whatever the drawing's scale: ``stroke-width`` 1 is one CSS pixel (0.2646 mm), which is how
   a browser prints it; every other line weight is in millimetres on the paper;
-* text is real text. ``text-anchor`` is honoured with the advance widths of the font (Helvetica, Times or Courier; ``pdf_font_metrics``);
+* text is real text. ``text-anchor`` is honoured with the advance widths of the font (Arial, Times New Roman or Courier New, which have the widths of Helvetica, Times and Courier).
+  With ``embed_fonts`` those fonts, and others for the characters they lack, are put inside the PDF (``pdf_fonts``); a character no font has is reported by its code;
 * a picture is placed stretched into its box (``preserveAspectRatio="none"``), as the sheet places a 3D snapshot;
 * ``Colour modes``: *colour* keeps every colour, *greyscale* turns each into its luminance, *monochrome* prints lines and text black and fills as greys (white stays white).
 
@@ -20,6 +21,7 @@ import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field, replace
 from typing import Any
 
+from . import pdf_fonts as PF
 from . import pdfwrite as W
 
 SVG = "{http://www.w3.org/2000/svg}"
@@ -347,6 +349,7 @@ def _flatten(segs: list[tuple[str, tuple[float, ...]]], m: Matrix) -> list[tuple
 class Options:
     colour_mode: str = "colour"
     max_dpi: int | None = None                       # pictures are reduced to this many pixels per inch when they have more (needs numpy)
+    embed_fonts: bool = False                        # put the fonts inside the PDF (what every sheet export does); off, text names the standard PDF fonts
 
 
 @dataclass
@@ -520,6 +523,8 @@ class Painter:
             if string == "":
                 continue
             self.report.texts += 1
+            if self.options.embed_fonts and self._embedded_text(string, x, y, st, ctm):
+                continue
             width = W.text_width(string, st.size, st.bold, st.family, st.italic)
             x -= {"start": 0.0, "middle": width / 2, "end": width}.get(st.anchor, 0.0)
             raw, bad = W.encode(string)
@@ -533,20 +538,59 @@ class Painter:
             hi = apply(ctm, x + width, y + st.size * 0.25)
             self._grow([lo, hi, apply(ctm, x, y + st.size * 0.25), apply(ctm, x + width, y - st.size * 0.8)])
 
+    def _embedded_text(self, string: str, x: float, y: float, st: Style, ctm: Matrix) -> bool:
+        """Text in fonts that travel with the PDF. False when this computer has no font to embed (the caller then names the standard one)."""
+        found, missing, notes = PF.runs(string, st.family, st.bold, st.italic)
+        if found is None:
+            self.report.warnings.append("The fonts are not embedded: " + ("no font file for them was found on this computer" if PF.available() else "the Python package fonttools is not installed"))
+            return False
+        self.report.warnings += notes
+        self.report.bad_characters += len(missing)
+        if missing:
+            codes = ", ".join(f"{c} (U+{ord(c):04X})" for c in dict.fromkeys(missing))
+            self.report.warnings.append(f"No font on this computer has {codes[:200]}: replaced by '?' in '{string[:30]}'")
+        width = sum(g.advance for _, glyphs in found for g in glyphs) * st.size / 1000.0
+        x -= {"start": 0.0, "middle": width / 2, "end": width}.get(st.anchor, 0.0)
+        ops = [*self._alpha(st, True, False), self._paint(st, "fill", text=True), "BT"]
+        cursor = x
+        for face, glyphs in found:
+            ops.append(f"/{self.page.embed(face, glyphs)} 1 Tf")
+            plain = all(not g.dx and not g.dy and abs(g.advance - face.advance(face.font.getGlyphName(g.gid))) < 1e-6 for g in glyphs)
+            for part in ([glyphs] if plain else [[g] for g in glyphs]):                  # a joined or stacked letter is placed by itself
+                shift, rise = (0.0, 0.0) if plain else (part[0].dx * st.size / 1000.0, part[0].dy * st.size / 1000.0)
+                ops += [f"{W._num(st.size)} 0 0 {W._num(-st.size)} {W._num(cursor + shift)} {W._num(y - rise)} Tm", "<" + "".join(f"{g.gid:04X}" for g in part) + "> Tj"]
+                cursor += sum(g.advance for g in part) * st.size / 1000.0
+        self.page.emit(*ops, "ET")
+        self._grow([apply(ctm, px, py) for px in (x, x + width) for py in (y - st.size * 0.8, y + st.size * 0.25)])
+        return True
+
     # -- pictures -----------------------------------------------------------------------------------------------------------
     def _image(self, el: ET.Element, style: Style, ctm: Matrix) -> None:
         href = el.get("href") or el.get("{http://www.w3.org/1999/xlink}href") or ""
-        hit = re.fullmatch(r"data:image/png;base64,([A-Za-z0-9+/=\s]+)", href)
+        hit = re.fullmatch(r"data:image/(png|jpe?g);base64,([A-Za-z0-9+/=\s]+)", href)
         if not hit:
-            raise SvgUnsupported("A picture on the sheet is not an embedded PNG")
+            raise SvgUnsupported("A picture on the sheet is not an embedded PNG or JPEG")
         try:
-            data = base64.b64decode(hit.group(1), validate=False)
+            data = base64.b64decode(hit.group(2), validate=False)
         except (binascii.Error, ValueError) as exc:
             raise SvgUnsupported("A picture on the sheet is not valid base64") from exc
         x, y, w, h = (_length(el.get(k)) for k in ("x", "y", "width", "height"))
         if w <= 0 or h <= 0:
             return
-        pic = W.decode_png(data)
+        if hit.group(1) != "png":
+            jpeg = W.Jpeg(data)
+            decoded = jpeg.pixels() if self.options.colour_mode != "colour" and jpeg.channels == 3 else None
+            if decoded is None:                                                         # carried as it is, whatever its resolution: decoding and packing it again would lose quality
+                if self.options.colour_mode != "colour" and jpeg.channels == 3:
+                    self.report.warnings.append("A JPEG picture was kept in colour (turning it grey needs OpenCV)")
+                name = self.page.image(self.page.doc.jpeg(jpeg))
+                self.report.pictures += 1
+                self._grow([apply(ctm, x, y), apply(ctm, x + w, y + h)])
+                self.page.emit(f"{W._num(w)} 0 0 {W._num(-h)} {W._num(x)} {W._num(y + h)} cm", f"/{name} Do")
+                return
+            pic = decoded
+        else:
+            pic = W.decode_png(data)
         mm_w = abs(w * math.hypot(ctm[0], ctm[1]))
         dpi = pic.width / (mm_w / 25.4) if mm_w else 0
         cap = self.options.max_dpi
@@ -559,7 +603,7 @@ class Painter:
                 self.report.warnings.append("A picture was kept at full resolution (reducing it needs numpy)")
         if self.options.colour_mode != "colour":
             pic = W.grey_picture(pic)
-        name = self.page.image(self.page.doc.picture(pic, hit.group(1)[:64] + str(self.options.colour_mode) + str(pic.width)))
+        name = self.page.image(self.page.doc.picture(pic, hit.group(2)[:64] + str(self.options.colour_mode) + str(pic.width)))
         self.report.pictures += 1
         self._grow([apply(ctm, x, y), apply(ctm, x + w, y + h)])
         self.page.emit(f"{W._num(w)} 0 0 {W._num(-h)} {W._num(x)} {W._num(y + h)} cm", f"/{name} Do")

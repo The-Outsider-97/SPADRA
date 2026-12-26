@@ -1,12 +1,12 @@
 # SPADRA library
 
-Parametric profiles, models and textures for doors and windows, plus a showcase project that uses all of them.
+Parametric profiles, models and textures for doors and windows, a showcase project that uses them, five household appliances, and the Horrah temple column and dome tip.
 Every profile was made with the **Profiler** and every model with the **Modeller** (the same operations a person has in those apps), so each file opens there with its parameters, dimensions and constraints intact. Only the textures are images.
 
 ```
 library/
   profiles/            12 Profiler sketches (.sdrw)   frames, grid bars; handles/ holds the 4 handle outlines
-  models/              7 Modeller models (.sgeo)      door panels, door handles, window handles
+  models/              15 Modeller models (.sgeo)     door panels, door handles, window handles, appliances, a car, a column, a dome tip
   textures/            5 seamless PNGs + textures.json
   scene/               Library showcase.spadra, plus the sized panels/handles it uses
   screenshots/         SPADRA screenshots of every file and of the scene
@@ -35,7 +35,30 @@ library/
 | Handle outlines | lever, knob section, window lever, cockspur | see `library.json` |
 | Textures | wood, concrete, stucco, cement, brick | tile size in `textures/textures.json` |
 
-All 12 profiles are **fully constrained** (Check Profile: 0 degrees of freedom, suitable for extrude). Changing a value in the Profiler's Parameters tab re-solves the sketch. All 7 models stay **closed solids** when their Width, Height or Thickness is changed.
+All 12 profiles are **fully constrained** (Check Profile: 0 degrees of freedom, suitable for extrude). Changing a value in the Profiler's Parameters tab re-solves the sketch. All 7 door and window models stay **closed solids** when their Width, Height or Thickness is changed.
+
+## Vehicles
+
+| Model | Size (mm) |
+|---|---|
+| Car - Polestar 3 | 4900 long, 1968 wide (2120 with mirrors), 1614 high; wheelbase 2985 |
+
+Built by `build_vehicles.py` as closed meshes, one object per part (body, glass, wheels, lights, mirrors), following Polestar's published dimensions and photos. No logos or lettering. The front faces -y and the car stands on z = 0, so it can be placed straight on a drive or in a garage. Preview: `screenshots/polestar3.png`.
+
+## Appliances
+
+Real Samsung products at their published net sizes (W x H x D, mm). The front faces -Y and each stands on Z = 0. Sizes are fixed (no parameters).
+
+| File in `models/` | Product | Size |
+|---|---|---|
+| Fridge - Samsung RF48A4010B4 French door | RF48A4010B4/TC | 833 x 1793 x 740 |
+| Washer - Samsung WW10DB7U34GW 10kg | WW10DB7U34GWTC | 600 x 850 x 595 |
+| Dryer - Samsung DV90BB7440GE 9kg | DV90BB7440GETC | 600 x 850 x 600 |
+| Microwave - Samsung MS23K3515AS 23L | MS23K3515AS/TC | 489 x 275 x 374 |
+| Air conditioner - Samsung WindFree wall unit | indoor unit, AR12TXCAAWK size | 889 x 299 x 215 |
+
+The look follows the product photos. There are no logos or lettering, the micro-holes of the air conditioner are a readable subset, and only the outside is
+modelled. The air conditioner's outdoor unit is not included. Raise the indoor unit to at least 1.8 m after inserting it.
 
 ## How to use
 
@@ -54,7 +77,9 @@ python -m applications.SPADRA.library.build_library    # profiles, models, textu
 python -m applications.SPADRA.library.build_scene      # the showcase project
 ```
 
-Sources: `_profile_kit.py` (outline builder with driving dimensions), `build_profiles.py`, `build_models.py`, `build_textures.py`, `build_scene.py`.
+**Horrah temple** (`build_horrah.py`): `Column - Horrah Ionic-Doric` (Ionic base and volutes, Doric fluted shaft and echinus; Height 3450, Diameter 390) and `Dome tip - Horrah finial` (gilded; Height 880). Both stay closed solids when resized.
+
+Sources: `build_horrah.py`, `_profile_kit.py` (outline builder with driving dimensions), `build_profiles.py`, `build_models.py`, `build_textures.py`, `build_scene.py`.
 Tests: `python -m unittest applications.SPADRA.tests.test_library`.
 
 ## Limitations (honest list)

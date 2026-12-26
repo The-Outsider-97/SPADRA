@@ -124,6 +124,24 @@ class Hostile(ServerCase):
         self.assertEqual((status, out["error"]["code"]), (409, "conflict"))
         self.assertEqual(len(a.get("/api/scene")["objects"]), 2)
 
+    def test_two_copies_in_one_browser_do_not_sign_each_other_out(self):
+        with tempfile.TemporaryDirectory() as d:
+            other, _ = build_server(Settings(port=0, max_request_bytes=1 << 20, undo_depth=5, max_scene_vertices=1000, recent_projects=5, data_dir=Path(d) / "data", config_path=Path(d) / "none.yaml"),
+                                    "u" * 43, root=None)
+            thread = threading.Thread(target=other.serve_forever, daemon=True)
+            thread.start()
+            try:
+                conn = http.client.HTTPConnection("127.0.0.1", other.port)
+                conn.request("GET", f"/?token={'u' * 43}")
+                second = conn.getresponse()
+                second.read()
+                jar = dict(c.split("=", 1) for c in (self.api.cookie, second.getheader("Set-Cookie").split(";")[0]))        # a browser keeps one value per name for the whole computer
+                self.assertEqual(len(jar), 2)
+                self.api.cookie = "; ".join(f"{k}={v}" for k, v in jar.items())
+                self.assertEqual(self.api.get("/api/project/properties")["name"], "Secure")
+            finally:
+                other.shutdown(); other.server_close(); thread.join(5)
+
     def test_no_stack_traces_or_server_paths_leak_in_errors(self):
         status, out = self.send("POST", "/api/command", json.dumps({"op": "model.add_wall", "params": {"start": "x", "end": [1, 1], "level": self.level}}).encode())
         text = json.dumps(out)

@@ -5,7 +5,7 @@
  *  set (v = n x u). ``yaw`` and ``pitch`` are the camera angles that give that view (see math3d.ts: yaw turns about +Z, pitch lifts the camera above the horizon).
  *
  *  Top and Bottom need the camera straight overhead or underneath. The 3D view stops 0.02 rad short of that so its free orbit never reaches the pole;
- *  Modeller, which has to show an axis view exactly, passes ``Math.PI / 2``. No DOM here, so tests_ts/view_presets.test.ts drives it directly. */
+ *  Modeller, which has to show an axis view exactly, passes ``Math.PI / 2``. No DOM here, so tests_ts/modeller_view.test.ts drives it directly. */
 import { HOME_VIEW, type Camera, type Pt3 } from "./math3d.js";
 
 export type ViewId = "front" | "back" | "right" | "left" | "top" | "bottom";

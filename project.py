@@ -57,6 +57,7 @@ from . import reports as RP
 from . import sheetviews as SV
 from . import sheetlayout as SL
 from . import quantities as Q
+from .utils import process_lock as PL
 from .utils.spadra_errors import BackupDamaged
 from .utils.spadra_helpers import MM_PER, SUFFIX, UNITS, now_iso as _now, sha256_hex, slug
 from . import structural as ST
@@ -95,8 +96,14 @@ BACKUP_DIR = ".backups"                         # inside the project folder; ``o
 BACKUPS_KEPT = 5
 AUTOSAVE_MARKER = "autosave.json"                # written last, like a backup's: an autosave folder without it was interrupted and is ignored
 AUTOSAVES_KEPT = 2                               # per project: the newest complete one and the one before it
+AUTOSAVE_OWNER = "owner.txt"                      # written first: which running SPADRA the folder belongs to (see ``utils/process_lock.py``), so another one leaves it alone
+SAVING_DIR = ".saving"                          # inside the project folder: the next version, written whole before any file of the current one is replaced
+SAVING_MARKER = "save.json"                     # written last in it: the save is complete and only has to be moved into place
+SAVE_LOCK = ".save.lock"
+SAVE_LOCK_SECONDS = 15.0
 BACKUP_MARKER = "backup.json"                   # written last: a backup folder without it was interrupted and is ignored
 _BACKUP_ID = re.compile(r"^\d{8}T\d{6}Z-r\d{1,9}(-\d{1,3})?$")
+_PROJECT_ID = re.compile(r"^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,79}$")
 NO_DRAWING = ("3d", "schedule")                 # view kinds that have no SDRW document of their own
 MAX_COORD = 1.0e9                              # drawing units; anything larger is a typo, not a building
 MAX_POINTS = 10_000
@@ -153,6 +160,45 @@ class Undo:
     assets: tuple[dict, dict] | None = None  # byte strings are immutable and shared with the project
 
 
+class AutosaveOwner:
+    """This running SPADRA, as the owner of the recovery copies it writes. It holds a lock for as long as the process lives, which is how another one knows the copies are in use."""
+
+    def __init__(self, base: Path | str) -> None:
+        self.id = new_id()
+        self._path = _owner_lock(Path(base), self.id)
+        self._path.parent.mkdir(parents=True, exist_ok=True)
+        self._lock = PL.hold(self._path) if PL.available() else None
+
+    def release(self) -> None:
+        if self._lock is not None:
+            self._lock.release()
+            self._lock = None
+            self._path.unlink(missing_ok=True)
+
+
+def _owner_lock(base: Path, owner: str) -> Path:
+    return base / ".owners" / f"{owner}.lock"
+
+
+def _autosave_owner(folder: Path) -> str | None:
+    try:
+        owner = (folder / AUTOSAVE_OWNER).read_text(encoding="ascii").strip()
+    except (OSError, ValueError):
+        return None
+    return owner if re.fullmatch(r"[A-Za-z0-9-]{1,80}", owner) else None
+
+
+def _autosave_in_use(base: Path, folder: Path) -> bool:
+    """Whether the SPADRA that wrote this copy is still running. A folder without an owner is one that another process is creating this very moment, or an old one."""
+    owner = _autosave_owner(folder)
+    if owner is None:
+        try:
+            return not (folder / AUTOSAVE_MARKER).is_file() and datetime.now(timezone.utc).timestamp() - folder.stat().st_mtime < 60
+        except OSError:
+            return False
+    return PL.available() and PL.is_held(_owner_lock(base, owner))
+
+
 @dataclass
 class Project:
     root: Path | None
@@ -171,6 +217,7 @@ class Project:
     snapshots: dict[str, bytes] = field(default_factory=dict, repr=False)  # the pictures of 3D snapshots placed on sheets (PNG, by viewport id), written to snapshots/ on save
     _cache: dict = field(default_factory=dict, repr=False)                  # derived data keyed by revision (cleared whenever the revision moves)
     _saved_manifest_hash: str | None = field(default=None, repr=False)        # disk version this session may safely replace
+    _prepared_manifest_hash: str | None = field(default=None, repr=False)     # and the one it last prepared itself, when moving it into place failed half way
     observers: list = field(default_factory=list, repr=False)               # called with a plain event dict after a command, undo or redo (history recording); never copied to a scratch project
     provenance: Any = field(default=None, repr=False)                       # the application's history recorder, when one is attached (see provenance_bridge.py)
     _prov_id: str | None = field(default=None, repr=False)                  # the project id the history ledger was last written under (differs from the id after Save As)
@@ -204,22 +251,34 @@ class Project:
     def open(cls, folder: Path | str, *, undo_depth: int = 100) -> "Project":
         import json
         root = Path(folder)
+        finished = cls._settle_interrupted_save(root)
         manifest_path = root / "project.json"
+
+        def damaged(reason: str) -> BadRequest:
+            """The project's own list of files is unusable: say so, with the complete earlier versions that can be opened instead."""
+            backups = cls.list_backups(root)
+            return BadRequest(reason, hint="Open one of its backups instead" if backups else "No backup of it was found in its .backups folder", details={"path": str(root), "damaged": "project.json", "backups": backups})
         if not manifest_path.is_file():
+            if cls.list_backups(root):
+                raise damaged(f"{root} has no project.json")
             raise NotFound(f"{root} is not a SPADRA project (no project.json)")
         try:
             manifest_bytes = manifest_path.read_bytes()
             manifest = json.loads(manifest_bytes)
         except (OSError, ValueError) as exc:
-            raise BadRequest(f"project.json cannot be read: {exc}") from exc
+            raise damaged(f"project.json cannot be read: {exc}") from exc
         if not isinstance(manifest, dict) or manifest.get("format") != PROJECT_FORMAT:
-            raise BadRequest("project.json is not a SPADRA project manifest")
+            raise damaged("project.json is not a SPADRA project manifest")
+        if isinstance(manifest.get("version", 0), bool) or not isinstance(manifest.get("version", 0), int):
+            raise damaged("project.json is damaged: 'version' is not a number")
         if int(manifest.get("version", 0)) > PROJECT_VERSION:
             raise BadRequest(f"This project was saved by a newer SPADRA (format {manifest.get('version')}); this version reads up to {PROJECT_VERSION}")
-        for key in ("id", "name", "unit", "levels", "views", "sheets"):
+        for key, kind in (("id", str), ("name", str), ("unit", str), ("levels", list), ("views", list), ("sheets", list)):
             if key not in manifest:
-                raise BadRequest(f"project.json is missing '{key}'")
-        warnings: list[str] = []
+                raise damaged(f"project.json is missing '{key}'")
+            if not isinstance(manifest[key], kind) or (kind is list and not all(isinstance(i, dict) for i in manifest[key])):
+                raise damaged(f"project.json is damaged: '{key}' is not what a project holds")
+        warnings: list[str] = [finished] if finished else []
         manifest.setdefault("reports", [])                          # projects saved before reports existed
         manifest.setdefault("panel_assets", {})                     # projects saved before custom panels existed
         files = manifest.get("files") or {}
@@ -272,55 +331,100 @@ class Project:
             raise Conflict(f"{target} already holds a project; choose another name", hint="SPADRA never overwrites another project")
         if target.suffix != SUFFIX:
             raise BadRequest(f"A project folder name must end in {SUFFIX}")
-        manifest_path = target / "project.json"
-        if target == self.root and manifest_path.is_file():
-            # A second SPADRA process (or an external editor) may have saved a
-            # newer project since this session opened it. Do not overwrite it.
-            if self._saved_manifest_hash is None or sha256_hex(manifest_path.read_bytes()) != self._saved_manifest_hash:
-                raise Conflict("This project changed on disk since it was opened or last saved",
-                               hint="Open the newer project or use Save As to keep both revisions")
+        fresh = not target.exists()
         try:
             (target / "drawings").mkdir(parents=True, exist_ok=True)
         except OSError as exc:
             from ..tools.errors import classify_oserror
             raise classify_oserror(exc, "save the project") from exc
+        try:
+            with self._saving(target):
+                return self._save(target)
+        except BaseException:
+            if fresh and not (target / "project.json").exists():
+                shutil.rmtree(target, ignore_errors=True)                     # a folder that never became a project must not block the next try under the same name
+            raise
+
+    @staticmethod
+    @contextmanager
+    def _saving(target: Path):
+        """One process at a time writes a project folder. Without ``portalocker`` the check of the manifest's hash is the only protection, as it was before."""
+        if not PL.available():
+            yield
+            return
+        try:
+            with PL.process_lock(target / SAVE_LOCK, SAVE_LOCK_SECONDS):
+                yield
+        except PL.LockBusy as exc:
+            raise Conflict("Another SPADRA window is saving this project", hint="Wait a moment and save again") from exc
+
+    def _save(self, target: Path) -> dict[str, Any]:
+        manifest_path = target / "project.json"
+        if (target / SAVING_DIR).is_dir():
+            self._settle_saving(target)
+            shutil.rmtree(target / SAVING_DIR, ignore_errors=True)           # one too damaged to complete: this save replaces it
+        if target == self.root and manifest_path.is_file():
+            # A second SPADRA process (or an external editor) may have saved a
+            # newer project since this session opened it. Do not overwrite it.
+            if self._saved_manifest_hash is None or sha256_hex(manifest_path.read_bytes()) not in (self._saved_manifest_hash, self._prepared_manifest_hash):
+                raise Conflict("This project changed on disk since it was opened or last saved",
+                               hint="Open the newer project or use Save As to keep both revisions")
         backup, backup_warning = None, None
-        if target == self.root and (target / "project.json").is_file():       # saving over what is on disk: keep the previous version first
+        if target == self.root and manifest_path.is_file():                  # saving over what is on disk: keep the previous version first
             try:
                 backup = self._backup(target, self.backups_kept)
-            except (OSError, ValueError) as exc:
+            except (OSError, ValueError, StorageError) as exc:
                 backup_warning = f"The previous version could not be backed up ({exc}); the project was saved anyway"
-        files: dict[str, Any] = {}
-        pairs: list[tuple[str, Any]] = [("model.sgeo", self.model)] + [(f"drawings/{k}.sdrw", d) for k, d in self.drawings.items() if k in {v["id"] for v in self.manifest["views"]}]
-        for rel, doc in pairs:
-            # The document serialises itself (verified package, exact bytes); the file is written through the tools layer, which falls back to
-            # writing in place where Windows refuses to rename inside a redirected folder (WinError 17), as SPlanner and SciCal rely on.
-            revision = doc.revision
-            data = doc.dumps()
-            atomic_write(target / rel, data)
-            files[rel] = {"sha256": sha256_hex(data), "revision": revision}
-        listed = {f"reports/{e['id']}.sldc": e for e in self.manifest["reports"]}
-        if listed:
-            (target / "reports").mkdir(exist_ok=True)
-        for rel, entry in listed.items():
-            data = self.reports[entry["id"]]
-            atomic_write(target / rel, data)
-            files[rel] = {"sha256": sha256_hex(data), "revision": entry["revision"]}
-        placed = {f"snapshots/{vp['id']}.png": vp for sheet in self.manifest["sheets"] for vp in sheet.get("viewports", []) if SV.kind_of(vp) == "snapshot"}
-        if placed:
-            (target / "snapshots").mkdir(exist_ok=True)
-        for rel, vp in placed.items():
-            data = self.snapshots[vp["id"]]
-            atomic_write(target / rel, data)
-            files[rel] = {"sha256": sha256_hex(data), "revision": self.revision}
-        self.manifest["files"] = files
-        self.manifest["modified"] = _now()
-        if self.provenance is not None:                              # the history is copied beside the project and its chain head recorded in the manifest
-            entry = self.provenance.snapshot_for_save(self, target)
-            if entry is not None:
-                self.manifest["provenance"] = entry
-        atomic_write_json(target / "project.json", self.manifest)
-        self._saved_manifest_hash = sha256_hex((target / "project.json").read_bytes())
+        # The whole new version is written into ``.saving`` first and the files of the current one are replaced only once it is complete. A full disk or a crash before that leaves the
+        # current version untouched; a crash after it is finished by whoever opens or saves the folder next (``_settle_saving``).
+        staging = target / SAVING_DIR
+        staged: dict[str, str] = {}
+        previous = {k: self.manifest.get(k) for k in ("files", "modified", "provenance")}
+
+        def stage(rel: str, data: bytes) -> str:
+            digest = sha256_hex(data)
+            atomic_write(staging / rel, data)
+            staged[rel] = digest
+            return digest
+        try:
+            staging.mkdir(exist_ok=True)
+            files: dict[str, Any] = {}
+            pairs: list[tuple[str, Any]] = [("model.sgeo", self.model)] + [(f"drawings/{k}.sdrw", d) for k, d in self.drawings.items() if k in {v["id"] for v in self.manifest["views"]}]
+            for rel, doc in pairs:
+                # The document serialises itself (verified package, exact bytes); the file is written through the tools layer, which falls back to
+                # writing in place where Windows refuses to rename inside a redirected folder (WinError 17), as SPlanner and SciCal rely on.
+                revision = doc.revision
+                files[rel] = {"sha256": stage(rel, doc.dumps()), "revision": revision}
+            listed = {f"reports/{e['id']}.sldc": e for e in self.manifest["reports"]}
+            for rel, entry in listed.items():
+                files[rel] = {"sha256": stage(rel, self.reports[entry["id"]]), "revision": entry["revision"]}
+            placed = {f"snapshots/{vp['id']}.png": vp for sheet in self.manifest["sheets"] for vp in sheet.get("viewports", []) if SV.kind_of(vp) == "snapshot"}
+            for rel, vp in placed.items():
+                files[rel] = {"sha256": stage(rel, self.snapshots[vp["id"]]), "revision": self.revision}
+            self.manifest["files"] = files
+            self.manifest["modified"] = _now()
+            if self.provenance is not None:                              # the history is copied beside the project and its chain head recorded in the manifest
+                entry = self.provenance.snapshot_for_save(self, target, into=staging)
+                if entry is not None:
+                    self.manifest["provenance"] = entry
+                    staged[entry["file"]] = sha256_hex((staging / entry["file"]).read_bytes())
+            atomic_write_json(staging / "project.json", self.manifest)
+            prepared = staged["project.json"] = sha256_hex((staging / "project.json").read_bytes())
+            atomic_write_json(staging / SAVING_MARKER, {"files": staged, "revision": self.revision})
+        except BaseException as exc:
+            shutil.rmtree(staging, ignore_errors=True)
+            for key, value in previous.items():
+                if value is None:
+                    self.manifest.pop(key, None)
+                else:
+                    self.manifest[key] = value
+            if isinstance(exc, OSError):
+                from ..tools.errors import classify_oserror
+                raise classify_oserror(exc, "save the project") from exc
+            raise
+        self._prepared_manifest_hash = prepared
+        self._settle_saving(target)
+        self._saved_manifest_hash = prepared
         for old in (target / "reports").glob("*.sldc") if (target / "reports").is_dir() else ():          # a deleted report's file goes once the manifest no longer lists it
             if f"reports/{old.name}" not in listed:
                 old.unlink(missing_ok=True)
@@ -329,6 +433,36 @@ class Project:
                 old.unlink(missing_ok=True)
         self.root, self.dirty = target, False
         return {"path": str(target), "files": sorted(files), "revision": self.revision, "backup": backup, "backup_warning": backup_warning}
+
+    @classmethod
+    def _settle_interrupted_save(cls, root: Path) -> str | None:
+        """Called when a folder is opened: finish or discard a save that never reached its end. Returns what a person should know, if anything."""
+        if not (root / SAVING_DIR).is_dir():
+            return None
+        with cls._saving(root):                                              # waits for a save another window is in the middle of
+            return cls._settle_saving(root) if (root / SAVING_DIR).is_dir() else None
+
+    @staticmethod
+    def _settle_saving(root: Path) -> str | None:
+        """Move a complete prepared version into place, the manifest last, or discard one that was never completed. Safe to repeat: a crash in the middle is finished by the next call."""
+        staging = root / SAVING_DIR
+        try:
+            wanted: dict[str, str] = json.loads((staging / SAVING_MARKER).read_text(encoding="utf-8"))["files"]
+        except (OSError, ValueError, KeyError, TypeError):                    # no readable marker: it stopped while still being written, and nothing is moved before the marker is read back
+            shutil.rmtree(staging, ignore_errors=True)
+            return "A save was interrupted before it was complete. This is the version from the save before it."
+
+        def matches(path: Path, digest: str) -> bool:
+            return path.is_file() and sha256_hex(path.read_bytes()) == digest
+        waiting = [rel for rel, digest in wanted.items() if matches(staging / rel, digest)]
+        lost = [rel for rel, digest in wanted.items() if rel not in waiting and not matches(root / rel, digest)]
+        if lost:
+            return f"A save was interrupted and {', '.join(sorted(lost))} of it is damaged, so it was not completed. The version before it is in this project's backups."
+        for rel in sorted(waiting, key=lambda r: r == "project.json"):
+            (root / rel).parent.mkdir(parents=True, exist_ok=True)
+            atomic_write(root / rel, (staging / rel).read_bytes())
+        shutil.rmtree(staging, ignore_errors=True)
+        return "A save that had been interrupted was completed."
 
     # ------------------------------------------------------------------------------------------------------------- backups
     @staticmethod
@@ -344,6 +478,18 @@ class Project:
             n += 1
             name = f"{base}-{n}"
         folder = root / BACKUP_DIR / name
+        try:
+            Project._copy_backup(root, folder, manifest)
+        except BaseException:
+            shutil.rmtree(folder, ignore_errors=True)                         # half a copy is no backup and only takes room
+            raise
+        kept = Project.list_backups(root)
+        for old in kept[keep:]:
+            shutil.rmtree(root / BACKUP_DIR / old["id"], ignore_errors=True)
+        return name
+
+    @staticmethod
+    def _copy_backup(root: Path, folder: Path, manifest: Mapping[str, Any]) -> None:
         (folder / "drawings").mkdir(parents=True)
         copied: dict[str, str] = {}
         (folder / "reports").mkdir()
@@ -355,10 +501,6 @@ class Project:
             atomic_write(folder / rel, data)
             copied[rel] = sha256_hex(data)
         atomic_write_json(folder / BACKUP_MARKER, {"created": _now(), "name": manifest.get("name"), "revision": manifest.get("revision", 0), "files": copied})
-        kept = Project.list_backups(root)
-        for old in kept[keep:]:
-            shutil.rmtree(root / BACKUP_DIR / old["id"], ignore_errors=True)
-        return name
 
     @staticmethod
     def list_backups(root: Path | str | None) -> list[dict[str, Any]]:
@@ -409,24 +551,55 @@ class Project:
         return project
 
     # ------------------------------------------------------------------------------------------------------------- autosave (unsaved work)
-    def autosave(self, base: Path | str) -> dict[str, Any] | None:
+    def autosave(self, base: Path | str, owner: "AutosaveOwner | None" = None) -> dict[str, Any] | None:
         """Write a recovery copy of the *open* project (unsaved changes included) under ``base/<project id>/``. A cheap no-op when nothing changed since the last one. It never touches
         the project's own folder, its saved-state, its ``dirty`` flag, its revision or its undo history, so a crash loses at most the work since the last autosave. A copy is a complete
         project folder; its marker, with the hash of every file, is written last, so an interrupted write is ignored rather than opened, and the previous complete copy stays until the
-        new one is complete. The provenance history is not copied (it is kept beside the project on a real save)."""
+        new one is complete. The provenance history is not copied (it is kept beside the project on a real save).
+
+        ``owner`` names the running SPADRA: only copies of this one, or of one that is no longer running, are ever removed here."""
         if not self.dirty or getattr(self, "_autosaved_revision", None) == self.revision:
             return None
         manifest = _clone(self.manifest)
         project_id = str(manifest["id"])
         stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
         root = Path(base) / project_id
-        name, n = f"{stamp}-r{self.revision}", 1
-        first = name
-        while (root / name).exists():
-            n += 1
-            name = f"{first}-{n}"
+        first = name = f"{stamp}-r{self.revision}"
+        n = 1
+        try:
+            root.mkdir(parents=True, exist_ok=True)
+            while True:
+                try:
+                    (root / name).mkdir()                                     # creating it is the claim: two windows can pick the same name in the same second
+                    break
+                except FileExistsError:
+                    n += 1
+                    name = f"{first}-{n}"
+        except OSError as exc:
+            from ..tools.errors import classify_oserror
+            raise classify_oserror(exc, "write a recovery copy") from exc
         folder = root / name
-        (folder / "drawings").mkdir(parents=True)
+        try:
+            self._write_autosave(folder, manifest, project_id, owner)
+        except BaseException as exc:
+            shutil.rmtree(folder, ignore_errors=True)                         # on a full disk a new half copy every minute would make it worse; the last complete one stays
+            if isinstance(exc, OSError):
+                from ..tools.errors import classify_oserror
+                raise classify_oserror(exc, "write a recovery copy") from exc
+            raise
+        self._autosaved_revision = self.revision
+        mine = [a for a in Project.list_autosaves(base, project_id) if not a["in_use"] or (owner is not None and a["owner"] == owner.id)]
+        for old in mine[AUTOSAVES_KEPT:]:
+            shutil.rmtree(root / old["id"], ignore_errors=True)
+        for leftover in root.iterdir():                                       # folders whose marker never came (a crash while writing)
+            if leftover != folder and leftover.is_dir() and not (leftover / AUTOSAVE_MARKER).is_file() and not _autosave_in_use(Path(base), leftover):
+                shutil.rmtree(leftover, ignore_errors=True)
+        return {"id": name, "project": project_id, "revision": self.revision, "path": str(folder)}
+
+    def _write_autosave(self, folder: Path, manifest: dict[str, Any], project_id: str, owner: "AutosaveOwner | None") -> None:
+        if owner is not None:
+            (folder / AUTOSAVE_OWNER).write_text(owner.id, encoding="ascii")
+        (folder / "drawings").mkdir()
         files: dict[str, Any] = {}
         pairs: list[tuple[str, Any]] = [("model.sgeo", self.model)] + [(f"drawings/{k}.sdrw", d) for k, d in self.drawings.items() if k in {v["id"] for v in manifest["views"]}]
         for rel, doc in pairs:
@@ -451,13 +624,6 @@ class Project:
         hashes = {rel: sha256_hex((folder / rel).read_bytes()) for rel in ["project.json", *files]}
         atomic_write_json(folder / AUTOSAVE_MARKER, {"created": _now(), "name": manifest.get("name"), "revision": self.revision, "project": project_id,
                                                      "origin": str(self.root) if self.root is not None else None, "files": hashes})
-        self._autosaved_revision = self.revision
-        for old in Project.list_autosaves(base, project_id)[AUTOSAVES_KEPT:]:
-            shutil.rmtree(root / old["id"], ignore_errors=True)
-        for leftover in root.iterdir():                                       # folders whose marker never came (a crash while writing)
-            if leftover != folder and leftover.is_dir() and not (leftover / AUTOSAVE_MARKER).is_file():
-                shutil.rmtree(leftover, ignore_errors=True)
-        return {"id": name, "project": project_id, "revision": self.revision, "path": str(folder)}
 
     @staticmethod
     def list_autosaves(base: Path | str, project_id: str | None = None) -> list[dict[str, Any]]:
@@ -475,7 +641,7 @@ class Project:
                 try:
                     info = json.loads((folder / AUTOSAVE_MARKER).read_text(encoding="utf-8"))
                     out.append({"id": folder.name, "project": project_dir.name, "created": str(info["created"]), "name": str(info.get("name", "")), "revision": int(info.get("revision", 0)),
-                                "origin": info.get("origin"), "bytes": sum(f.stat().st_size for f in folder.rglob("*") if f.is_file())})
+                                "owner": _autosave_owner(folder), "in_use": _autosave_in_use(root, folder), "origin": info.get("origin"), "bytes": sum(f.stat().st_size for f in folder.rglob("*") if f.is_file())})
                 except (OSError, ValueError, KeyError, TypeError):
                     continue
         return sorted(out, key=lambda b: (b["created"], b["id"]), reverse=True)
@@ -484,7 +650,7 @@ class Project:
     def recover_autosave(cls, base: Path | str, project_id: str, autosave_id: str, *, undo_depth: int = 100) -> "Project":
         """Open an autosave as a new, unsaved project: a copy with a new id, never saved over the project it came from. Every file is checked against the hash recorded when it was
         written; one that does not match is refused (``BackupDamaged``) rather than opened."""
-        if not _BACKUP_ID.match(str(autosave_id)) or not re.fullmatch(r"[A-Za-z0-9_.-]{1,80}", str(project_id)):
+        if not _BACKUP_ID.match(str(autosave_id)) or not _PROJECT_ID.match(str(project_id)):
             raise BadRequest("That is not an autosave name")
         folder = Path(base) / project_id / autosave_id
         marker = folder / AUTOSAVE_MARKER
@@ -509,13 +675,25 @@ class Project:
         return project
 
     @staticmethod
-    def discard_autosaves(base: Path | str, project_id: str) -> int:
-        """Remove every autosave of one project (after a real save, or when the person chooses to throw them away); returns how many were removed."""
-        if not re.fullmatch(r"[A-Za-z0-9_.-]{1,80}", str(project_id)):
+    def discard_autosaves(base: Path | str, project_id: str, owner: "AutosaveOwner | None" = None) -> int:
+        """Remove the autosaves of one project (after a real save, or when the person chooses to). Those another running SPADRA is still writing stay: its unsaved work is not ours to
+        throw away. Returns how many complete copies were removed."""
+        if not _PROJECT_ID.match(str(project_id)):                            # never "." or "..": those would name the folder itself or the whole data folder
             raise BadRequest("That is not a project id")
-        n = len(Project.list_autosaves(base, project_id))
-        shutil.rmtree(Path(base) / project_id, ignore_errors=True)
-        return n
+        root = Path(base) / project_id
+        if not root.is_dir():
+            return 0
+        removed = 0
+        for folder in list(root.iterdir()):
+            if not folder.is_dir() or (_autosave_in_use(Path(base), folder) and (owner is None or _autosave_owner(folder) != owner.id)):
+                continue
+            removed += _BACKUP_ID.match(folder.name) is not None and (folder / AUTOSAVE_MARKER).is_file()
+            shutil.rmtree(folder, ignore_errors=True)
+        try:
+            root.rmdir()                                                     # only when nothing is left in it
+        except OSError:
+            pass
+        return removed
 
     def save_as(self, folder: Path | str, name: str | None = None) -> dict[str, Any]:
         """Write a copy of the project to a new folder and continue working on the copy. The copy is a different project (new id, and the
@@ -631,7 +809,7 @@ class Project:
                 self._notify({"kind": "command.rejected", "op": op, "at": self.revision, "error": "Conflict", "message": f"stale revision: expected {expected_revision}, now {self.revision}", "raw_params": params})
             raise Conflict(f"The project changed (now revision {self.revision}; this change was made for {expected_revision})",
                            hint="Review the current project and try again")
-        run_params: Any = NUM.Tracked(params) if strict else params
+        run_params: Any = NUM.Tracked(params)
         key, label = handler.target(self, run_params)                   # type: ignore[attr-defined]
         doc = self.model if key == "model" else self.drawing(key.split(":", 1)[1])
         before = doc.copy(fresh_id=False)
@@ -702,7 +880,8 @@ class Project:
         self._cache.clear()
         if self.observers:
             self._notify({"kind": "command", "op": op, "label": label, "before": revision_before, "after": self.revision, "raw_params": params, "result": result})
-        return {"revision": self.revision, "result": result}
+        ignored = [] if strict else NUM.unread(run_params)                      # what strict mode would have refused: said, so a misspelt name is not taken for a change that was made
+        return {"revision": self.revision, "result": result, **({"ignored_parameters": ignored} if ignored else {})}
 
     @contextmanager
     def command_group(self, label: str, *, individual_undo: bool = False):
@@ -1545,7 +1724,7 @@ class Project:
                 issues.append(E.issue("error", label, f"{label}: {getattr(item, 'message', item)}", "documentation"))
         return {"revision": self.revision, "issues": issues, "ok": not any(i["severity"] == "error" for i in issues),
                 "counts": {sev: sum(1 for i in issues if i["severity"] == sev) for sev in ("error", "warning", "info")},
-                "scope": "Reference, hosting, parameter, association and document-validity checks, plus bounding-box clash candidates; this is not an engineering or code-compliance check.",
+                "scope": "Reference, hosting, parameter, association and document-validity checks, plus clashes between solids (bounding-box candidates where they cannot be measured); this is not an engineering or code-compliance check.",
                 "limitations": CK.LIMITATIONS}
 
 
@@ -2594,6 +2773,29 @@ class _Commands:
         notes = RS.on_delete(project, oid)                       # what followed it follows its parent now; nothing is deleted with it or left dangling
         E.remove(project, oid)
         return {"deleted": oid, "notes": notes}
+
+    @staticmethod
+    @command(_model_target("Delete elements"))
+    def model__delete_many(project: Project, p: dict[str, Any]) -> dict[str, Any]:
+        """Delete ``ids`` in one step, all or none. What goes with another element of the list anyway (a door with its wall) is not an error."""
+        ids = list(dict.fromkeys(_ids(p.get("ids"), "ids")))
+        for oid in ids:
+            if not E.alive(project, oid):
+                raise NotFound(f"Element {oid} does not exist")
+        hosted = project.manifest.get("reference_hosts", {})
+
+        def depth(oid: str) -> int:                             # an element hosted on a reference goes before its host, which cannot be deleted while it hosts something
+            n, seen = 0, set()
+            while oid in hosted and oid not in seen:
+                seen.add(oid)
+                oid, n = hosted[oid]["host"], n + 1
+            return n
+        notes: list[Any] = []
+        for oid in sorted(ids, key=depth, reverse=True):
+            if E.alive(project, oid):
+                notes += project._commands["model.delete"](project, {"id": oid}).get("notes") or []
+                hosted.pop(oid, None)                           # it no longer keeps its host from going
+        return {"deleted": ids, "notes": notes}
 
     # -- relationships: links, chains and groups -------------------------------------------------------------------------
     @staticmethod
@@ -4369,11 +4571,12 @@ class _Commands:
     @staticmethod
     @command(_model_target("Move viewports"))
     def sheet__move_viewports(project: Project, p: dict[str, Any]) -> dict[str, Any]:
-        """Move several viewports together by ``delta`` [dx, dy] mm (a group drag, an arrow key), optionally snapping the group's outline. Locked viewports stay where they are
-        and are listed in ``skipped``; the others move as one, so the arrangement between them is kept."""
+        """Move several viewports together by ``delta`` [dx, dy] mm (a group drag, an arrow key), optionally snapping the group's outline. ``name_element`` true moves the sheet's name
+        with them, so a gesture that holds both is one change and one Undo. Locked ones stay where they are and are listed in ``skipped`` (the name as ``@name``); the others move as
+        one, so the arrangement between them is kept."""
         sheet = _sheet(project, p.get("id"))
-        ids = p.get("viewports")
-        if not isinstance(ids, list) or not ids or not all(isinstance(i, str) for i in ids) or len(set(ids)) != len(ids):
+        ids, with_name = p.get("viewports", []), boolean(p.get("name_element", False), "name_element")
+        if not isinstance(ids, list) or not (ids or with_name) or not all(isinstance(i, str) for i in ids) or len(set(ids)) != len(ids):
             raise BadRequest("viewports must be a list of viewport ids")
         chosen = [_viewport(sheet, i) for i in ids]
         delta = p.get("delta")
@@ -4389,7 +4592,31 @@ class _Commands:
         for vp in moving:
             vp["x"], vp["y"] = round(vp["x"] + dx, 3), round(vp["y"] + dy, 3)
             vp["manual"] = True
-        return {"moved": [vp["id"] for vp in moving], "skipped": skipped, "delta": [round(dx, 3), round(dy, 3)]}
+        moved = [vp["id"] for vp in moving]
+        if with_name:
+            element = {**SV.NAME_DEFAULTS, **(sheet.get("name_element") or {})}
+            if element["locked"]:
+                skipped.append("@name")
+            else:
+                SH.set_name_element(sheet, {"dx": element["dx"] + dx, "dy": element["dy"] + dy}, SV.NAME_DEFAULTS)
+                moved.append("@name")
+        return {"moved": moved, "skipped": skipped, "delta": [round(dx, 3), round(dy, 3)]}
+
+    @staticmethod
+    @command(_model_target("Edit viewports"))
+    def sheet__edit_viewports(project: Project, p: dict[str, Any]) -> dict[str, Any]:
+        """Several viewport edits as one change and one Undo: ``changes`` lists what ``sheet.set_viewport`` takes (``viewport``, ``key``, ``value``) or ``{"viewport", "remove": true}``.
+        If one is refused none is made."""
+        sheet = _sheet(project, p.get("id"))
+        changes = p.get("changes")
+        if not isinstance(changes, list) or not 1 <= len(changes) <= 500 or not all(isinstance(c, dict) for c in changes):
+            raise BadRequest("changes must be a list of 1 to 500 viewport edits")
+        for c in changes:
+            if boolean(c.get("remove", False), "remove"):
+                _Commands.sheet__remove_viewport(project, {"id": sheet["id"], "viewport": c.get("viewport")})
+            else:
+                _Commands.sheet__set_viewport(project, {**{k: v for k, v in c.items() if k != "remove"}, "id": sheet["id"]})
+        return {"edited": list(dict.fromkeys(c.get("viewport") for c in changes))}
 
     @staticmethod
     @command(_model_target("Align viewports"))

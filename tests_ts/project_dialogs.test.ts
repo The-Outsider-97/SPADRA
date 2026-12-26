@@ -123,3 +123,34 @@ test("recovery copies are written every minute but only while there are unsaved 
     (globalThis as any).window = originalWindow;
   }
 });
+
+test("work another running SPADRA is still writing is not offered as left behind", () => {
+  assert.deepEqual(offeredRecoveryCopies([copy({ id: "a", in_use: true }), copy({ id: "b", in_use: false })]).map((a) => a.id), ["b"]);
+});
+
+test("a refused open offers backups only when the server names a damaged project that has some", async () => {
+  const { damagedProject } = await import("../src/client/store.js");
+  const { ApiError } = await import("../../tools/web/src/api.js");
+  const details = { path: "C:/work/Hall.spadra", damaged: "project.json", backups: [{ id: "20261224T091500Z-r7", created: "2026-12-24T09:15:00Z", name: "Hall", revision: 7, bytes: 10 }] };
+  assert.equal(damagedProject(new ApiError(400, "bad_request", "damaged", "", details))?.path, details.path);
+  assert.equal(damagedProject(new ApiError(400, "bad_request", "damaged", "", { ...details, backups: [] })), null);
+  assert.equal(damagedProject(new ApiError(404, "not_found", "no such project")), null);
+  assert.equal(damagedProject(new Error("x")), null);
+});
+
+test("the recovery interval comes from the configuration and 0 turns it off", async () => {
+  const originalWindow = (globalThis as any).window;
+  const timers = new Map<number, number>();
+  let id = 0;
+  (globalThis as any).window = { localStorage: { getItem: () => null }, setInterval: (_: () => void, ms: number) => { timers.set(++id, ms); return id; }, clearInterval: (t: number) => { timers.delete(t); } };
+  try {
+    const { Store } = await import("../src/client/store.js");
+    const store = new Store();
+    store.boot = { recovery_copy_seconds: 20 } as any;
+    store.startRecoveryCopies();
+    assert.deepEqual([...timers.values()], [20_000]);
+    store.boot = { recovery_copy_seconds: 0 } as any;
+    store.startRecoveryCopies();
+    assert.deepEqual([...timers.values()], []);
+  } finally { (globalThis as any).window = originalWindow; }
+});

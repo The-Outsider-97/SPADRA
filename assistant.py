@@ -467,7 +467,7 @@ class Assistant:
         notes: list[dict[str, Any]] = []
         for n, step in enumerate(steps, 1):
             try:
-                res = scratch.execute(step["op"], copy.deepcopy(step["params"]))
+                res = scratch.execute(step["op"], copy.deepcopy(step["params"]), strict=True)      # a step an agent wrote never has a parameter dropped or a placement moved in silence
             except AppError as exc:
                 raise BadRequest(f"Step {n} ({step['op']}) would be refused by the project: {exc.message}", hint=getattr(exc, "hint", None)) from exc
             scratch.undo_stack.clear()  # previews never undo completed steps
@@ -809,7 +809,7 @@ class Assistant:
             try:
                 with project.command_group(p["title"], individual_undo=individual_undo), PB.context(actor=PB.HUMAN, origin=f"proposal:{p['id']}", causes=chain, note=f"approved by the person; proposed by {p.get('task')}"):
                     for step in p["steps"]:
-                        out = project.execute(step["op"], copy.deepcopy(step["params"]), expected_revision=project.revision)
+                        out = project.execute(step["op"], copy.deepcopy(step["params"]), expected_revision=project.revision, strict=True)
                         applied += 1
                         results.append(out.get("result"))
                     reached = _footprint(start, _contents(project))
@@ -855,18 +855,28 @@ class Assistant:
                     + (" Undo each alternative separately." if individual_undo else " Undo once to revert the proposal."))
             return self._finish(project, p, "success", body, mark)
 
+    def ended(self, project: Any, pid: str) -> dict[str, Any] | None:
+        """The proposal, if it was run in this project and that has an outcome (``executed`` or ``failed``)."""
+        with self._lock:
+            self._bind(project)
+            p = self.proposals.get(pid)
+            return p if p is not None and p["status"] in ("executed", "failed") else None
+
     def _finish(self, project: Any, p: dict[str, Any], kind: str, body: str, mark: CallTrace) -> dict[str, Any]:
         msg = self._post(project, None, kind, body, {"revision": project.revision}, mark, proposal=p)
         p["outcome_message"] = msg["id"]
         return msg
 
     def outcome(self, project: Any, pid: str) -> dict[str, Any]:
-        """The message that reported how a proposal ended (applied or failed)."""
+        """The message that reported how a proposal ended (applied or failed). When the change was made but reporting it failed, the report is written now from what was recorded."""
         with self._lock:
             p = self._get(project, pid)
             for msg in reversed(self.messages):
                 if msg["id"] == p.get("outcome_message"):
                     return msg
+            if p["status"] == "executed" and not p.get("outcome_message"):
+                with HUB.capture_calls() as mark:
+                    return self._finish(project, p, "success", f"{p['title']}: applied; revision {p['result']['revision']}. Its report could not be written at the time.", mark)
             raise NotFound("The report of this proposal is no longer in the conversation")
 
     @staticmethod

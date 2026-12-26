@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createServer } from "node:net";
+import { idle } from "./support/idle.mjs";
 import { chromium } from "playwright";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -40,16 +41,16 @@ const api = (path, init) => page.evaluate(async ([p, i]) => {
 }, [path, init]);
 const command = (op, params) => api("/command", { method: "POST", body: JSON.stringify({ op, params }) });
 
-const settle = () => page.waitForTimeout(350);
+const settle = () => idle(page, 350);
 const overlay = () => page.locator(".view-overlay").first();
 const view = (fn, arg) => overlay().evaluate((el, [f, a]) => new Function("v", "a", `return (${f})(v, a)`)(el.spadraView, a), [fn.toString(), arg]);
 const box = () => overlay().boundingBox();
 const at = async (p) => { const b = await box(); const s = await view((v, q) => v.screenOf(q), p); return [b.x + s[0], b.y + s[1]]; };
 const cam = () => view((v) => ({ yaw: v.cam.yaw, pitch: v.cam.pitch, distance: v.cam.distance, target: [...v.cam.target] }));
-const drag = async (from, to) => {
-  await page.mouse.move(from[0], from[1], { steps: 3 }); await page.mouse.down();
+const drag = async (from, to, button = "middle") => {                  // the middle button turns the view, as in the Modeller
+  await page.mouse.move(from[0], from[1], { steps: 3 }); await page.mouse.down({ button });
   await page.mouse.move((from[0] + to[0]) / 2, (from[1] + to[1]) / 2, { steps: 4 }); await page.mouse.move(to[0], to[1], { steps: 4 });
-  await page.mouse.up(); await settle();
+  await page.mouse.up({ button }); await settle();
 };
 const near = (a, b, tol) => Math.hypot(a[0] - b[0], a[1] - b[1]) <= tol;
 
@@ -125,7 +126,7 @@ describe("moving about the 3D model", () => {
     const before = await cam();
     const b = await box();
     await page.keyboard.down("Control");
-    await drag([b.x + 400, b.y + 300], [b.x + 520, b.y + 330]);
+    await drag([b.x + 400, b.y + 300], [b.x + 520, b.y + 330], "left");
     await page.keyboard.up("Control");
     const after = await cam();
     const e0 = eyeOf(before), e1 = eyeOf(after);

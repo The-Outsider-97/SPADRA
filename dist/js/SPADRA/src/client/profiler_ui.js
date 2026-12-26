@@ -87,10 +87,12 @@ export class ProfilerWorkspace {
         e.preventDefault(); };
     opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     // ---------------------------------------------------------------------------------------------------------- start
-    static async launch() {
+    static async launch(sid) {
         const open = ProfilerWorkspace.current;
         if (open) {
             open.bringBack();
+            if (sid && open.sid !== sid)
+                toast("Profiler is showing another drawing. Press Profiles there and choose the sketch under “Continue”.", { kind: "info", timeoutMs: 9000 });
             return;
         } // already open (maybe minimised): show it again instead of starting another one
         if (ProfilerWorkspace.starting)
@@ -98,7 +100,7 @@ export class ProfilerWorkspace {
         ProfilerWorkspace.starting = true;
         try {
             const ws = new ProfilerWorkspace();
-            if (await ws.start()) {
+            if (sid ? await ws.resume(sid) : await ws.start()) {
                 ProfilerWorkspace.current = ws;
                 ws.mount();
             }
@@ -119,6 +121,15 @@ export class ProfilerWorkspace {
             }
             return null;
         }
+    }
+    async resume(sid) {
+        const info = await this.call(() => this.api.info()), view = info ? await this.call(() => this.api.state(sid)) : null;
+        if (!info || !view)
+            return false;
+        this.info = info;
+        this.view = view;
+        this.sid = view.status.id;
+        return true;
     }
     async start() {
         const info = await this.call(() => this.api.info());
@@ -1121,4 +1132,5 @@ export class ProfilerWorkspace {
         replace(this.rightEl, h("div", { class: "pf-ptabs", attrs: { role: "tablist" } }, tab(this.rightTab, "props", "Properties", () => { this.rightTab = "props"; this.renderPanels(); }), tab(this.rightTab, "cons", "Constraints", () => { this.rightTab = "cons"; this.renderPanels(); }), tab(this.rightTab, "check", "Check", () => { this.rightTab = "check"; this.renderPanels(); })), this.rightTab === "props" ? propertiesPanel(host) : this.rightTab === "cons" ? constraintsPanel(host) : checkPanel(host));
     }
 }
-export function openProfiler() { return ProfilerWorkspace.launch(); }
+/** Open Profiler; with the id of a drawing the server already has open, go straight to it instead of asking what to start with. */
+export function openProfiler(sid) { return ProfilerWorkspace.launch(sid); }

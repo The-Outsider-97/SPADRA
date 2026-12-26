@@ -520,7 +520,7 @@ class Bosses(unittest.TestCase):
         fx = FX.prism(90, 60, 15, [], bosses=[(45, 30, 8, "top:11")])
         _, r = run(fx)
         S = Session(Model("m", "mm"))
-        res = S.run("apply_reconstruction", {"candidate": r["candidate"], "state": "validated"}, source="reconstruction")["result"]
+        res = S.run("apply_reconstruction", {"candidate": r["candidate"], "verdict": RA.Verdict("validated", validated=True)}, source="reconstruction")["result"]
         self.assertEqual(len(res["bosses"]), 1)
         self.assertTrue({"Boss1Radius", "Boss1Height"} <= {k.split(".")[-1] for k in S.model.d["params"]})
         v0 = S.state.reports[res["body"]]["volume"]
@@ -567,6 +567,134 @@ class BossRoutes(ServerCase):
             self.assertEqual(layers["RECOVERED-BOSSES"]["entity_count"], 1)
             self.assertEqual(layers["RECOVERED-HOLES"]["entity_count"], 1)
             self.assertEqual(d.metadata["spadra:reconstruction"]["bosses"][0]["from"], "top")
+
+
+HUGE = int("9" * 400)                                   # an integer no float can hold: math.isfinite and float() raise on it
+
+
+def candidate(**over):
+    base = {"kind": "prism_with_holes", "unit": "mm", "frame": {"origin": [0, 0, 0], "u": [1, 0, 0], "v": [0, 1, 0], "n": [0, 0, 1]},
+            "base": {"outline": [[0, 0], [100, 0], [100, 50], [0, 50]], "height": 20},
+            "holes": [{"id": "h1", "kind": "through", "from": "top", "center": [50, 25], "radius": 5, "depth": 20}], "bosses": []}
+    return {**copy.deepcopy(base), **over}
+
+
+def malformed():
+    good = candidate()
+    hole, frame, outline = good["holes"][0], good["frame"], good["base"]["outline"]
+    return {
+        "candidate.frame": [candidate(frame=v) for v in ([1], "x", 5, True, None)], "candidate.base": [candidate(base=v) for v in ([1], "x", 5, None)],
+        "candidate.holes": [candidate(holes=v) for v in ({"a": 1}, "ab", 3, [hole] * 201)], "candidate.bosses": [candidate(bosses=v) for v in ({"a": 1}, 3)],
+        "candidate.holes[0]": [candidate(holes=[v]) for v in (1, [1], {}, {**hole, "kind": ["through"]}, {**hole, "from": {}})],
+        "candidate.holes[0].center": [candidate(holes=[{**hole, "center": v}]) for v in (None, 5, [1], [1, "x"], [float("nan"), 1], [HUGE, 1], [5000, 0])],
+        "candidate.holes[0].radius": [candidate(holes=[{**hole, "radius": v}]) for v in (HUGE, -HUGE, float("inf"), "5", True, 0)],
+        "candidate.holes[0].id": [candidate(holes=[{**hole, "id": v}]) for v in ({"a": 1}, "x" * 81)],
+        "candidate.base.height": [candidate(base={"outline": outline, "height": v}) for v in (HUGE, float("nan"), None, [20])],
+        "candidate.base.outline": [candidate(base={"outline": v, "height": 20}) for v in (None, {"a": 1}, [[0, 0]])],
+        "candidate.base.outline[1]": [candidate(base={"outline": [[0, 0], v, [100, 50]], "height": 20}) for v in (5, {"x": 1}, [1, HUGE], [1, [2]])],
+        "candidate.frame.origin": [candidate(frame={**frame, "origin": v}) for v in ([HUGE, 0, 0], 3, [0, 0, float("inf")], [[0], 0, 0])],
+        "candidate.bosses[0].center": [candidate(bosses=[{"from": "top", "center": [500, 500], "radius": 5, "height": 5}])],
+    }
+
+
+class MalformedCandidates(ServerCase):
+    """Everything a caller can send in place of a candidate is refused by name, with a 4xx, and leaves the model exactly as it was."""
+
+    def test_the_check_itself_names_the_parameter_and_never_raises_anything_else(self):
+        for parameter, bad in malformed().items():
+            for c in bad:
+                with self.subTest(parameter=parameter), self.assertRaises(ModellerError) as e:
+                    RA.check_candidate(c, "mm")
+                self.assertEqual(e.exception.details["parameter"], parameter)
+        for c in (None, [1], "x", 5, {"kind": {"a": 1}}, candidate(unit=["mm"])):
+            with self.assertRaises(ModellerError):
+                RA.check_candidate(c, "mm")
+
+    def test_every_route_answers_400_and_the_model_keeps_its_digest_revision_and_undo(self):
+        sid = self.api.post("/api/modeller/new", {"template": "blank", "unit": "mm"})["status"]["id"]
+        S = self.app.modeller_sessions.get(sid)
+        S.run("apply_reconstruction", {"candidate": candidate()})
+        before = (S.model.digest(), S.model.d["revision"], len(S.undo))
+        source = FX.to_source(FX.prism(100, 50, 20, []))
+        for parameter, bad in malformed().items():
+            for c in bad:
+                for route, extra in (("preview", {}), ("export", {}), ("accept", {"session": sid, "expected_revision": 1, "accept_unvalidated": True}),
+                                     ("accept", {"session": sid, "expected_revision": 1, "source": source, "accept_failed_validation": True})):
+                    status, body = self.api.call("POST", "/api/reconstruct/features/" + route, {"candidate": c, "unit": "mm", "model_unit": "mm", **extra})
+                    with self.subTest(parameter=parameter, route=route):
+                        self.assertEqual(status, 400, body)
+        self.assertEqual((S.model.digest(), S.model.d["revision"], len(S.undo)), before)
+
+    def test_a_source_with_a_number_no_float_can_hold_is_a_400(self):
+        for source in ({"kind": "points", "points": [[1, 2, HUGE]] * 50}, {"kind": "mesh", "vertices": [[HUGE, 0, 0], [0, 1, 0], [0, 0, 1]], "faces": [[0, 1, 2]]}):
+            status, body = self.api.call("POST", "/api/reconstruct/features/analyze", {"source": source, "unit": "mm"})
+            self.assertEqual((status, body["error"]["details"]["issues"][0]["code"]), (400, "numeric.overflow"))
+
+
+class RepeatAndProvenance(ServerCase):
+    def setUp(self):
+        super().setUp()
+        self.sid = self.api.post("/api/modeller/new", {"template": "blank", "unit": "mm"})["status"]["id"]
+        self.S = self.app.modeller_sessions.get(self.sid)
+
+    def accept(self, c, **extra):
+        return self.api.post("/api/reconstruct/features/accept", {"session": self.sid, "candidate": c, "unit": "mm", "expected_revision": self.S.model.d["revision"], **extra})
+
+    def record(self, out):
+        return self.S.model.object(out["result"]["object"])["meta"]["reconstruction"]
+
+    def test_several_parts_in_one_model_keep_their_own_parameters_and_survive_save_and_undo(self):
+        import tempfile
+        from pathlib import Path
+        from applications.SPADRA.modeller import sgeo_io as IO
+        first = self.accept(candidate(), accept_unvalidated=True)
+        second = self.accept(candidate(bosses=[{"from": "top", "center": [20, 25], "radius": 4, "height": 6}]), accept_unvalidated=True)
+        third = self.accept(candidate(), accept_unvalidated=True)
+        self.assertEqual([r["result"]["parameter_prefix"] for r in (first, second, third)], ["", "Part2", "Part3"])
+        volume = lambda out: self.S.state.reports[out["result"]["body"]]["volume"]                             # noqa: E731
+        v1, v2 = volume(first), volume(second)
+        key = next(k for k in self.S.model.d["params"] if k.endswith("Part2BaseHeight"))
+        self.S.run("set_param", {"key": key, "value": 40.0})
+        self.assertAlmostEqual(volume(first), v1, places=6)                                                      # only the part it belongs to follows
+        self.assertGreater(volume(second), v2 * 1.8)
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "parts.sgeo"
+            IO.build_document(self.S, info={}).save(path, overwrite=True, force=True)
+            again, _ = IO.open_file(str(path))
+            names = {p["name"] for p in again.model.d["params"].values()}
+        self.assertTrue({"BaseHeight", "Part2BaseHeight", "Part2Boss1Height", "Part3Hole1Radius"} <= names, names)
+        self.S.undo_one(); self.S.undo_one()
+        self.assertFalse([k for k in self.S.model.d["params"] if "Part3" in k])
+
+    def test_a_name_the_person_already_uses_is_left_alone(self):
+        self.S.run("define_param", {"name": "Hole1Radius", "type": "length", "value": 3.0})
+        out = self.accept(candidate(), accept_unvalidated=True)
+        self.assertEqual(out["result"]["parameter_prefix"], "Part2")
+        mine = next(p for p in self.S.model.d["params"].values() if p["name"] == "Hole1Radius")
+        self.assertEqual(mine["value"], 3.0)
+
+    def test_an_override_is_labelled_and_a_validated_part_says_so(self):
+        fx = FX.prism(100, 60, 20, [(30, 30, 6, "through")])
+        source = FX.to_source(fx)
+        good = self.api.post("/api/reconstruct/features/analyze", {"source": source, "unit": "mm", "model_unit": "mm"})["candidate"]
+        checked = self.accept(good, source=source)
+        self.assertEqual((checked["result"]["validated"], checked["result"]["override"]), (True, None))
+        wrong = {**copy.deepcopy(good), "holes": []}
+        forced = self.accept(wrong, source=source, accept_failed_validation=True)
+        self.assertEqual((forced["result"]["validated"], forced["result"]["override"]), (False, "failed_validation"))
+        self.assertFalse(all(v for v in self.record(forced)["evidence"]["validation"]["checks"].values() if v is not None))
+        blind = self.accept(good, accept_unvalidated=True)
+        self.assertEqual((self.record(blind)["validated"], self.record(blind)["override"], self.record(blind)["state"]), (False, "unvalidated", "accepted"))
+
+    def test_the_general_operation_route_cannot_record_a_state_or_evidence_the_server_did_not_measure(self):
+        digest = self.S.model.digest()
+        for claim in ({"state": "validated"}, {"state": "accepted"}, {"evidence": {"validation": {"checks": {"iou": True}}}}, {"verdict": {"state": "accepted", "validated": True}}, {"verdict": "accepted"}):
+            for route in ("op", "preview"):
+                status, body = self.api.call("POST", f"/api/modeller/{self.sid}/{route}", {"op": "apply_reconstruction", "args": {"candidate": candidate(), **claim}})
+                self.assertEqual(status, 400, (claim, body))
+        self.assertEqual(self.S.model.digest(), digest)
+        plain = self.api.post(f"/api/modeller/{self.sid}/op", {"op": "apply_reconstruction", "args": {"candidate": candidate()}})
+        self.assertEqual((plain["result"]["state"], plain["result"]["validated"]), ("candidate", False))
 
 
 if __name__ == "__main__":

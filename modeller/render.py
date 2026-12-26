@@ -39,11 +39,34 @@ def body_payload(model: Model, bid: str, res, report: dict | None, *, detail: bo
     return out
 
 
+def recovered(model: Model, o: dict) -> dict[str, Any] | None:
+    """What is left of a recovered part's feature list: which body and step each feature is, which parameters size it, and whether it is switched on."""
+    rec = (o.get("meta") or {}).get("reconstruction")
+    if not isinstance(rec, dict) or not rec.get("features"):
+        return None
+    d, rows = model.d, []
+    for f in rec["features"]:
+        step = d["modifiers"].get(f["modifier"]) if f.get("modifier") else None
+        if f["body"] not in d["bodies"] or (f.get("modifier") and step is None):
+            continue                                                                   # deleted since, or baked into a mesh
+        rows.append({"feature": f["feature"], "role": f["role"], "op": f["op"], "body": f["body"], "modifier": f.get("modifier"), "enabled": bool(step["enabled"]) if step else True,
+                     "params": [model.d["params"][k]["name"] for k in _param_keys(model, f.get("params") or {})], "sketch": d["bodies"][f["body"]]["base"]["kind"] in ("sketch_extrude", "sketch_revolve"),
+                     "from": ((o["meta"].get("sketch_sources") or {}).get(f["body"]) or {}).get("sketch_name")})
+    return {"state": rec.get("state"), "validated": bool(rec.get("validated")), "override": rec.get("override"), "features": rows} if rows else None
+
+
+def _param_keys(model: Model, names: dict) -> list[str]:
+    from . import params as PM
+    keys = [PM.key_of(n, "document", None) for n in names.values()]
+    return [k for k in keys if k in model.d["params"]]
+
+
 def scene(model: Model, state, *, detail: bool = True) -> dict[str, Any]:
     d = model.d
     objs = []
     for oid, o in d["objects"].items():
         objs.append({"id": oid, "name": o["name"], "parent": o["parent"], "visible": o["visible"], "locked": o["locked"], "category": o["category"], "material": o["material"],
-                     "colour": (d["materials"].get(o["material"]) or {}).get("colour") if o["material"] else None, "bodies": list(o["bodies"]), "matrix": X.flat(X.world(d["objects"], oid)), "transform": o["transform"], "group": o.get("group"), "profile_source": (o.get("meta") or {}).get("profile_source")})
+                     "colour": (d["materials"].get(o["material"]) or {}).get("colour") if o["material"] else None, "bodies": list(o["bodies"]), "matrix": X.flat(X.world(d["objects"], oid)), "transform": o["transform"], "group": o.get("group"), "profile_source": (o.get("meta") or {}).get("profile_source"),
+                     "recovered": recovered(model, o)})
     bodies = [body_payload(model, bid, res, state.reports.get(bid), detail=detail) for bid, res in state.bodies.items()]
     return {"revision": d["revision"], "name": d["name"], "unit": d["unit"], "objects": objs, "bodies": bodies, "view": d["view"]}

@@ -372,7 +372,7 @@ def _execute(scratch: Any, command: str, params: Mapping[str, Any]) -> tuple[Any
         out = scratch.execute(command, params, strict=_STRICT.get())
     except Exception as exc:                                              # noqa: BLE001 - every refusal is classified; BaseException (interrupts) is not caught
         return None, [_classify(exc)]
-    return out.get("result"), []
+    return out, []
 
 
 # ----------------------------------------------------------------------------------------------------------------------- stage 4/5
@@ -481,13 +481,16 @@ def _try(project: Any, command: str, params: Mapping[str, Any], constraints: Seq
          before: Mapping[str, Any], guard: Mapping[str, Any] | None = None) -> dict[str, Any]:
     """Execute and validate on a fresh scratch copy: ``{"ok", "diagnostics", "scratch", "result", "ids", "health"}``."""
     scratch = project.scratch()
-    result, d = _execute(scratch, command, params)
+    out, d = _execute(scratch, command, params)
+    result = out.get("result") if out else None
+    notes = [diag("execution_note.ignored_parameter", "warning", f"'{i['parameter']}' was not read by {command} and changed nothing" + (f"; did you mean '{i['suggestion']}'?" if i.get("suggestion") else ""),
+                  parameter=i["parameter"], remediation="Remove it or correct its name; with strict it is refused") for i in (out or {}).get("ignored_parameters", ())]
     ids = _touched(params, result)
     if d:
-        return {"ok": False, "diagnostics": d, "scratch": scratch, "result": result, "ids": ids, "health": {}}
+        return {"ok": False, "diagnostics": d, "scratch": scratch, "result": result, "ids": ids, "health": {}, "notes": notes}
     kd, health = _kernel_validation(before, scratch, ids)
     cd = _constraints(project, scratch, constraints, ref_before, allow, health, guard)
-    return {"ok": not any(x["severity"] == "error" for x in kd + cd), "diagnostics": kd + cd, "scratch": scratch, "result": result, "ids": ids, "health": health}
+    return {"ok": not any(x["severity"] == "error" for x in kd + cd), "diagnostics": kd + cd, "scratch": scratch, "result": result, "ids": ids, "health": health, "notes": notes}
 
 
 # ----------------------------------------------------------------------------------------------------------------------- the pipeline
@@ -579,7 +582,7 @@ def _run(project: Any, command: str, params: Mapping[str, Any] | None = None, *,
     t = time.perf_counter()
     attempt = _try(project, command, params_run, constraints, ref_before, allow_reference_changes, before, guard)
     exec_failed = [x for x in attempt["diagnostics"] if x["code"].startswith(("kernel.", "execution."))]
-    stages.append(_stage("isolated_execution", "failed" if exec_failed else "passed", t, exec_failed, isolated=True))
+    stages.append(_stage("isolated_execution", "failed" if exec_failed else "passed", t, [*exec_failed, *attempt["notes"]], isolated=True))
     rest = [x for x in attempt["diagnostics"] if x not in exec_failed]
     if not exec_failed:
         kernel_d = [x for x in rest if x["code"].startswith("geometry.")]
@@ -644,15 +647,23 @@ def _run(project: Any, command: str, params: Mapping[str, Any] | None = None, *,
     except Exception as exc:                                              # noqa: BLE001 - the transaction already rolled back; say so
         stages.append(_stage("commit", "failed", t, [diag("commit.refused", "error", f"the real project refused what the copy accepted: {exc}")]))
         return finish("rejected")
-    real_ids = _touched(params_run, real.get("result"))                    # elements a command creates get new ids on the copy and on the project: match them by position
-    same_ids = dict(zip(attempt["ids"], real_ids)) if len(real_ids) == len(attempt["ids"]) else {}
-    mismatched = [i for i, fp in scratch_fp.items() if _mesh_fp(project, same_ids.get(i, i)) != fp]
+    try:
+        mismatched = _differences(project, params_run, real.get("result"), attempt["ids"], scratch_fp)
+    except Exception as exc:                                              # noqa: BLE001 - what was committed could not be measured, so it is not kept: a change is never left behind an error
+        mismatched = [f"the committed result could not be verified: {exc}"]
     if mismatched:
         project.undo()
+        project.redo_stack.pop()                                           # it was refused, so Redo must not bring it back
         stages.append(_stage("commit", "rolled_back", t, [diag("commit.nondeterministic", "error", "the committed geometry differs from the verified copy; the command was undone", elements=mismatched)]))
         return finish("rolled_back")
     stages.append(_stage("commit", "passed", t, [], deterministic=True, elements=sorted(scratch_fp)))
     return finish("committed", result=real.get("result"), repaired=repaired_by, adjusted=adjusted)
+
+
+def _differences(project: Any, params: Mapping[str, Any], result: Any, scratch_ids: Sequence[str], scratch_fp: Mapping[str, str | None]) -> list[str]:
+    real_ids = _touched(params, result)                                    # elements a command creates get new ids on the copy and on the project: match them by position
+    same_ids = dict(zip(scratch_ids, real_ids)) if len(real_ids) == len(scratch_ids) else {}
+    return [i for i, fp in scratch_fp.items() if _mesh_fp(project, same_ids.get(i, i)) != fp]
 
 
 def run(project: Any, command: str, params: Mapping[str, Any] | None = None, *, constraints: Sequence[Mapping[str, Any]] = (), allow_reference_changes: Sequence[str] = (),

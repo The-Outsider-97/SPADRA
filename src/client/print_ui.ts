@@ -35,6 +35,8 @@ const select = <T extends string>(value: T, choices: Array<[T, string]>, label: 
   el.addEventListener("change", () => on(el.value as T));
   return el;
 };
+/** "A1 Landscape", once: a paper name usually says which way round it is; a custom size does not. */
+const paperName = (r: Pick<PlanSheet, "paper" | "orientation">): string => (r.paper.toLowerCase().includes(r.orientation.toLowerCase()) ? r.paper : `${r.paper} ${r.orientation}`);
 const field = (label: string, control: HTMLElement, hint?: string): HTMLElement => h("label", { class: "field" }, h("span", { text: label }), control, hint ? h("small", { class: "muted", text: hint }) : null);
 
 /** Open the print and export dialog. ``active`` is the sheet on screen (it starts ticked). */
@@ -83,7 +85,7 @@ export async function printSheetsDialog(store: Store, view: SheetView, active?: 
         box,
         h("button", { class: "textbtn name", type: "button", attrs: { title: "Show this sheet in the preview" }, on: { click: () => { focus = r.id; drawList(); void drawPreview(); } } },
           h("strong", { text: r.number || "–" }), " ", h("span", { text: r.name || "Untitled" })),
-        h("span", { class: "muted small", text: `${r.paper} · ${r.orientation}` }),
+        h("span", { class: "muted small", text: paperName(r) }),
         r.ok ? h("span", { class: "muted small", data: { status: r.id }, text: r.checked ? `#${rows.filter((x) => x.checked).indexOf(r) + 1}` : "not selected" }) : h("span", { class: "warn small", text: r.problems[0] ?? "Cannot be exported", attrs: { title: r.problems.join("\n") } }),
         h("button", { class: "iconbtn tiny", type: "button", text: "↑", disabled: i === 0, attrs: { "aria-label": `Move sheet ${r.number} up` }, on: { click: () => move(r.id, i - 1) } }),
         h("button", { class: "iconbtn tiny", type: "button", text: "↓", disabled: i === rows.length - 1, attrs: { "aria-label": `Move sheet ${r.number} down` }, on: { click: () => move(r.id, i + 1) } }));
@@ -114,7 +116,7 @@ export async function printSheetsDialog(store: Store, view: SheetView, active?: 
     for (const [k, v] of Object.entries({ width: "100%", height: "auto", display: "block", "max-height": "18rem" })) svg.style.setProperty(k, v);
     replace(preview, svg);
     const fit = row.scale_factor !== 1 ? `, placed at ${(row.scale_factor * 100).toFixed(1)} % on ${row.page_width_mm.toFixed(0)} × ${row.page_height_mm.toFixed(0)} mm` : "";
-    pageInfo.textContent = `Sheet ${row.number}: ${row.paper} ${row.orientation} (${row.width_mm.toFixed(0)} × ${row.height_mm.toFixed(0)} mm)${fit}.`;
+    pageInfo.textContent = `Sheet ${row.number}: ${paperName(row)} (${row.width_mm.toFixed(0)} × ${row.height_mm.toFixed(0)} mm)${fit}.`;
   };
 
   /** The page of each sheet depends on the paper chosen (``fit_to``), so the plan is read again when it changes. */

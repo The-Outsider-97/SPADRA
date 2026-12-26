@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createServer } from "node:net";
+import { idle } from "./support/idle.mjs";
 import { chromium } from "playwright";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -38,7 +39,7 @@ const api = (path, init) => page.evaluate(async ([p, i]) => {
   return body.data;
 }, [path, init]);
 const cmd = async (op, params) => (await api("/command", { method: "POST", body: JSON.stringify({ op, params }) })).result;
-const settle = () => page.waitForTimeout(400);
+const settle = () => idle(page, 400);
 const flat = (nodes) => nodes.flatMap((n) => [n, ...flat(n.children ?? [])]);
 const tree = async () => flat((await api("/project/tree")).tree.sections);
 const viewId = async (label) => (await tree()).find((n) => n.label === label && n.open)?.id;

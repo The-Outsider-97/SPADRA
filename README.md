@@ -165,7 +165,7 @@ Its intended differentiator is the combination of:
 | `python -m applications.SPADRA.bundle` | Writes a **source bundle** (zip) of SPADRA, the shared tools and the SLAI libraries it uses, with the built client. It is not an executable or installer: unpack it and run the first row with a Python that satisfies `requirements.txt`. |
 
 Python packages: `applications/SPADRA/requirements.txt`; optional file exchange: `requirements-interop.txt`. Web client: Node.js 20 or newer, then `npm install` and `npm run build` in this folder.
-Tests: `npm run test:all` (type-check, TypeScript tests, Python tests, browser tests).
+Tests: `npm run test:all` (type-check, TypeScript tests, Python tests, browser tests). A new test goes into the file of its subject; a new file is for a new subject.
 
 ## Walls
 
@@ -204,6 +204,7 @@ of every schedule and can be shown in a tag.
 
 ## 3D navigation
 
+Dragging selects with a box, as in every other view. The middle button turns the model, as do Alt-drag and dragging the view cube; the right button moves the view.
 Selecting an object makes it the centre of rotation (the "orbit" toggle on the 3D rail turns that off); the wheel zooms towards the pointer, Ctrl-drag looks around from
 where you stand, the arrow keys orbit, Ctrl-arrows walk, and PageUp / PageDown move up and down.
 
@@ -327,8 +328,9 @@ Sheets are edited with the pointer (select, marquee, move, nudge, rotate, snap t
 ## Not implemented or not verified
 
 * DXF and IFC need `ezdxf` and `ifcopenshell` (`requirements-interop.txt`), STEP needs Open CASCADE (`OCP`) and DWG a separately licensed ODA converter; where one
-  is missing SPADRA reports the format as unavailable instead of producing a file. IFC is import-only and STEP does not convert a building model. Sheets are exported as vector PDF by SPADRA's own writer (no library to install). DXF and IFC conversion, the Windows runs and the saved-project tests are defined in `.github/workflows/spadra-ci.yml`
-  and have **not been run yet**: the environment these changes were made in had none of those libraries, no Windows and an outdated `jsonschema`.
+  is missing SPADRA reports the format as unavailable instead of producing a file. IFC is import-only and STEP does not convert a building model. Sheets are exported as vector PDF by SPADRA's own writer; `fonttools` puts the fonts inside.
+* `.github/workflows/spadra-ci.yml` runs the suites on Linux and Windows against the pinned SLAI release and against the newest one. It has not run on GitHub yet.
+  See [docs/COMPLETION_REPORT_24122026.md](docs/COMPLETION_REPORT_24122026.md) for what was run, where, and what is still open.
 * The packaged result is a source bundle, not a desktop installer.
 * Arrays: up to 300 copies each (the engine's cost is quadratic), radial about a vertical axis only, no nested arrays, and a copy's identity changes when its source
   changes (a tag or animation track on a copy is lost then; it is kept when only the count or spacing changes). Foundations, grids, gutters and voids: see their
@@ -348,6 +350,10 @@ See [docs/SPEC_RECONSTRUCTION_IMPACT.md](docs/SPEC_RECONSTRUCTION_IMPACT.md): co
 ## Numeric integrity, supervised changes and feature recovery
 
 See [docs/P0_P1_COMPLETION_REPORT_21122026.md](docs/P0_P1_COMPLETION_REPORT_21122026.md): finite-number and unit-checked inputs with structured errors, the supervised propose → check → commit pipeline (opening-in-host check, protected elements, revision-bound commits), and recovery of an editable extrusion with holes and bosses, with a convex or non-convex (L, T, U, Z) outline, from a mesh or point cloud (Model → Recover features: 3D preview, lineage, Accept / Reject / Undo, export to `.sgeo` or `.sdrw`), opt-in strict mode (`strict: true` refuses unknown parameters and openings beyond their wall), and recovery copies of unsaved work (File → Recover unsaved work…), with the 426-fixture benchmark, its limits and migration notes.
+
+## Recursive feature recovery, face identity and readiness checks
+
+See [docs/FEATURE_RECOVERY_REPORT_25122026.md](docs/FEATURE_RECOVERY_REPORT_25122026.md): a mesh, a B-rep or a Modeller body read into nested extrusions and revolutions with a 3D preview, editable sizes, stated ambiguity and sketches that open in Profiler (Modeller → Analyze → Recover features, or Insert → Recover features for a file); faces that keep their identity through Booleans; checks before a simulation that never claim a result, because SPADRA has no solver; and clashes measured on the solids. The 240-case benchmark runs with `python -m applications.SPADRA.tests.benchmark_features --out DIR` from the SLAI root.
 
 ## SLAI assistant integration
 

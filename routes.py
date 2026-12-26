@@ -1,7 +1,7 @@
 """SPADRA's HTTP API. Handlers are thin: they unpack the request and call the project; the rules live in ``project.py``."""
 from __future__ import annotations
 
-import json
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -121,14 +121,15 @@ def project_autosave_discard(app: SpadraApp, req: Request) -> Any:
     from .project import Project
     body = req.json()
     with app.lock:
-        return {"removed": Project.discard_autosaves(app.autosave_dir, text(body.get("project"), "project", 80))}
+        return {"removed": Project.discard_autosaves(app.autosave_dir, text(body.get("project"), "project", 80), app._owner())}
 
 
 @router.route("POST", "/api/project/recover")
 def project_recover(app: SpadraApp, req: Request) -> Any:
     body = req.json()
     with app.lock:
-        return app.recover_project(text(body.get("backup"), "backup", 80), discard=boolean(body.get("discard", False), "discard")).summary()
+        return app.recover_project(text(body.get("backup"), "backup", 80), discard=boolean(body.get("discard", False), "discard"),
+                                   path=text(body["path"], "path", 32767) if body.get("path") else None).summary()
 
 
 @router.route("POST", "/api/project/close")
@@ -1415,66 +1416,134 @@ def _feature_units(app: SpadraApp, body: dict) -> tuple[str, str]:
     return unit, choice(body.get("model_unit", default if default in ("mm", "cm", "m", "in", "ft") else "mm"), ("mm", "cm", "m", "in", "ft"), "model_unit")
 
 
+def _recovery_args(app: SpadraApp, body: dict) -> dict[str, Any]:
+    """What analyse, accept and export have in common: units, tolerance, seed, time limit, reader and choices. Every one of them reads the source again with exactly these."""
+    unit, model_unit = _feature_units(app, body)
+    return {"unit": unit, "model_unit": model_unit, "tolerance": None if body.get("tolerance") is None else number(body["tolerance"], "tolerance", 1e-9, 1e9),
+            "seed": integer(body.get("seed", 0), "seed", 0, 2**31), "time_budget": number(body.get("time_budget", 30), "time_budget", 1.0, 120.0),
+            "method": choice(body.get("method", "auto"), ("auto", "plate", "tree"), "method"), "choose": body.get("choose"), "sessions": app.modeller_sessions}
+
+
+_RECOVERIES: dict[str, threading.Event] = {}
+
+
 @router.route("POST", "/api/reconstruct/features/analyze")
 def reconstruct_features_analyze(app: SpadraApp, req: Request) -> Any:
-    """Recover construction features from a ``source`` (``{kind: mesh, vertices, faces}`` or ``{kind: points, points, normals?, normals_oriented?}``): the observed planes and cylinders with
-    their residuals, how disconnected regions were (and were not) associated, an editable *candidate* (footprint, extrusion, holes) and what is unsupported. Unless ``validate`` is false the
-    candidate is rebuilt on a scratch model and compared with the input (Chamfer, Hausdorff, IoU) and only then reported as ``validated``. Read-only: nothing is added to any model."""
+    """Recover construction features from a ``source``: ``{kind: mesh, vertices, faces}``, ``{kind: points, points, normals?, normals_oriented?}``, ``{kind: brep, brep}`` (SGEO or Modeller
+    B-rep) or ``{kind: body, session, body}`` (a body of an open Modeller model). ``method`` picks the reader (auto, plate: one drilled plate, tree: extrusions and revolutions added and cut away,
+    recursively); ``choose`` picks another of the listed first features. Unless ``validate`` is false the candidate is rebuilt on a scratch model and compared with the input (Chamfer, Hausdorff,
+    IoU, size) and only then reported as ``validated``. With a ``token`` the work can be stopped through ``/api/reconstruct/features/cancel``. Read-only: nothing is added to any model."""
     from . import recon_features as RF
-    from .modeller import recon_apply as RA
+    from . import recon_recover as RR
     body = req.json()
-    unit, model_unit = _feature_units(app, body)
-    tol = body.get("tolerance")
-    out = RF.analyze(body.get("source"), unit=unit, model_unit=model_unit, tolerance=None if tol is None else number(tol, "tolerance", 1e-9, 1e9), seed=integer(body.get("seed", 0), "seed", 0, 2**31),
-                     time_budget=number(body.get("time_budget", 30), "time_budget", 1.0, 120.0))
-    if out["candidate"] is not None and boolean(body.get("validate", True), "validate"):
-        out["validation"] = RA.validate(out["candidate"], body["source"], unit=unit, model_unit=model_unit, tolerance=out["tolerance"], seed=integer(body.get("seed", 0), "seed", 0, 2**31))
-        out["candidate"]["state"] = out["validation"]["state"]
-    return out
+    args = _recovery_args(app, body)
+    token = text(body["token"], "token", 80) if body.get("token") else None
+    stop = threading.Event()
+    if token:
+        if token in _RECOVERIES or len(_RECOVERIES) >= 8:
+            raise Conflict("That recovery is already running, or too many are", hint="Wait for it, or cancel it")
+        _RECOVERIES[token] = stop
+    try:
+        return RR.recover(body.get("source"), **args, validate=boolean(body.get("validate", True), "validate"), cancel=stop.is_set)
+    except RF.Cancelled:
+        raise Conflict("The recovery was cancelled; nothing was changed", details={"cancelled": True}) from None
+    finally:
+        if token:
+            _RECOVERIES.pop(token, None)
+
+
+@router.route("POST", "/api/reconstruct/features/cancel")
+def reconstruct_features_cancel(app: SpadraApp, req: Request) -> Any:
+    """Stop a running recovery by its ``token``. It stops at its next step and has changed nothing."""
+    stop = _RECOVERIES.get(text(req.json().get("token"), "token", 80))
+    if stop is not None:
+        stop.set()
+    return {"stopping": stop is not None}
 
 
 @router.route("POST", "/api/reconstruct/features/preview")
 def reconstruct_features_preview(app: SpadraApp, req: Request) -> Any:
-    """The mesh a candidate would build (for an overlay), made on a scratch model. Read-only."""
+    """The mesh a candidate would build (for an overlay), made on a scratch model, with the feature every triangle belongs to and the sizes each feature has. ``candidate.edits``
+    (``{feature: {enabled, sizes}}``) shows a changed candidate; with the ``source`` it is compared with the input again (``validation``). Read-only."""
+    from . import recon_recover as RR
+    from .modeller import geom as MG
     from .modeller import recon_apply as RA
     from .modeller.errors import ModellerError
     body = req.json()
     _, model_unit = _feature_units(app, body)
     try:
         S, made = RA.build(body.get("candidate"), model_unit)
+        v, tri = RA.body_triangles(S, made["body"])
+        out = {"vertices": v.tolist(), "triangles": tri.tolist(), "unit": model_unit, "holes": made.get("holes", []), "volume": S.state.reports[made["body"]].get("volume")}
+        names = RR.feature_of_faces(S, made)
+        out["triangle_features"] = [names[f][0] for f in MG.triangulate(S.state.bodies[made["body"]].mesh)["triangle_faces"]]
+        out["features"] = [{**f, "sizes": {k: {"parameter": n, "value": S.model.d["params"][n]["value"], "type": S.model.d["params"][n]["type"]} for k, n in f["params"].items()}} for f in made["features"]]
+        out["fixed"] = made["fixed"]
     except ModellerError as exc:
         raise BadRequest(str(exc), details=getattr(exc, "details", None))
-    v, tri = RA.body_triangles(S, made["body"])
-    return {"vertices": v.tolist(), "triangles": tri.tolist(), "unit": model_unit, "holes": made["holes"]}
+    if body.get("source") is not None:
+        out["validation"] = _compare_again(app, body, body["candidate"], model_unit)
+    return out
+
+
+def _compare_again(app: SpadraApp, body: dict, candidate: dict, model_unit: str) -> dict[str, Any]:
+    """The server's own comparison of a candidate with its source, done afresh."""
+    from . import recon_recover as RR
+    from . import recon_solid as RS
+    from . import recon_features as RF
+    from .modeller import recon_apply as RA
+    args = _recovery_args(app, body)
+    src = RR.resolve(body["source"], args["sessions"])
+    unit = (src.get("read_from") or {}).get("unit") or args["unit"]
+    if candidate.get("kind") == "feature_tree":
+        if src.get("kind") != "mesh":
+            raise BadRequest("A feature tree is compared with a solid; send the mesh, B-rep or body it was read from")
+        k = RF._METERS[unit] / RF._METERS[model_unit]
+        diagonal = RS.load_solid(RF._array(src.get("vertices"), "vertices", 3, RF.MAX_VERTICES), RR.triangles(src))[3]
+        tol = args["tolerance"] if args["tolerance"] is not None else 0.002 * diagonal * k
+    else:
+        tol = RF.analyze(src, unit=unit, model_unit=model_unit, tolerance=args["tolerance"], seed=args["seed"], time_budget=args["time_budget"])["tolerance"]
+    return RA.validate(candidate, src, unit=unit, model_unit=model_unit, tolerance=tol, seed=args["seed"])
 
 
 @router.route("POST", "/api/reconstruct/features/accept")
 def reconstruct_features_accept(app: SpadraApp, req: Request) -> Any:
     """Add an accepted candidate to a Modeller session as one atomic, undoable operation (``expected_revision`` is required). The candidate is rebuilt and compared with its ``source`` again
-    on the server, so a client cannot mark a candidate validated by saying so; without a ``source`` the caller must say ``accept_unvalidated`` and the state recorded is ``accepted`` only."""
-    from . import recon_features as RF
+    on the server, so a client cannot mark a candidate validated by saying so; without a ``source`` the caller must say ``accept_unvalidated``. Going past a missing or failed validation is
+    recorded with the part and in the answer as ``override`` (``unvalidated`` or ``failed_validation``), with ``validated`` false. A feature tree that could equally well have been built from
+    other features needs ``acknowledge_ambiguity``. A part recovered from a body of the same model takes that body's place: the old object is hidden, not deleted (``hide_original`` false
+    leaves it as it is)."""
     from .modeller import recon_apply as RA
     from .modeller.errors import ModellerConflict, ModellerError
     body = req.json()
-    unit, _ = _feature_units(app, body)
     sid = text(body.get("session"), "session", 80)
     expected = integer(body.get("expected_revision"), "expected_revision", 0, 2**31)
     candidate = body.get("candidate")
     with app.lock:
         S = app.modeller_sessions.get(sid)
         model_unit = S.model.unit
+    try:
+        RA.check_candidate(candidate, model_unit)                              # a malformed candidate is a bad request by name, not a failed comparison
+    except ModellerError as exc:
+        raise BadRequest(str(exc), details=getattr(exc, "details", None))
+    if RA.is_ambiguous(candidate) and not boolean(body.get("acknowledge_ambiguity", False), "acknowledge_ambiguity"):
+        raise Conflict("This shape can be built from other features just as well", hint="Look at the alternatives, then accept with acknowledge_ambiguity", details={"ambiguous": True})
     check = None
     if body.get("source") is not None:
-        analysis = RF.analyze(body["source"], unit=unit, model_unit=model_unit, tolerance=None if body.get("tolerance") is None else number(body["tolerance"], "tolerance", 1e-9, 1e9), seed=integer(body.get("seed", 0), "seed", 0, 2**31))
-        check = RA.validate(candidate, body["source"], unit=unit, model_unit=model_unit, tolerance=analysis["tolerance"], seed=integer(body.get("seed", 0), "seed", 0, 2**31))
+        check = _compare_again(app, body, candidate, model_unit)
         if not check["passed"] and not boolean(body.get("accept_failed_validation", False), "accept_failed_validation"):
             raise Conflict("The candidate does not match the input within the gates", hint="Review the metrics, or accept it explicitly with accept_failed_validation", details={"validation": check})
     elif not boolean(body.get("accept_unvalidated", False), "accept_unvalidated"):
         raise BadRequest("Send the source so the candidate can be validated, or set accept_unvalidated")
+    src = body.get("source")
+    hide = None
+    if isinstance(src, dict) and src.get("kind") == "body" and src.get("session") == sid and boolean(body.get("hide_original", True), "hide_original"):
+        hide = S.model.body(text(src.get("body"), "source.body", 40))["object"]
     try:
         with app.lock:
-            res = S.run("apply_reconstruction", {"candidate": candidate, "state": "accepted", "name": body.get("name") or "Recovered part", "evidence": {"validation": check and {"metrics": check["metrics"], "checks": check["checks"]}}},
-                        expected_revision=expected, source="reconstruction")
+            verdict = RA.Verdict("accepted", validated=bool(check and check["passed"]), override=None if check and check["passed"] else "failed_validation" if check else "unvalidated",
+                                 evidence={"validation": check and {"metrics": check.get("metrics"), "checks": check.get("checks"), "tolerance": check.get("tolerance")}})
+            res = S.run("apply_reconstruction", {"candidate": candidate, "verdict": verdict, "name": text(body.get("name") or "Recovered part", "name", 60), "hide_object": hide}, expected_revision=expected, source="reconstruction")
     except ModellerConflict as exc:
         raise Conflict(str(exc), hint="Reload the model and review the candidate again", details=getattr(exc, "details", None))
     except ModellerError as exc:
@@ -1484,30 +1553,26 @@ def reconstruct_features_accept(app: SpadraApp, req: Request) -> Any:
 
 @router.route("POST", "/api/reconstruct/features/export")
 def reconstruct_features_export(app: SpadraApp, req: Request) -> Any:
-    """Download a candidate as an editable ``.sgeo`` (the parametric Modeller model, so it opens with its parameters) or as an ``.sdrw`` plan drawing. Nothing is added to any model.
-    The state written into the file is never taken from the client: with a ``source`` the candidate is compared with it again here and the file says ``validated`` or ``candidate``;
-    without one it says ``candidate``."""
+    """Download a candidate as an editable ``.sgeo`` (the parametric Modeller model, so it opens with its parameters) or as an ``.sdrw`` drawing (a plan, or for a feature tree the sketch of
+    every feature). Nothing is added to any model. The state written into the file is never taken from the client: with a ``source`` the candidate is compared with it again here and the file
+    says ``validated`` or ``candidate``; without one it says ``candidate``."""
     from . import recon_export as RX
-    from . import recon_features as RF
-    from .modeller import recon_apply as RA
     from .modeller.errors import ModellerError
     body = req.json()
-    unit, model_unit = _feature_units(app, body)
     fmt = choice(body.get("format", "sgeo"), ("sgeo", "sdrw"), "format")
     candidate = body.get("candidate")
     if not isinstance(candidate, dict):
         raise BadRequest("Send the candidate to export")
     name = text(body.get("name") or "Recovered part", "name", 120)
     state, evidence = "candidate", {}
+    unit_of = candidate.get("unit")
+    if unit_of not in ("mm", "cm", "m", "in", "ft"):
+        raise BadRequest("The candidate has no valid unit")
     try:
         if body.get("source") is not None:
-            analysis = RF.analyze(body["source"], unit=unit, model_unit=model_unit, tolerance=None if body.get("tolerance") is None else number(body["tolerance"], "tolerance", 1e-9, 1e9),
-                                  seed=integer(body.get("seed", 0), "seed", 0, 2**31), time_budget=number(body.get("time_budget", 30), "time_budget", 1.0, 120.0))
-            check = RA.validate(candidate, body["source"], unit=unit, model_unit=model_unit, tolerance=analysis["tolerance"], seed=integer(body.get("seed", 0), "seed", 0, 2**31))
-            state, evidence = check["state"], {"metrics": check["metrics"], "checks": check["checks"], "tolerance": analysis["tolerance"], "tolerance_source": analysis["tolerance_source"]}
-        unit_of = candidate.get("unit")
-        if unit_of not in ("mm", "cm", "m", "in", "ft"):
-            raise BadRequest("The candidate has no valid unit")
+            check = _compare_again(app, body, candidate, unit_of)
+            state, evidence = check["state"], {"metrics": check.get("metrics"), "checks": check.get("checks"), "tolerance": check.get("tolerance"),
+                                               "tolerance_source": "caller" if body.get("tolerance") is not None else "0.2% of the bounding diagonal"}
         data = RX.sgeo_bytes(candidate, unit_of, name=name, state=state, evidence=evidence) if fmt == "sgeo" else RX.sdrw_bytes(candidate, unit_of, name=name, state=state, evidence=evidence)
     except ModellerError as exc:
         raise BadRequest(str(exc), details=getattr(exc, "details", None))

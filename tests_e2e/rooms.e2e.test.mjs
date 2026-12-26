@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createServer } from "node:net";
+import { idle } from "./support/idle.mjs";
 import { chromium } from "playwright";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -38,7 +39,7 @@ const api = (path, init) => page.evaluate(async ([p, i]) => {
   return body.data;
 }, [path, init]);
 const cmd = async (op, params) => (await api("/command", { method: "POST", body: JSON.stringify({ op, params }) })).result;
-const settle = () => page.waitForTimeout(450);
+const settle = () => idle(page, 450);
 const tool = (name) => page.getByRole("button", { name, exact: true }).first().click();
 // Room and Column are on the Insert tab (the Model tab keeps the layout of the design); Escape returns to the Select tool
 const insertTool = async (name) => { await page.getByRole("tab", { name: "Insert", exact: true }).click(); await tool(name); };

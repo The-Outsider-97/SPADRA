@@ -4,9 +4,10 @@ import { h } from "../../../tools/web/src/dom.js";
 import { promptDialog, toast } from "../../../tools/web/src/ui.js";
 import { addLayerDialog, hatchDialog, mirrorKeepDialog, numberPrompt } from "./dialogs.js";
 import { clamp } from "../../../tools/web/src/util.js";
-import { edgeSnap, alongFrom, angleBetween, closedLoop, distToSegment, dist, entityDistance, entityBounds, fitBox, formatDimension, gripAt, grips, gridLines, gridSpec, hatchLoops, insideBox, mid, normaliseRect, orthoConstrain, pointInPolygon, polygonDistance, polygonsBounds, rotateAbout, roundAngle, segments, snapPoint, UNIT_MM, textBox, wallBand, wallCentreShift, } from "./geom2d.js";
+import { edgeSnap, alongFrom, angleBetween, closedLoop, distToSegment, dist, entityDistance, entityBounds, fitBox, formatDimension, gripAt, grips, gridLines, gridSpec, hatchLoops, entityOutline, mid, normaliseRect, orthoConstrain, pointInPolygon, polygonDistance, polygonsBounds, rotateAbout, roundAngle, segments, snapPoint, UNIT_MM, textBox, wallBand, wallCentreShift, } from "./geom2d.js";
 import { cssColor, withAlpha } from "./palette.js";
 import { DimensionEditor, candidateHint, cycle, markerKind } from "./dimension_ui.js";
+import { boxSelect, boxStatus, combine, isCrossing, ringSegments } from "./box_select.js";
 import { guideSegments, shiftedDimension, textAnchor } from "./geom2d.js";
 import { dimensionedReference } from "./reference_ui.js";
 import { mirrorElements } from "./transfer_ui.js";
@@ -19,6 +20,8 @@ import { cutStyle, cutWeight, hatchFill, patternPath, levelLabel, markArrows, ma
 const MM_PER = { mm: 1, cm: 10, m: 1000 };
 const SNAP_PX = 10;
 const PICK_PX = 6;
+/** Elements whose face fills a part of the plan: dragging from the middle of one draws a selection box unless it is selected. */
+const SURFACES = new Set(["floor", "roof", "room", "foundation"]);
 const DRAG_PX = 4;
 /** Tools that act on whatever curve is clicked, and the kinds each one accepts. */
 const TOOL_KINDS = {
@@ -50,6 +53,7 @@ export class DrawingView {
     snap = null;
     pts = []; // points placed so far by the active tool
     hover = null;
+    boxCancelled = false;
     pickCycle = null;
     box = null;
     drag = null;
@@ -480,18 +484,17 @@ export class DrawingView {
         // dragging that same shared footprint must move the selected element,
         // not revert to whichever surface is first in the hit stack.
         const picked = this.pick(raw);
-        const hit = this.store.selection?.kind === "model"
-            ? this.modelCandidates(raw).find((candidate) => selected.includes(candidate.id))?.id ?? picked
-            : picked;
-        // Dragging a selected element moves the whole selection; dragging one that is not selected moves just that one, as in Revit.
-        if (hit && !e.shiftKey && !this.data.projection) {
+        const mine = this.store.selection?.kind === "model" ? this.modelCandidates(raw).find((candidate) => selected.includes(candidate.id))?.id : undefined;
+        const hit = mine ?? picked;
+        // Dragging a selected element moves the whole selection; dragging one that is not selected moves just that one, as in Revit. Everywhere else a drag draws a selection box: on empty paper,
+        // with Shift, in a section or elevation (a picture of the model, not a place to move it) and from inside a floor, roof, foundation or room that is not selected (they fill the plan).
+        const surface = !mine && picked !== null && !selected.includes(picked) && this.insideSurface(picked, raw);
+        if (hit && !surface && !e.shiftKey && !this.data.projection) {
             this.drag = { start: world, now: world, moved: false, ids: selected.includes(hit) ? selected : [hit] };
             return;
-        } // a section is a picture of the model, not a place to move it
-        if (hit) {
-            this.drag = null;
-            return;
         }
+        this.drag = null;
+        this.boxCancelled = false;
         this.box = { from: raw, to: raw };
     }
     move(e) {
@@ -601,14 +604,16 @@ export class DrawingView {
             }
             this.drag = null;
             if (this.box && dist(this.toScreen(this.box.from), [x, y]) > DRAG_PX) {
-                const lo = [Math.min(this.box.from[0], this.box.to[0]), Math.min(this.box.from[1], this.box.to[1])];
-                const hi = [Math.max(this.box.from[0], this.box.to[0]), Math.max(this.box.from[1], this.box.to[1])];
-                const ids = this.entities().filter((en) => this.visible(en) && insideBox(en, lo, hi)).map((en) => en.id);
+                const { from, to } = this.box;
                 this.box = null;
                 this.markSel = null;
-                await this.store.select(ids.length ? { kind: "drawing", view, ids } : null);
+                await this.selectBox(from, to, e.shiftKey, view);
                 return;
             }
+            if (this.boxCancelled) {
+                this.boxCancelled = false;
+                return;
+            } // Esc while the button was down: letting go is not a click
             this.box = null;
             this.markSel = null;
             const hit = e.shiftKey ? this.pick(this.toWorld(x, y)) : this.pickForSelection(this.toWorld(x, y));
@@ -626,6 +631,18 @@ export class DrawingView {
         }
         await this.place(tool, world, view, this.toWorld(x, y));
     }
+    /** Send a piece drawn from the points clicked so far, and go on from ``next`` at once: the person's following click may come before the server answers and belongs to what they see, not to
+     *  the points already used. A refused piece gives its points back, unless something was clicked or cancelled meanwhile. */
+    async drawPiece(op, params, next) {
+        const used = this.pts;
+        this.pts = next;
+        this.updateHint();
+        this.draw();
+        const out = await this.store.run(op, params);
+        if (!out && this.pts === next)
+            this.pts = used;
+        return out;
+    }
     async place(tool, p, view, raw) {
         const last = this.pts[this.pts.length - 1];
         if (last && dist(last, p) < 1e-9 && tool !== "text")
@@ -636,8 +653,7 @@ export class DrawingView {
                     this.pts = [p];
                     break;
                 }
-                if (await this.store.run("draw.line", { drawing: view, start: last, end: p }))
-                    this.pts = [p];
+                await this.drawPiece("draw.line", { drawing: view, start: last, end: p }, [p]);
                 break;
             case "reference_polyline":
                 this.pts.push(p);
@@ -660,8 +676,7 @@ export class DrawingView {
                     toast("A rectangle needs two corners that differ in both directions.", { kind: "info" });
                     return;
                 }
-                if (await this.store.run("draw.rectangle", { drawing: view, corner: r.corner, width: r.width, height: r.height }))
-                    this.pts = [];
+                await this.drawPiece("draw.rectangle", { drawing: view, corner: r.corner, width: r.width, height: r.height }, []);
                 break;
             }
             case "circle":
@@ -669,8 +684,7 @@ export class DrawingView {
                     this.pts = [p];
                     break;
                 }
-                if (await this.store.run("draw.circle", { drawing: view, center: last, radius: dist(last, p) }))
-                    this.pts = [];
+                await this.drawPiece("draw.circle", { drawing: view, center: last, radius: dist(last, p) }, []);
                 break;
             case "dimension": {
                 const chain = this.store.dimensionOptions.chain;
@@ -756,8 +770,7 @@ export class DrawingView {
                     toast("Enter a positive wall height and thickness.", { kind: "error" });
                     break;
                 }
-                if (await this.store.run("model.add_wall", { start: last, end: p, level, height, thickness, reference, reference_offset: offset }))
-                    this.pts = [p]; // the chain goes on from the new end
+                await this.drawPiece("model.add_wall", { start: last, end: p, level, height, thickness, reference, reference_offset: offset }, [p]); // the chain goes on from the new end
                 break;
             }
             case "rotate": {
@@ -794,9 +807,8 @@ export class DrawingView {
                     this.pts = [p];
                     break;
                 }
-                const out = await this.store.run("view.add_section", { a: last, b: p });
+                const out = await this.drawPiece("view.add_section", { a: last, b: p }, []);
                 const made = out?.result;
-                this.pts = [];
                 if (made?.id)
                     await this.store.openTab({ kind: "drawing", id: made.id }, made.name ?? "Section");
                 break;
@@ -811,10 +823,9 @@ export class DrawingView {
                 }
                 const centre = this.pts[0], start = this.pts[1];
                 const angle = (q) => Math.atan2(q[1] - centre[1], q[0] - centre[0]) * 180 / Math.PI;
-                const result = await this.store.run("model.add_reference_arc", { centre, radius: dist(centre, start),
-                    bearing: angle(start), sweep: (angle(p) - angle(start) + 360) % 360, level: this.data?.view.level_id });
+                const result = await this.drawPiece("model.add_reference_arc", { centre, radius: dist(centre, start),
+                    bearing: angle(start), sweep: (angle(p) - angle(start) + 360) % 360, level: this.data?.view.level_id }, []);
                 if (result) {
-                    this.pts = [];
                     await this.store.select({ kind: "model", ids: [result.result.id] });
                 }
                 break;
@@ -825,9 +836,8 @@ export class DrawingView {
                     this.pts = [p];
                     break;
                 }
-                const out = await this.store.run(tool === "grid" ? "model.add_grid" : "model.add_reference_line", { start: last, end: p, level: this.data?.view.level_id, ...(this.data?.projection ? { view } : {}) });
+                const out = await this.drawPiece(tool === "grid" ? "model.add_grid" : "model.add_reference_line", { start: last, end: p, level: this.data?.view.level_id, ...(this.data?.projection ? { view } : {}) }, []);
                 const id = out?.result?.id;
-                this.pts = [];
                 if (id)
                     await this.store.select({ kind: "model", ids: [id] });
                 break;
@@ -875,9 +885,8 @@ export class DrawingView {
                     this.pts = [p];
                     break;
                 }
-                const out = await this.store.run("model.add_stair", { start: last, end: p, level });
+                const out = await this.drawPiece("model.add_stair", { start: last, end: p, level }, []);
                 const id = out?.result?.id;
-                this.pts = [];
                 if (id)
                     await this.store.select({ kind: "model", ids: [id] });
                 break;
@@ -1238,34 +1247,42 @@ export class DrawingView {
     }
     /** Finish the active tool: a polyline is committed here (Enter, double click, or C to close it); other tools just stop. */
     async finish(commit, closed = false) {
+        const tool = this.store.tool, drawn = this.pts;
         // An in-place SDRW opening-profile sketch is explicitly cancelled when
         // Escape or right-click abandons its polyline. The shared Store owns the
         // pending target; never allow a later unrelated polyline to attach there.
-        if (!commit && this.store.tool === "polyline")
+        if (!commit && tool === "polyline")
             this.store.cancelPendingOpeningSketch();
         const view = this.data?.view.id;
         this.dimPicks = [];
         this.chainPlacing = false;
         this.dimProbe = null;
-        if (commit && this.store.tool === "reference_polyline") {
-            if (this.pts.length < 2) {
+        this.target = null;
+        this.tagOf = null;
+        this.pts = []; // from here on a click starts something new, also while the server is still answering
+        if (commit && tool === "reference_polyline") {
+            if (drawn.length < 2) {
+                this.pts = drawn;
                 toast("Pick at least two reference vertices.", { kind: "info" });
                 return;
             }
-            if (!await this.store.run("model.add_reference_polyline", { points: this.pts, level: this.data?.view.level_id }))
+            if (!await this.store.run("model.add_reference_polyline", { points: drawn, level: this.data?.view.level_id })) {
+                if (!this.pts.length)
+                    this.pts = drawn;
+                this.draw();
                 return;
+            }
         }
-        if (commit && this.store.tool === "polyline" && view) {
-            const pts = this.pts.filter((p, i) => i === 0 || dist(p, this.pts[i - 1] ?? p) > 1e-9);
+        if (commit && tool === "polyline" && view) {
+            const pts = drawn.filter((p, i) => i === 0 || dist(p, drawn[i - 1] ?? p) > 1e-9);
             if (pts.length >= 2)
                 await this.store.run("draw.polyline", { drawing: view, points: pts, closed });
             else
                 toast("A polyline needs at least two points.", { kind: "info" });
         }
-        if (commit && this.store.tool === "curtainwallrun" && view) {
+        if (commit && tool === "curtainwallrun" && view) {
             const level = this.data?.view.level_id;
-            const pts = this.pts.filter((p, i) => i === 0 || dist(p, this.pts[i - 1] ?? p) > 1e-9);
-            this.pts = [];
+            const pts = drawn.filter((p, i) => i === 0 || dist(p, drawn[i - 1] ?? p) > 1e-9);
             this.draw();
             if (pts.length >= 2 && level) {
                 if (pts.length === 2 && !closed)
@@ -1278,11 +1295,11 @@ export class DrawingView {
             this.updateHint();
             return;
         }
-        if (commit && (this.store.tool === "floor" || this.store.tool === "roof") && view) {
+        if (commit && (tool === "floor" || tool === "roof") && view) {
             const level = this.data?.view.level_id;
-            const pts = this.pts.filter((p, i) => i === 0 || dist(p, this.pts[i - 1] ?? p) > 1e-9);
+            const pts = drawn.filter((p, i) => i === 0 || dist(p, drawn[i - 1] ?? p) > 1e-9);
             if (pts.length >= 3 && level) {
-                const roof = this.store.tool === "roof";
+                const roof = tool === "roof";
                 const out = roof
                     ? await this.store.run("model.add_roof", { points: pts, level, roof: this.store.roofOptions.kind, pitch: this.store.roofOptions.pitch, thickness: this.store.roofOptions.thickness })
                     : await this.store.run("model.add_floor", { points: pts, level });
@@ -1291,13 +1308,13 @@ export class DrawingView {
                     await this.store.select({ kind: "model", ids: [id] });
             }
             else
-                toast(`${this.store.tool === "roof" ? "A roof" : "A floor"} needs at least three corners on a floor plan.`, { kind: "info" });
+                toast(`${tool === "roof" ? "A roof" : "A floor"} needs at least three corners on a floor plan.`, { kind: "info" });
         }
-        if (commit && (this.store.tool === "extrude" || this.store.tool === "void") && view) {
+        if (commit && (tool === "extrude" || tool === "void") && view) {
             const level = this.data?.view.level_id;
-            const isVoid = this.store.tool === "void";
+            const isVoid = tool === "void";
             const o = this.store.formOptions;
-            const pts = this.pts.filter((p, i) => i === 0 || dist(p, this.pts[i - 1] ?? p) > 1e-9);
+            const pts = drawn.filter((p, i) => i === 0 || dist(p, drawn[i - 1] ?? p) > 1e-9);
             if (pts.length >= 3 && level) {
                 const out = await this.store.run("model.add_extrusion", { points: pts, level, void: isVoid, depth: isVoid ? o.voidDepth : o.depth, base: isVoid ? o.voidBase : o.base });
                 const id = out?.result?.id;
@@ -1307,14 +1324,13 @@ export class DrawingView {
             else
                 toast(`${isVoid ? "A void" : "An extrusion"} needs an outline of at least three corners on a floor plan.`, { kind: "info" });
         }
-        if (commit && this.store.tool === "sweep" && view) {
+        if (commit && tool === "sweep" && view) {
             const level = this.data?.view.level_id;
             const o = this.store.formOptions;
-            const pts = this.pts.filter((p, i) => i === 0 || dist(p, this.pts[i - 1] ?? p) > 1e-9);
+            const pts = drawn.filter((p, i) => i === 0 || dist(p, drawn[i - 1] ?? p) > 1e-9);
             if (pts.length >= (closed ? 3 : 2) && level) {
                 if (o.sweepShape === "user" && !o.sweepPolygon) {
                     toast("Pick the closed polygon the sweep uses as its profile first: select it, then choose Use selected polygon.", { kind: "info" });
-                    this.pts = [];
                     this.draw();
                     return;
                 }
@@ -1329,17 +1345,14 @@ export class DrawingView {
             else
                 toast("A sweep needs a path of at least two points on a floor plan.", { kind: "info" });
         }
-        if (commit && this.store.tool === "room" && view) {
+        if (commit && tool === "room" && view) {
             const level = this.data?.view.level_id;
-            const pts = this.pts.filter((p, i) => i === 0 || dist(p, this.pts[i - 1] ?? p) > 1e-9);
+            const pts = drawn.filter((p, i) => i === 0 || dist(p, drawn[i - 1] ?? p) > 1e-9);
             if (pts.length >= 3 && level)
                 await this.store.run("model.add_room", { points: pts, level });
             else
                 toast("A room needs at least three corners on a floor plan.", { kind: "info" });
         }
-        this.pts = [];
-        this.target = null;
-        this.tagOf = null;
         this.updateHint();
         this.draw();
     }
@@ -1448,6 +1461,17 @@ export class DrawingView {
             this.draw();
             return;
         }
+        if (e.key === "Escape" && this.box) {
+            this.box = null;
+            this.boxCancelled = true;
+            this.draw();
+            return;
+        }
+        if (e.key === "Escape" && this.store.tool === "select" && !this.edit && !this.grip && !this.drag && !this.pts.length && !this.target && !this.tagOf && this.store.selection) {
+            this.markSel = null;
+            await this.store.select(null);
+            return;
+        }
         if (e.key === "Escape") {
             if (this.edit) {
                 this.edit = null;
@@ -1518,9 +1542,11 @@ export class DrawingView {
         }
         else if ((e.key === "Delete" || e.key === "Backspace") && sel?.kind === "model") {
             e.preventDefault();
-            for (const id of sel.ids)
-                if (!(await this.store.run("model.delete", { id })))
-                    break;
+            const here = sel.ids.filter((id) => this.isModel(id)); // the selection can come from another view: only what this view shows is deleted from it
+            if (here.length < sel.ids.length)
+                toast(here.length ? `${sel.ids.length - here.length} of the ${sel.ids.length} selected elements are not in this view and were not deleted.`
+                    : "The selected element is not in this view, so nothing was deleted. Open a view that shows it.", { kind: "info" });
+            await this.store.deleteElements(here);
         }
     }
     isModel(id) {
@@ -1548,6 +1574,37 @@ export class DrawingView {
     selectedIds() {
         const sel = this.store.selection;
         return sel?.kind === "drawing" && sel.view === this.data?.view.id ? sel.ids : [];
+    }
+    /** Whether a point is on the face of a large flat element, away from its edges: a drag from there boxes what stands on it; its edge still moves it. */
+    insideSurface(id, p) {
+        const item = this.data?.model.find((w) => w.id === id && SURFACES.has(w.category) && polygonDistance(p, w.polygon) === 0);
+        return !!item && item.polygon.every((a, i) => distToSegment(p, a, item.polygon[(i + 1) % item.polygon.length]) > PICK_PX / this.scale);
+    }
+    /** The outlines of every model element in this view, for the selection box. */
+    *boxShapes(crossing) {
+        const pr = this.data?.projection;
+        if (pr) {
+            const line = (e) => [[e[0] ?? 0, e[1] ?? 0], [e[2] ?? 0, e[3] ?? 0]];
+            for (const item of pr.items)
+                yield { id: item.id, segments: [...item.edges.map(line), ...item.cut.flatMap((loop) => ringSegments(loop))] };
+            for (const d of pr.reference_datums ?? [])
+                yield { id: d.id, segments: d.segments };
+            return;
+        }
+        for (const w of this.data?.model ?? [])
+            if (!(crossing && w.category === "room")) // a room ends where its walls begin, so touching a wall would always take the room as well
+                yield { id: w.id, segments: ringSegments(w.polygon, w.category === "reference_arc" || w.category === "reference_polyline") };
+    }
+    /** Select what the box holds. Model elements come first; lines, text and dimensions of the drawing are taken when the box holds no element, or when they are what Shift adds to: the two are
+     *  edited by different commands, so they are never selected together. */
+    async selectBox(from, to, add, view) {
+        const crossing = isCrossing(from, to), current = add ? this.store.selection : null;
+        const model = current?.kind === "drawing" ? [] : boxSelect(this.boxShapes(crossing), from, to);
+        const drawn = model.length || current?.kind === "model" ? [] : boxSelect(this.entities().filter((en) => this.visible(en)).map((en) => ({ id: en.id, segments: entityOutline(en) })), from, to);
+        const old = current?.kind === "model" || (current?.kind === "drawing" && current.view === view) ? current.ids : [];
+        const ids = combine(old, model.length ? model : drawn, add);
+        await this.store.select(!ids.length ? null : model.length || current?.kind === "model" ? { kind: "model", ids } : { kind: "drawing", view, ids });
+        this.store.setStatus(boxStatus(this.allSelectedIds().length, crossing));
     }
     /** Every model object genuinely under the pointer, including those hidden by another cut.
      *  A wall should be selectable even when a foundation's cut fills the same area.
@@ -1766,7 +1823,7 @@ export class DrawingView {
             ctx.fillStyle = withAlpha(k.select, 0.13);
             ctx.strokeStyle = k.select;
             ctx.lineWidth = 1;
-            ctx.setLineDash([5, 4]);
+            ctx.setLineDash(isCrossing(this.box.from, this.box.to) ? [5, 4] : []); // dashed: takes what it touches
             ctx.fillRect(a[0], a[1], b[0] - a[0], b[1] - a[1]);
             ctx.strokeRect(a[0], a[1], b[0] - a[0], b[1] - a[1]);
         }
@@ -3730,7 +3787,7 @@ export class DrawingView {
             reference_arc: ["Pick the arc centre.", "Pick the start to set the radius, or press Enter for the default arc.", "Pick the ending direction counterclockwise."][n] ?? "",
             reference_line: n ? this.data?.view.kind === "plan" ? "Pick the end or press Enter to enter dimensions." : "Pick the end of the reference line." : "Pick the start of the reference line.",
             measure: "Measure on the plan: pick points (they snap to corners, ends and the grid). Enter finishes a path or closes an outline, Backspace undoes a pick, Esc starts again.",
-            select: this.data?.projection ? "Click an element to select it. Sections and elevations are drawn from the model: change the model to change them." : "Click to select, drag a window to select several, drag an element to move it. Drag the square grips to stretch a wall or a section line, the round one to rotate. Click a wall's length to type a new one. Shift+double-click selects connected walls. Double-click a section line to open it; select the line and press Shift+F to reverse the actual cut direction.",
+            select: this.data?.projection ? "Click to select, or drag a box: to the right takes what is inside it, to the left what it touches; Shift adds. Sections and elevations are drawn from the model: change the model to change them." : "Click to select, or drag a box: to the right takes what is inside it, to the left what it touches; Shift adds. Drag an element to move it (a floor, roof or room: select it first, or drag its edge). Drag the square grips to stretch a wall or a section line, the round one to rotate. Click a wall's length to type a new one. Shift+double-click selects connected walls. Double-click a section line to open it; select the line and press Shift+F to reverse the actual cut direction.",
             line: n ? "Pick the next point. Shift keeps it horizontal or vertical. Esc ends the chain." : "Pick the first point of the line.",
             polyline: n ? "Pick the next point. Enter or double-click finishes, C closes it, Esc cancels." : "Pick the first point of the polyline.",
             rectangle: n ? "Pick the opposite corner." : "Pick the first corner.",

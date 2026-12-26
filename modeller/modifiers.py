@@ -26,13 +26,15 @@ from . import bevel as BV
 from . import construct as C
 from . import deform as D
 from . import brep as BR
+from . import feature as FT
 from . import geom as G
+from . import lineage as LN
 from . import nurbs as NB
 from . import surface as S
 from . import xform as X
 from .errors import ModellerError, ModellerNotFound, ModellerUnavailable
 from .geom import PolyMesh
-from .model import Model, is_expr
+from .model import LEGACY_NAMES, Model, is_expr
 
 FACES = "faces"
 BASES: dict[str, dict] = {
@@ -42,6 +44,10 @@ BASES: dict[str, dict] = {
     "loft": {"label": "Loft", "args": {"caps": ("boolean", True), "closed": ("boolean", True)}},
     "brep": {"label": "B-rep solid", "args": {"segments": ("integer", 48)}},
     "nurbs": {"label": "NURBS surface", "args": {"u_samples": ("integer", 24), "v_samples": ("integer", 24)}},
+    "sketch_extrude": {"label": "Sketch extrusion", "args": {"start": ("position", 0.0), "height": ("length", 100.0), "radius": ("length", None), "width": ("length", None),
+                                                             "depth": ("length", None), "margin": ("length", 0.0), "round_segments": ("integer", None), "segments": ("integer", None)}},
+    "sketch_revolve": {"label": "Sketch revolution", "args": {"angle": ("angle", 360.0), "segments": ("integer", None), "turn_segments": ("integer", None)}},
+    "sgeo_brep": {"label": "Imported B-rep", "args": {"segments": ("integer", 48)}},
     "sweep": {"label": "Sweep", "args": {"twist": ("angle", 0.0), "scale_end": ("number", 1.0), "closed_path": ("boolean", False), "caps": ("boolean", True)}},
 }
 AXIS = "choice:x|y|z"
@@ -145,10 +151,32 @@ def _shell(mesh, a, ctx):
           "Combine with another body. Uses SGEO's mesh Boolean (needs trimesh and manifold3d); the result is a tessellated solid.")
 def _boolean(mesh, a, ctx):
     other = ctx.operand(a["operand"])
-    return boolean_meshes(mesh, other, a["operation"]), {"faces": {}, "unresolved": "a Boolean rebuilds the surface: face references into this body must be rebound"}
+    if ctx.model.d.get(LEGACY_NAMES):
+        return boolean_meshes(mesh, other, a["operation"]), {"faces": {}, "unresolved": "a Boolean rebuilds the surface: face references into this body must be rebound"}
+    return boolean_named(mesh, other, a["operation"], a["operand"], ctx.model.d["tolerance"])
+
+
+def boolean_named(a: PolyMesh, b: PolyMesh, operation: str, operand: str, tolerance: float) -> tuple[PolyMesh, dict]:
+    """The Boolean with every face named after the operand face it lies on, and the record of where each source face went (see ``lineage``). Corners closer than the model's tolerance are one."""
+    vertices, faces, joined = LN.heal(*_boolean_geometry(a, b, operation, tolerance), tolerance)
+    mesh, remap = LN.name_result(a, b, vertices, faces, operand)
+    return mesh, {**remap, "joined_corners": joined}
 
 
 def boolean_meshes(a: PolyMesh, b: PolyMesh, operation: str) -> PolyMesh:
+    """The Boolean as numbered triangles (``bool:<n>``): how models saved before lineage names were evaluated. Only those models still use it."""
+    vertices, faces = _boolean_geometry(a, b, operation)
+    out = PolyMesh()
+    for i, p in enumerate(vertices):
+        out.vertex("x%d" % i, p)
+    for k, f in enumerate(faces):
+        out.face("bool:%d" % k, ["x%d" % i for i in f])
+    return out
+
+
+def _boolean_geometry(a: PolyMesh, b: PolyMesh, operation: str, tolerance: float | None = None) -> tuple[list, list]:
+    """SGEO's Boolean of two closed surfaces. With a ``tolerance``, a result SGEO refuses because surfaces that nearly coincide left triangles without area is repaired within that tolerance
+    (see ``lineage.heal``) and handed to SGEO's own validation again; what still fails is refused as before."""
     from src.utils.spatial_formats.common.errors import DependencyUnavailableError, SpatialFormatError
     from src.utils.spatial_formats.common.transforms import IDENTITY
     from src.utils.spatial_formats.sgeo import modifier_ops as MO
@@ -168,15 +196,23 @@ def boolean_meshes(a: PolyMesh, b: PolyMesh, operation: str) -> PolyMesh:
         raise ModellerUnavailable("%s: the Boolean modifier cannot run in this installation (install trimesh and manifold3d); nothing was changed" % exc,
                                   details={"missing": ["trimesh", "manifold3d"]})
     except SpatialFormatError as exc:
-        raise ModellerError("the Boolean could not make a valid solid: %s" % exc)
+        geometry = _repaired(MO, rec(a), rec(b), op, tolerance) if tolerance else None
+        if geometry is None:
+            raise ModellerError("the Boolean could not make a valid solid: %s" % exc)
     if geometry is None:
         raise ModellerError("the Boolean result is empty (the bodies %s)" % ("do not overlap" if operation == "intersect" else "cancel out"))
-    out = PolyMesh()
-    for i, p in enumerate(geometry["vertices"]):
-        out.vertex("x%d" % i, p)
-    for k, f in enumerate(geometry["faces"]):
-        out.face("bool:%d" % k, ["x%d" % i for i in f])
-    return out
+    return geometry["vertices"], geometry["faces"]
+
+
+def _repaired(MO, first: dict, second: dict, op: str, tolerance: float) -> dict | None:
+    import trimesh
+    from src.utils.spatial_formats.common.errors import SpatialFormatError
+    try:
+        raw = MO.manifold_boolean(MO._to_trimesh(first)[0], MO._to_trimesh(second)[0], {"union": "union", "subtract": "difference", "intersect": "intersection"}[op])
+        v, t, joined = LN.heal(raw.vertices.tolist(), raw.faces.tolist(), tolerance)
+        return MO._from_trimesh(trimesh.Trimesh(vertices=v, faces=t, process=False)) if joined else None
+    except (SpatialFormatError, ValueError, RuntimeError):
+        return None
 
 
 # -------------------------------------------------------------------------------------------------------------------- repetition
@@ -483,7 +519,7 @@ class Evaluator:
             raise ModellerError("body %s has an unknown base shape %r" % (bid, kind), details={"body": bid})
         raw_args = base.get("args") or {}
         args = _resolve_base(reg, raw_args, bid, ev)
-        data = {k: base[k] for k in ("mesh", "profile", "sections", "path", "surface", "brep") if k in base}
+        data = {k: base[k] for k in ("mesh", "profile", "sections", "path", "surface", "brep", "sketch") if k in base}
         link_exact = None
         if kind == "link":
             src = base.get("source")
@@ -516,6 +552,7 @@ class Evaluator:
         res.steps.append({"id": bid, "kind": kind, "role": "base", "status": "ok", "reused": reused, "faces": len(mesh.f), "vertices": len(mesh.v)})
         res.exact = link_exact if kind == "link" else (kind in ("box", "plane", "polyhedron", "mesh", "profile") or (kind == "loft"))
         ctx = _Ctx(self, model, ev, bid, trail)
+        legacy = bool(model.d.get(LEGACY_NAMES))
         for mid in b["stack"]:
             m = model.modifier(mid)
             spec = MODIFIERS.get(m["kind"])
@@ -530,7 +567,7 @@ class Evaluator:
                 for name, (typ, _) in spec["args"].items():
                     if typ == "body" and a.get(name):
                         ctx.operand(a[name])                                                                 # evaluates it now so its key is part of this step's key
-                key = self._key("step", key, m["kind"], a, ctx.deps)
+                key = self._key("step", key, m["kind"], a, ctx.deps, legacy, model.d["tolerance"] if m["kind"] == "boolean" else None)
                 hit = self._get(key)
                 if hit is None:
                     t0 = time.perf_counter()
@@ -559,15 +596,17 @@ class Evaluator:
         for vid, v in model.d["voids"].items():
             if v.get("enabled", True) and bid in v["targets"] and v["cutter"] != bid:
                 other = ctx.operand(v["cutter"])
-                key = self._key("void", key, vid, ctx.deps[-1:])
+                key = self._key("void", key, vid, ctx.deps[-1:], legacy, model.d["tolerance"])
                 hit = self._get(key)
                 if hit is None:
-                    mesh = boolean_meshes(mesh, other, "subtract")
-                    self._put(key, mesh, None)
+                    mesh, remap = (boolean_meshes(mesh, other, "subtract"), None) if legacy else boolean_named(mesh, other, "subtract", v["cutter"], model.d["tolerance"])
+                    self._put(key, mesh, remap)
                     self.stats["computed"] += 1
                 else:
-                    mesh = hit[0]
+                    mesh, remap = hit
                     self.stats["reused"] += 1
+                if remap:
+                    res.remaps.append((vid, remap))
                 res.exact = False
                 res.steps.append({"id": vid, "kind": "void", "name": "Void", "status": "ok", "reused": hit is not None, "faces": len(mesh.f), "vertices": len(mesh.v)})
         res.mesh, res.key = mesh, key
@@ -587,6 +626,10 @@ class Evaluator:
             return C.sweep(base["profile"], base["path"], twist_deg=a["twist"], scale_end=a["scale_end"], closed_path=a["closed_path"], caps=a["caps"])
         if kind == "brep":
             return BR.to_mesh(BR.Brep(base["brep"]), a["segments"])
+        if kind == "sketch_extrude" or kind == "sketch_revolve":
+            return FT.build(kind, base.get("sketch"), a)
+        if kind == "sgeo_brep":
+            return FT.imported_mesh(base["brep"], a["segments"])
         if kind == "nurbs":
             return NB.tessellate(NB.Surface.from_dict(base["surface"]), a["u_samples"], a["v_samples"])
         raise ModellerError("unknown base %r" % kind)

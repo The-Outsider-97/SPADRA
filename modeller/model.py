@@ -31,6 +31,23 @@ NAME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_]{0,63}$")
 DEFAULT_TRANSFORM = {"pos": [0.0, 0.0, 0.0], "rot": [0.0, 0.0, 0.0], "scale": [1.0, 1.0, 1.0]}
 
 
+LEGACY_NAMES = "legacy_face_names"      # set only on a model saved before Boolean faces had lineage names *and* that refers to such a face by its old number
+_NUMBERED = re.compile(r"^(bool:\d+|x\d+)(\|(bool:\d+|x\d+))?$")
+
+
+def _uses_numbered_faces(d: dict) -> bool:
+    """Whether anything stored points at a Boolean result by triangle number: a modifier's faces, a persistent reference or an anchor."""
+    boolean = any(m["kind"] == "boolean" for m in d.get("modifiers", {}).values()) or bool(d.get("voids"))
+
+    def walk(x: Any) -> bool:
+        if isinstance(x, str):
+            return bool(_NUMBERED.match(x))
+        if isinstance(x, dict):
+            return any(walk(v) for v in x.values())
+        return isinstance(x, list) and any(walk(v) for v in x)
+    return boolean and any(walk(d.get(k)) for k in ("modifiers", "references", "constraints", "dimensions"))
+
+
 def is_expr(v: Any) -> bool:
     return isinstance(v, dict) and set(v) == {"expr"} and isinstance(v["expr"], str)
 
@@ -61,6 +78,8 @@ class Model:
         base = cls().d
         for k, v in base.items():
             m.d.setdefault(k, deepcopy(v))
+        if not m.d.get(LEGACY_NAMES) and _uses_numbered_faces(m.d):
+            m.d[LEGACY_NAMES] = True
         for k in ("objects", "bodies", "modifiers", "constraints", "dimensions", "voids"):
             # stored JSON has sorted keys, where "o10" comes before "o2": put each table back in the order its ids were handed out
             m.d[k] = dict(sorted(m.d[k].items(), key=lambda kv: (len(kv[0]), kv[0])))
@@ -74,7 +93,7 @@ class Model:
 
     def digest(self) -> str:
         """Hash of everything authored (the revision counter and provenance log are not part of the model's content)."""
-        body = {k: v for k, v in self.d.items() if k not in ("revision", "provenance")}
+        body = {k: v for k, v in self.d.items() if k not in ("revision", "provenance", LEGACY_NAMES)}
         return hashlib.sha256(json.dumps(body, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()).hexdigest()
 
     # ------------------------------------------------------------------------------------------------------------- identities

@@ -76,7 +76,9 @@ class ServerCase(unittest.TestCase):
         # unittest runs cleanups in reverse registration order: stop requests,
         # close the listener, then release the SQLite outbox before Windows
         # attempts to remove the temporary data directory.
+        self.addCleanup(lambda: [t.join(15) for t in threading.enumerate() if t.name.startswith("spadra-job-")])         # a job a test left running still writes: let it end before its folder goes
         self.addCleanup(self.app.commits.close)
+        self.addCleanup(lambda: owner.release() if (owner := self.app.__dict__.get("autosave_owner")) else None)       # Windows cannot remove a folder with a file that is still locked
         self.addCleanup(self.server.server_close)
         self.addCleanup(self.server.shutdown)
         self.api = Api(self.server.port)

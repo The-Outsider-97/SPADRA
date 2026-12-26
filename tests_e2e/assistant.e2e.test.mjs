@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createServer } from "node:net";
+import { idle } from "./support/idle.mjs";
 import { chromium } from "playwright";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -38,7 +39,7 @@ const api = (path, init) => page.evaluate(async ([p, i]) => {
 }, [path, init]);
 const cmd = async (op, params) => (await api("/command", { method: "POST", body: JSON.stringify({ op, params }) })).result;
 const props = (id) => api("/properties", { method: "POST", body: JSON.stringify({ model: id }) });
-const settle = () => page.waitForTimeout(450);
+const settle = () => idle(page, 450);
 const row = async (id, key) => (await props(id)).top.concat((await props(id)).groups.flatMap((g) => g.rows)).find((r) => r.key === key)?.value;
 const panel = () => page.locator(".assistant-panel");
 const say = async (text) => {

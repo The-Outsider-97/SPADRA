@@ -170,7 +170,7 @@ def bindings(model: Model) -> list[dict[str, Any]]:
             if is_expr(val):
                 out.append({"owner": owner, "arg": arg, "index": None, "expr": val["expr"], "type": t})
             elif isinstance(val, list):
-                comp = "length" if t == "vec3l" else "number"
+                comp = "position" if t == "vec3l" else "number"
                 for i, c in enumerate(val):
                     if is_expr(c):
                         out.append({"owner": owner, "arg": arg, "index": i, "expr": c["expr"], "type": comp})
@@ -231,7 +231,10 @@ def specs_for(model: Model, overrides: Mapping[str, Any] | None = None) -> tuple
     binds = bindings(model)
     for b in binds:
         owner_chain_scope = _scope_map(model, b["owner"])
-        table[bind_name(b["owner"], b["arg"], b["index"])] = {"type": b["type"], "expression": loc(rewrite(b["expr"], owner_chain_scope))}
+        spec = {"type": b["type"], "expression": loc(rewrite(b["expr"], owner_chain_scope))}
+        if b["type"] == "position":                                   # a length that may point either way (where something starts, a component of an offset): SGEO lengths are sizes and
+            spec = {"type": "number", "expression": "(%s) / (1 m)" % spec["expression"]}          # cannot be negative, so it is evaluated as its number of metres; the units are still checked
+        table[bind_name(b["owner"], b["arg"], b["index"])] = spec
     for key, p in model.d["params"].items():                         # a colour rule reads one computed number
         rule = p.get("rule") if p["type"] == "color" else None
         if rule:
@@ -269,7 +272,7 @@ def evaluate(model: Model, overrides: Mapping[str, Any] | None = None) -> Evalua
         ev.values[key] = list(map(lambda x: from_si(unit, "length", x), v)) if p["type"] == "vector" else (v if p["type"] == "boolean" else (int(v) if p["type"] == "integer" else from_si(unit, p["type"], v)))
     for b in binds:
         v = si[bind_name(b["owner"], b["arg"], b["index"])]
-        t = b["type"]
+        t = "length" if b["type"] == "position" else b["type"]
         out = v if t == "boolean" else (int(round(v)) if t == "integer" else from_si(unit, t, v))
         ev.args[(b["owner"], b["arg"]) if b["index"] is None else (b["owner"], b["arg"], b["index"])] = out
     for key, p in model.d["params"].items():

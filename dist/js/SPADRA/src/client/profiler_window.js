@@ -1,4 +1,4 @@
-/** The Profiler window's geometry: where the pop-up sits and how large it is. Kept free of the DOM so it can be tested on its own (tests_ts/profiler_window.test.ts). */
+/** The Profiler window's geometry: where the pop-up sits and how large it is. Kept free of the DOM so it can be tested on its own (tests_ts/profiler.test.ts). */
 /** A normal window takes three quarters of the screen in each direction. */
 export const WINDOW_FRACTION = 0.75;
 /** Smaller than this the ribbon is cut off (the style sheet uses the same numbers), unless the screen itself is smaller. */

@@ -570,16 +570,32 @@ class Schedules(Case):
 
 
 class SchedulesAndChecks(Case):
-    def test_clashes_are_candidates_and_say_what_they_are(self):
+    def test_a_clash_is_measured_on_the_solids(self):
         w = self.wall()
         fid = self.table()
         self.run_("family.place", family=fid, level=self.l1, point=[3000, 0], name="Table in the wall")
         out = self.p.check()
         clash = [i for i in out["issues"] if i["category"] == "geometry"]
         self.assertEqual(len(clash), 1)
-        self.assertIn("may clash", clash[0]["message"])
+        self.assertRegex(clash[0]["message"], r"clash: they share 0\.\d+ m³, at least \d+ mm")
         self.assertTrue(any("bounding-box" in l or "bounding box" in l for l in out["limitations"]))
-        self.assertTrue(out["ok"])                                                     # candidates are warnings, not errors
+        self.assertTrue(out["ok"])                                                     # clashes are warnings, not errors
+
+    def test_a_clash_that_cannot_be_measured_stays_a_candidate(self):
+        from unittest import mock
+        self.wall()
+        self.run_("family.place", family=self.table(), level=self.l1, point=[3000, 0])
+        with mock.patch.dict("sys.modules", {"trimesh": None}):
+            clash = [i for i in self.p.check()["issues"] if i["category"] == "geometry"]
+        self.assertEqual(len(clash), 1)
+        self.assertIn("may clash", clash[0]["message"])
+
+    def test_a_table_in_a_doorway_is_not_a_clash(self):
+        w = self.wall()
+        self.run_("model.add_door", wall=w, offset=3.0, width=2600, height=2100)
+        self.run_("family.place", family=self.table(), level=self.l1, point=[3000, 0], name="Table in the doorway")
+        found = [i for i in self.p.check()["issues"] if i["category"] == "geometry" and "Wall" in i["message"]]
+        self.assertEqual(found, [])
 
     def test_a_table_beside_the_wall_is_not_a_clash(self):
         self.wall()

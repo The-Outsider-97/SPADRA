@@ -6,7 +6,13 @@ export type Issue = { id: string; severity: "error" | "warning" | "info"; messag
 export interface MdStatus { id: string; model_id: string; name: string; revision: number; dirty: boolean; path: string | null; can_undo: boolean; can_redo: boolean; undo_label: string | null; redo_label: string | null;
   unit: string; entities: { objects: number; bodies: number; modifiers: number; parameters: number }; can_repeat: boolean }
 export interface MdObject { id: string; name: string; parent: string | null; visible: boolean; locked: boolean; category: string; material: string | null; colour?: string | null; bodies: string[]; matrix: number[];
-  transform: { pos: V3; rot: V3; scale: V3 }; group: string | null; profile_source?: { tool: string; sketch: string; sketch_name: string; kind?: string } | null }
+  transform: { pos: V3; rot: V3; scale: V3 }; group: string | null; profile_source?: { tool: string; sketch: string; sketch_name: string; kind?: string } | null; recovered?: MdRecovered | null }
+/** What is left of a recovered part's feature list: the body and step of every feature, the parameters that size it, and the drawing its sketch last came from. */
+export interface MdRecovered { state: string; validated: boolean; override: string | null; features: Array<{ feature: string; role: "base" | "add" | "cut"; op: string; body: string; modifier: string | null; enabled: boolean; params: string[]; sketch: boolean; from: string | null }> }
+export type StageState = "passed" | "warning" | "failed" | "blocked" | "not_assessed" | "not_requested";
+export interface MdReadiness { body: string; name: string; unit: string; mesh_ready: boolean; analysis_defined: boolean; structural_verdict: null; scope: string; stages: Array<{ stage: string; title: string; state: StageState; message: string }> }
+export interface MdInterference { unit: string; compared: number; ruled_out: number; clear: boolean; pairs: Array<{ a: string; b: string; names: [string, string]; state: "overlap" | "crossing" | "touching" | "too_close"; shared_volume: number | null; distance: number }>;
+  not_assessed: Array<{ a: string; b: string; names: [string, string]; reason: string }> }
 export interface MdStep { id: string; kind: string; name?: string; role?: string; status: string; faces: number; vertices: number; ms?: number; reused?: boolean; error?: string }
 export interface MdBodyReport { class: string | null; ok: boolean; volume: number | null; area: number | null; open_edges: number; non_manifold_edges: number; components: number; self_intersections: number | null;
   volume_deviation: number | null; area_deviation: number | null; representation: string | null; tolerance: number }
@@ -60,6 +66,7 @@ export class ModellerApi {
   resync(body: { id: string; sid?: string }): Promise<{ result: { updated: string[] } }> { return this.api.post("/modeller/resync", body); }
   importProfile(sid: string, body: Record<string, unknown>): Promise<MdOpResult & { source: Record<string, unknown> }> { return this.api.post(`/modeller/${sid}/import_profile`, body); }
   refreshProfile(sid: string, body: { body: string; from: { sid?: string; path?: string } }): Promise<MdOpResult> { return this.api.post(`/modeller/${sid}/refresh_profile`, body); }
+  sketchToProfiler(sid: string, body: { body: string }): Promise<{ profiler: { status: { id: string; name: string } } }> { return this.api.post(`/modeller/${sid}/sketch_to_profiler`, body); }
   sectionToProfiler(sid: string, body: { body: string; axis: string; offset: number; name?: string }): Promise<{ profiler: { status: { id: string; name: string } }; loops: number; closed_loops: number; open_surface: boolean }> {
     return this.api.post(`/modeller/${sid}/section_to_profiler`, body);
   }

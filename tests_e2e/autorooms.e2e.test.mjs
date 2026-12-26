@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createServer } from "node:net";
+import { idle } from "./support/idle.mjs";
 import { chromium } from "playwright";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -40,7 +41,7 @@ const api = (path, init) => page.evaluate(async ([p, i]) => {
 }, [path, init]);
 const command = (op, params) => api("/command", { method: "POST", body: JSON.stringify({ op, params }) });
 
-const settle = () => page.waitForTimeout(350);
+const settle = () => idle(page, 350);
 const planId = async () => (await api("/project/tree")).tree.sections[0].children[1].children[0].id;
 const drawing = async () => api(`/drawing/${await planId()}`);
 const tool = (name) => page.getByRole("button", { name, exact: true }).first().click();
@@ -141,7 +142,7 @@ describe("automatic rooms in a browser", () => {
   it("can be turned off from the ribbon, and then a newly closed space gets no room", async () => {
     await page.getByRole("tab", { name: "Insert", exact: true }).click(); await settle();
     await page.getByRole("button", { name: "Auto rooms: on", exact: true }).click(); await settle();
-    assert.ok(await page.getByRole("button", { name: "Auto rooms: off", exact: true }).isVisible(), "the button now says it is off");
+    await page.getByRole("button", { name: "Auto rooms: off", exact: true }).waitFor({ timeout: 10000 });          // the button now says it is off
     assert.equal((await api("/project/tree")).project.auto_rooms, false);
     await canvas().focus();
     for (let i = 0; i < 3; i++) await page.keyboard.press("-");                    // room on screen for a second building
@@ -152,8 +153,30 @@ describe("automatic rooms in a browser", () => {
     for (const q of [p1, p2, p3, p4, p1]) { await page.mouse.move(q[0], q[1], { steps: 3 }); await page.mouse.click(q[0], q[1]); await settle(); }
     await page.keyboard.press("Escape"); await settle();
     assert.equal((await rooms()).length, 1, "no room was made for the second box");
+    const box2 = (await walls()).slice(4);
+    assert.equal(box2.length, 4);
+    for (const [k, w] of box2.entries()) assert.ok(near(w.b, box2[(k + 1) % 4].a) && (near([w.a[0], 0], [w.b[0], 0]) || near([0, w.a[1]], [0, w.b[1]])), `each wall starts where the one before it ended: ${JSON.stringify(box2)}`);
     await page.getByRole("button", { name: "Auto rooms: off", exact: true }).click(); await settle();
     assert.equal((await rooms()).length, 2, "turning it on makes the room for the space that was already closed");
+  });
+
+  it("draws what was clicked when the corners are clicked faster than the server answers, and Escape straight after ends the chain", async () => {
+    const before = (await walls()).length;
+    await tool("Wall");
+    const c = await canvas().boundingBox();
+    const at = (fx, fy) => [c.x + c.width * fx, c.y + c.height * fy];
+    const corners = [at(0.08, 0.72), at(0.3, 0.72), at(0.3, 0.92), at(0.08, 0.92)];
+    for (const q of [...corners, corners[0]]) { await page.mouse.move(q[0], q[1]); await page.mouse.click(q[0], q[1]); }
+    await page.keyboard.press("Escape");
+    for (let i = 0; i < 100 && (await walls()).length < before + 4; i++) await page.waitForTimeout(100);
+    await settle(); await settle();
+    const made = (await walls()).slice(before);
+    assert.equal(made.length, 4, "every click made its wall: none was refused as out of date");
+    for (const [k, w] of made.entries()) assert.ok(near(w.b, made[(k + 1) % 4].a), `wall ${k + 1} ends where the next begins: ${JSON.stringify(made)}`);
+    const free = at(0.6, 0.85);
+    await page.mouse.click(free[0], free[1]); await settle();
+    assert.equal((await walls()).length, before + 4, "the chain was ended: this click starts a new one");
+    await page.keyboard.press("Escape"); await page.keyboard.press("Escape"); await settle();
   });
 
   it("raised no errors in the browser", () => { assert.deepEqual(problems, []); });

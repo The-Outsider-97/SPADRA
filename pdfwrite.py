@@ -1,7 +1,8 @@
-"""A small, exact PDF writer for sheets: pages of different sizes, vector paths, text in the base-14 fonts (Helvetica, Times, Courier), PNG pictures and the document's metadata.
+"""A small, exact PDF writer for sheets: pages of different sizes, vector paths, text, PNG and JPEG pictures and the document's metadata.
 
-It writes only what a sheet needs and nothing it cannot verify. The drawing is vector: lines, curves and fills are PDF path operators, text is real text
-(Helvetica, not embedded, so any viewer substitutes the metric-compatible Arial or Liberation Sans), and a picture is a PNG pixel image (with its transparency).
+It writes only what a sheet needs and nothing it cannot verify. The drawing is vector: lines, curves and fills are PDF path operators, text is real text, and a picture is a PNG pixel
+image (with its transparency) or a JPEG, carried as it is. Text is set in fonts that travel inside the file (``embed``; the font files come from ``pdf_fonts``), so every viewer shows
+the same letters, or in the base-14 fonts (Helvetica, Times, Courier) by name, for which a viewer substitutes the metric-compatible Arial or Liberation Sans.
 Everything is written with the standard library; ``numpy`` is used, when installed, only to resample or convert pictures faster."""
 from __future__ import annotations
 
@@ -9,7 +10,7 @@ import hashlib
 import struct
 import zlib
 from datetime import datetime, timezone
-from typing import Any, Iterable, Sequence
+from typing import Any, Iterable, Mapping, Sequence
 
 from . import pdf_font_metrics as FM
 
@@ -90,6 +91,50 @@ def _pdf_text(value: str) -> str:
 
 
 # -------------------------------------------------------------------------------------------------------------------------------- pictures
+class Jpeg:
+    """A JPEG as it is: a PDF viewer decodes it itself, so the picture loses nothing. ``channels`` is 1 (grey) or 3 (colour)."""
+
+    def __init__(self, data: bytes) -> None:
+        if data[:2] != b"\xff\xd8":
+            raise PdfError("A picture on the sheet is not a JPEG")
+        pos, self.data = 2, data
+        while pos + 4 <= len(data):
+            if data[pos] != 0xFF:
+                raise PdfError("A JPEG picture on the sheet is damaged")
+            kind = data[pos + 1]
+            if kind == 0xFF:
+                pos += 1
+                continue
+            length = struct.unpack(">H", data[pos + 2:pos + 4])[0]
+            if 0xC0 <= kind <= 0xCF and kind not in (0xC4, 0xC8, 0xCC):
+                if pos + 10 > len(data) or kind not in (0xC0, 0xC1, 0xC2) or data[pos + 4] != 8:
+                    raise PdfError("This kind of JPEG picture cannot be placed on a sheet")
+                self.height, self.width = struct.unpack(">HH", data[pos + 5:pos + 9])
+                self.channels = data[pos + 9]
+                break
+            if kind == 0xDA or length < 2:
+                raise PdfError("A JPEG picture on the sheet is damaged")
+            pos += 2 + length
+        else:
+            raise PdfError("A JPEG picture on the sheet is incomplete")
+        if self.channels not in (1, 3):
+            raise PdfError("A JPEG picture in printing colours (CMYK) cannot be placed on a sheet; convert it to RGB")
+        if not self.width or not self.height or self.width * self.height > MAX_PICTURE_PIXELS:
+            raise PdfError("A picture on the sheet is too large")
+        if data.rstrip(b"\x00")[-2:] != b"\xff\xd9":
+            raise PdfError("A JPEG picture on the sheet is incomplete")
+
+    def pixels(self) -> "Picture | None":
+        """The decoded picture (for greyscale output), when OpenCV is installed."""
+        np = _numpy()
+        try:
+            import cv2
+        except ImportError:
+            return None
+        bgr = cv2.imdecode(np.frombuffer(self.data, dtype=np.uint8), cv2.IMREAD_COLOR | cv2.IMREAD_IGNORE_ORIENTATION)
+        return None if bgr is None else Picture(bgr.shape[1], bgr.shape[0], 3, bgr[:, :, ::-1].tobytes(), None)
+
+
 class Picture:
     """A decoded PNG: ``width`` × ``height`` pixels, ``channels`` (1 grey or 3 colour) interleaved 8-bit samples, and an optional 8-bit ``alpha`` plane."""
 
@@ -140,7 +185,7 @@ def _unfilter(raw: bytes, width: int, height: int, bpp: int) -> bytes:
 
 
 def decode_png(data: bytes) -> Picture:
-    """Read a non-interlaced PNG of 8 or 16 bits per sample into 8-bit grey or colour samples plus alpha."""
+    """Read a non-interlaced PNG into 8-bit grey or colour samples plus alpha."""
     if data[:8] != b"\x89PNG\r\n\x1a\n":
         raise PdfError("A picture on the sheet is not a PNG")
     pos, header, idat, palette, trns = 8, None, [], b"", b""
@@ -167,15 +212,22 @@ def decode_png(data: bytes) -> Picture:
         raise PdfError("An interlaced PNG picture cannot be placed on a sheet")
     if width * height > MAX_PICTURE_PIXELS:
         raise PdfError("A picture on the sheet is too large")
-    if depth not in (8, 16) or ctype not in (0, 2, 3, 4, 6) or (ctype == 3 and depth != 8):
+    if depth not in {0: (1, 2, 4, 8, 16), 2: (8, 16), 3: (1, 2, 4, 8), 4: (8, 16), 6: (8, 16)}.get(ctype, ()):
         raise PdfError(f"A PNG with {depth} bits and colour type {ctype} cannot be placed on a sheet")
     per = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}[ctype]
-    bpp = per * (depth // 8)
+    bpp = per * max(1, depth // 8)
     try:
         raw = zlib.decompress(b"".join(idat))
     except zlib.error as exc:
         raise PdfError("A picture on the sheet is damaged (its pixel data does not unpack)") from exc
-    pixels = _unfilter(raw, width, height, bpp)
+    if depth < 8:                                               # several pixels in a byte: unpack them, a grey one to its full range
+        packed = (width * depth + 7) // 8
+        rows = _unfilter(raw, packed, height, 1)
+        top, each = (1 << depth) - 1, 8 // depth
+        spread = [bytes((((v >> (8 - depth * (i + 1))) & top) * (255 // top if ctype == 0 else 1)) for i in range(each)) for v in range(256)]
+        pixels = b"".join(b"".join(spread[v] for v in rows[y * packed:(y + 1) * packed])[:width] for y in range(height))
+    else:
+        pixels = _unfilter(raw, width, height, bpp)
     if depth == 16:
         pixels = pixels[0::2]                                   # the high byte of each 16-bit sample
         bpp //= 2
@@ -238,6 +290,7 @@ class Page:
         self.doc, self.width_mm, self.height_mm, self.label = doc, width_mm, height_mm, label
         self.ops: list[str] = []
         self.fonts: set[str] = set()
+        self.embedded: dict[str, Any] = {}                       # resource name -> the document's record of an embedded font
         self.images: dict[str, int] = {}
         self.states: dict[str, tuple[float, float]] = {}
         self.ops.append(f"{_num(MM)} 0 0 {_num(-MM)} 0 {_num(height_mm * MM)} cm")      # millimetres, y down: the system an SVG sheet is drawn in
@@ -251,6 +304,15 @@ class Page:
         name = f"F{FAMILY_ORDER.index(family) * 4 + int(bold) + 2 * int(italic) + 1}"
         self.fonts.add(name)
         return name
+
+    def embed(self, face: Any, glyphs: Iterable[Any]) -> str:
+        """The resource name of an embedded font, with these glyphs added to what the file carries of it."""
+        record = self.doc._faces.setdefault(str(face.path), {"name": f"E{len(self.doc._faces) + 1}", "face": face, "glyphs": {}})
+        for g in glyphs:
+            if g.text or g.gid not in record["glyphs"]:
+                record["glyphs"].setdefault(g.gid, g.text)
+        self.embedded[record["name"]] = record
+        return record["name"]
 
     def state(self, fill: float, stroke: float) -> str:
         key = (round(fill, 4), round(stroke, 4))
@@ -274,6 +336,7 @@ class PdfDocument:
         self.pages: list[Page] = []
         self._objects: list[bytes | None] = []
         self._pictures: dict[str, int] = {}
+        self._faces: dict[str, dict[str, Any]] = {}
         self.outline: list[tuple[str, int]] = []                  # (title, page index): the sheet list shown in a viewer's bookmark pane
 
     # -- low-level objects ----------------------------------------------------------------------------------------------------
@@ -303,7 +366,7 @@ class PdfDocument:
 
     def picture(self, pic: Picture, key: str) -> int:
         """The object number of a pixel image (written once for equal pictures)."""
-        digest = hashlib.sha256(key.encode("latin-1", "replace") + struct.pack(">II", pic.width, pic.height) + pic.samples[:4096] + (pic.alpha or b"")[:4096]).hexdigest()
+        digest = hashlib.sha256(key.encode("latin-1", "replace") + struct.pack(">II", pic.width, pic.height) + pic.samples + (pic.alpha or b"")).hexdigest()       # all of it: two views of one size can share their first rows
         if digest in self._pictures:
             return self._pictures[digest]
         number = self._reserve()
@@ -315,6 +378,43 @@ class PdfDocument:
             extra = f"/SMask {mask} 0 R "
         self._put(number, self._stream(f"/Type /XObject /Subtype /Image /Width {pic.width} /Height {pic.height} /ColorSpace {space} /BitsPerComponent 8 {extra}".strip(), pic.samples))
         self._pictures[digest] = number
+        return number
+
+    def jpeg(self, pic: Jpeg) -> int:
+        digest = hashlib.sha256(pic.data).hexdigest()
+        if digest not in self._pictures:
+            number = self._pictures[digest] = self._reserve()
+            space = "/DeviceGray" if pic.channels == 1 else "/DeviceRGB"
+            head = f"<< /Type /XObject /Subtype /Image /Width {pic.width} /Height {pic.height} /ColorSpace {space} /BitsPerComponent 8 /Filter /DCTDecode /Length {len(pic.data)} >>\nstream\n"
+            self._put(number, head.encode("latin-1") + pic.data + b"\nendstream")
+        return self._pictures[digest]
+
+    def _write_face(self, record: Mapping[str, Any]) -> int:
+        """An embedded TrueType font: only the glyphs that are used, their widths, and which characters they stand for (so the text can be searched and copied)."""
+        face, glyphs = record["face"], record["glyphs"]
+        data = face.subset(set(glyphs))
+        tag = "".join(chr(65 + b % 26) for b in hashlib.sha256(data).digest()[:6])
+        name = f"{tag}+{face.name}"
+        k = 1000.0 / face.units
+        font = face.font
+        head, hhea, os2, post = font["head"], font["hhea"], font["OS/2"], font["post"]
+        order = font.getGlyphOrder()
+        number, child, descriptor, program, unicode_map = (self._reserve() for _ in range(5))
+        self._put(program, self._stream(f"/Length1 {len(data)}", data))
+        cap = getattr(os2, "sCapHeight", 0) or hhea.ascent
+        flags = 4 | (64 if post.italicAngle else 0) | (1 if post.isFixedPitch else 0)
+        self._put(descriptor, (f"<< /Type /FontDescriptor /FontName /{name} /Flags {flags} /FontBBox [{_num(head.xMin * k)} {_num(head.yMin * k)} {_num(head.xMax * k)} {_num(head.yMax * k)}] "
+                               f"/ItalicAngle {_num(float(post.italicAngle))} /Ascent {_num(hhea.ascent * k)} /Descent {_num(hhea.descent * k)} /CapHeight {_num(cap * k)} "
+                               f"/StemV {140 if os2.usWeightClass >= 600 else 80} /FontFile2 {program} 0 R >>").encode("latin-1"))
+        widths = " ".join(f"{gid} [{_num(face.advance(order[gid]))}]" for gid in sorted(glyphs))
+        self._put(child, (f"<< /Type /Font /Subtype /CIDFontType2 /BaseFont /{name} /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> "
+                          f"/FontDescriptor {descriptor} 0 R /CIDToGIDMap /Identity /DW 1000 /W [{widths}] >>").encode("latin-1"))
+        rows = [f"<{gid:04X}> <{text.encode('utf-16-be').hex().upper()}>" for gid, text in sorted(glyphs.items()) if text]
+        blocks = "\n".join(f"{len(rows[i:i + 100])} beginbfchar\n" + "\n".join(rows[i:i + 100]) + "\nendbfchar" for i in range(0, len(rows), 100))
+        cmap = ("/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def\n/CMapName /Adobe-Identity-UCS def\n"
+                f"/CMapType 2 def\n1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n{blocks}\nendcmap\nCMapName currentdict /CMap defineresource pop\nend\nend")
+        self._put(unicode_map, self._stream("", cmap.encode("ascii")))
+        self._put(number, f"<< /Type /Font /Subtype /Type0 /BaseFont /{name} /Encoding /Identity-H /DescendantFonts [{child} 0 R] /ToUnicode {unicode_map} 0 R >>".encode("latin-1"))
         return number
 
     # -- the file -------------------------------------------------------------------------------------------------------------
@@ -331,13 +431,15 @@ class PdfDocument:
                     number = self._reserve()
                     self._put(number, f"<< /Type /Font /Subtype /Type1 /BaseFont /{base} /Encoding /WinAnsiEncoding >>".encode("latin-1"))
                     fonts[name] = number
+        for record in self._faces.values():
+            fonts[record["name"]] = self._write_face(record)
         page_numbers = []
         for page in self.pages:
             content, number = self._reserve(), self._reserve()
             self._put(content, self._stream("", "\n".join(page.ops).encode("latin-1")))
             resources = ""
-            if page.fonts:
-                resources += "/Font << " + " ".join(f"/{n} {fonts[n]} 0 R" for n in sorted(page.fonts)) + " >> "
+            if page.fonts or page.embedded:
+                resources += "/Font << " + " ".join(f"/{n} {fonts[n]} 0 R" for n in sorted({*page.fonts, *page.embedded})) + " >> "
             if page.images:
                 resources += "/XObject << " + " ".join(f"/{n} {o} 0 R" for n, o in page.images.items()) + " >> "
             if page.states:

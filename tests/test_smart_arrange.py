@@ -2,6 +2,7 @@
 levels, schedules, snapshots and reports on real sheets)."""
 from __future__ import annotations
 
+import json
 import base64
 import itertools
 import tempfile
@@ -15,7 +16,7 @@ from applications.tools.errors import BadRequest, Conflict, NotFound
 
 from .harness import ServerCase
 from .test_bim import Case
-from .test_sheet_contents import png
+from .test_sheets import png
 
 
 class Fixture(Case):
@@ -341,6 +342,12 @@ class Reserved(Fixture):
             for label, r in regions:
                 self.assertFalse(SL._hits(SV.rect_of(self.p, vp), r), label)
 
+    def test_what_a_plan_moves_out_of_the_way_is_not_listed_as_still_in_the_way(self):
+        ids = self.pile([self.plan, self.section], scale="1:100")
+        self.run_("sheet.set_viewport", id=self.sheet, viewport=ids[0], key="locked", value=True)
+        plan = SL.plan_arrangement(self.p, self.sh(), {"strategy": "automatic"})
+        self.assertEqual((plan["ok"], plan["moved"], plan["remaining"]), (True, [ids[1]], []))
+
     def test_a_hidden_sheet_name_takes_no_room(self):
         width, height = paper_size(self.sh()["paper"])
         self.assertIn("sheet name", dict(SL.reserved_regions(self.p, self.sh(), width, height)))
@@ -379,6 +386,56 @@ class GroupMoves(Fixture):
         out = self.run_("sheet.move_viewports", id=self.sheet, viewports=ids, delta=[10, 0])
         self.assertEqual((out["moved"], out["skipped"]), ([ids[1]], [ids[0]]))
         self.assertEqual((self.vp(ids[0])["x"], self.vp(ids[0])["y"]), at)
+
+    def places(self, ids):
+        el = SV.name_element(self.sh())
+        return {i: (self.vp(i)["x"], self.vp(i)["y"]) for i in ids} | {"@name": (el["dx"], el["dy"])}
+
+    def test_the_sheet_name_and_viewports_moved_together_are_one_undo_and_one_redo(self):
+        ids = self.pile([self.plan, self.section], scale="1:100")
+        before, depth = self.places(ids), len(self.p.undo_stack)
+        out = self.run_("sheet.move_viewports", id=self.sheet, viewports=ids, name_element=True, delta=[7, -4])
+        after = self.places(ids)
+        self.assertEqual((sorted(out["moved"]), out["skipped"], len(self.p.undo_stack)), (sorted([*ids, "@name"]), [], depth + 1))
+        for key, (x, y) in after.items():
+            self.assertAlmostEqual(x - before[key][0], 7, places=3)
+            self.assertAlmostEqual(y - before[key][1], -4, places=3)
+        self.p.undo()
+        self.assertEqual(self.places(ids), before)
+        self.p.redo()
+        self.assertEqual(self.places(ids), after)
+        self.run_("sheet.move_viewports", id=self.sheet, name_element=True, delta=[1, 0])                     # the name alone is a move like any other
+        self.assertAlmostEqual(self.places(ids)["@name"][0], after["@name"][0] + 1, places=3)
+
+    def test_a_mixed_move_that_is_refused_moves_nothing_and_a_locked_name_stays(self):
+        ids = self.pile([self.plan, self.section], scale="1:100")
+        before, revision, depth = self.places(ids), self.p.revision, len(self.p.undo_stack)
+        with self.assertRaises(BadRequest):
+            self.run_("sheet.move_viewports", id=self.sheet, viewports=ids, name_element=True, delta=[6000, 0])   # the name may not go that far; the viewports alone could
+        self.assertEqual((self.places(ids), self.p.revision, len(self.p.undo_stack)), (before, revision, depth))
+        self.run_("sheet.set_name_element", id=self.sheet, locked=True)
+        out = self.run_("sheet.move_viewports", id=self.sheet, viewports=ids, name_element=True, delta=[5, 5])
+        self.assertEqual((sorted(out["moved"]), out["skipped"], self.places(ids)["@name"]), (sorted(ids), ["@name"], before["@name"]))
+
+    def test_several_viewport_edits_are_one_change_or_none(self):
+        ids = self.pile([self.plan, self.section], scale="1:100")
+        before, depth = json.loads(json.dumps(self.sh()["viewports"])), len(self.p.undo_stack)
+        self.run_("sheet.edit_viewports", id=self.sheet, changes=[{"viewport": i, "key": "rot", "value": 90} for i in ids])
+        self.assertEqual(([self.vp(i)["rot"] for i in ids], len(self.p.undo_stack)), ([90.0, 90.0], depth + 1))
+        self.p.undo()
+        self.assertEqual(self.sh()["viewports"], before)
+        self.run_("sheet.set_viewport", id=self.sheet, viewport=ids[1], key="locked", value=True)
+        revision = self.p.revision
+        with self.assertRaises(Conflict):
+            self.run_("sheet.edit_viewports", id=self.sheet, changes=[{"viewport": i, "key": "rot", "value": 45} for i in ids])
+        self.assertEqual((self.p.revision, self.vp(ids[0]).get("rot")), (revision, None), "the first edit went back with the refused second one")
+        self.run_("sheet.edit_viewports", id=self.sheet, changes=[{"viewport": i, "remove": True} for i in ids])
+        self.assertEqual(self.sh()["viewports"], [])
+        self.p.undo()
+        self.assertEqual(len(self.sh()["viewports"]), 2)
+        for bad in (None, [], [1], [{"viewport": "nope", "remove": True}], [{"viewport": ids[0], "remove": "yes"}]):
+            with self.assertRaises((BadRequest, NotFound)):
+                self.run_("sheet.edit_viewports", id=self.sheet, changes=bad)
 
     def test_bad_requests_are_refused(self):
         ids = self.pile([self.plan], scale="1:100")

@@ -260,5 +260,62 @@ class PreviewRoutes(ServerCase):
         self.assertFalse(an["predicted"]["available"])
 
 
+class CheckpointIndex(unittest.TestCase):
+    """The probe for a trained model is asked on every keystroke of a preview, so it is remembered; it must still notice every file that comes or goes."""
+
+    def setUp(self):
+        import tempfile
+        from pathlib import Path
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name) / "app"
+        (self.root / "models" / "deep").mkdir(parents=True)
+        (self.root / "node_modules" / "pkg").mkdir(parents=True)
+        self.addCleanup(setattr, IM, "_checkpoint_index", None)
+        IM._checkpoint_index = None
+        self.settle()
+
+    def settle(self, seconds=10):
+        """Put every folder's time in the past, as on a computer where nothing changed for a while."""
+        import os
+        for folder, _, _ in os.walk(self.root):
+            at = os.stat(folder).st_mtime_ns - seconds * 10**9
+            os.utime(folder, ns=(at, at))
+
+    def scans(self, work):
+        from unittest.mock import patch
+        with patch.object(IM, "_scan_checkpoints", side_effect=IM._scan_checkpoints) as spy:
+            result = work()
+        return result, spy.call_count
+
+    def test_it_is_scanned_once_and_again_only_when_something_changed(self):
+        self.assertEqual(self.scans(lambda: [IM.has_checkpoint(self.root) for _ in range(5)]), ([False] * 5, 1))
+        weights = self.root / "models" / "deep" / "impact.safetensors"
+        weights.write_bytes(b"x")
+        self.assertEqual(self.scans(lambda: IM.has_checkpoint(self.root)), (True, 1))
+        self.settle()
+        self.assertEqual(self.scans(lambda: [IM.has_checkpoint(self.root) for _ in range(3)]), ([True] * 3, 1))
+        weights.unlink()
+        self.assertEqual(self.scans(lambda: IM.has_checkpoint(self.root)), (False, 1))
+        self.settle()
+        IM.has_checkpoint(self.root)
+        new = self.root / "models" / "new"
+        new.mkdir()
+        (new / "model.PT").write_bytes(b"x")
+        self.assertTrue(IM.has_checkpoint(self.root), "a new folder is found through its parent")
+
+    def test_a_folder_that_changed_a_moment_ago_is_not_trusted(self):
+        (self.root / "models" / "a.txt").write_text("x")
+        self.assertEqual(self.scans(lambda: [IM.has_checkpoint(self.root) for _ in range(3)])[1], 3)
+
+    def test_npm_packages_are_not_searched(self):
+        (self.root / "node_modules" / "pkg" / "a.pt").write_bytes(b"x")
+        self.assertFalse(IM.has_checkpoint(self.root))
+
+    def test_the_answer_is_the_one_the_full_search_gave(self):
+        out = IM.learned_prediction()
+        self.assertEqual((out["available"], out["probes"]["checkpoint_files"]), (False, False))
+
+
 if __name__ == "__main__":
     unittest.main()

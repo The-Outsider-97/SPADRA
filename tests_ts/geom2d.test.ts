@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { dimensionFrame, grips, shiftedDimension, closedPolylinePoints, closedLoop, alongFrom, angleBetween, polygonsBounds, rotateAbout, roundAngle, wallBand, wallCentreShift, distToSegment, entityBounds, formatDimension, pointInPolygon, polygonDistance, entityDistance, fitBox, insideBox, niceStep, normaliseRect, orthoConstrain, segmentIntersection, snapPoint } from "../src/client/geom2d.js";
+import { dimensionFrame, grips, shiftedDimension, closedPolylinePoints, closedLoop, alongFrom, angleBetween, polygonsBounds, rotateAbout, roundAngle, wallBand, wallCentreShift, distToSegment, entityBounds, formatDimension, pointInPolygon, polygonDistance, entityDistance, fitBox, niceStep, normaliseRect, orthoConstrain, segmentIntersection, snapPoint } from "../src/client/geom2d.js";
 import type { Entity } from "../src/client/types.js";
 
 const line = (id: string, a: [number, number], b: [number, number]): Entity => ({ id, kind: "line", layer: "0", geometry: { start: a, end: b } });
@@ -26,9 +26,7 @@ describe("hit testing", () => {
     assert.ok(entityDistance(open, [5, 5]) > 4);
     assert.ok(entityDistance(closed, [5, 5]) < 1e-9);
   });
-  it("selects by window only what is fully inside", () => {
-    assert.ok(insideBox(line("a", [1, 1], [4, 4]), [0, 0], [5, 5]));
-    assert.ok(!insideBox(line("a", [1, 1], [6, 4]), [0, 0], [5, 5]));
+  it("knows how far a circle reaches", () => {
     assert.deepEqual(entityBounds(circle("c", [2, 2], 1)), [[1, 1], [3, 3]]);
   });
 });

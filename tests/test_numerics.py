@@ -300,5 +300,63 @@ class Recovery(unittest.TestCase):
             E.meta_of(p, w)
 
 
+class IgnoredParameters(unittest.TestCase):
+    """Outside strict mode a parameter nobody reads still changes nothing, but it is no longer silent."""
+
+    def setUp(self):
+        from applications.SPADRA.project import Project
+        self.p = Project.create("Ignored")
+        self.level = self.p.manifest["levels"][0]["id"]
+
+    def wall(self, **over):
+        return {"start": [0, 0], "end": [6000, 0], "level": self.level, "thickness": 200, "height": 3.0, **over}
+
+    def test_a_misspelt_parameter_is_reported_with_the_name_it_resembles(self):
+        out = self.p.execute("model.add_wall", self.wall(thikness=300))
+        self.assertEqual(out["ignored_parameters"], [{"parameter": "thikness", "suggestion": "thickness"}])
+        self.assertNotIn("ignored_parameters", self.p.execute("model.add_wall", self.wall()))
+
+    def test_the_supervised_run_warns_and_still_commits_and_strict_still_refuses(self):
+        from applications.SPADRA import supervised as SV
+        out = SV.run(self.p, "model.add_wall", self.wall(thikness=300))
+        self.assertEqual(out["status"], "committed")
+        [note] = [d for d in out["diagnostics"] if d["code"] == "execution_note.ignored_parameter"]
+        self.assertEqual((note["severity"], note["parameter"]), ("warning", "thikness"))
+        self.assertEqual(SV.run(self.p, "model.add_wall", self.wall(thikness=300), strict=True)["status"], "rejected")
+
+    def test_the_command_route_passes_it_on(self):
+        from applications.SPADRA.tests.harness import ServerCase
+
+        class Case(ServerCase):
+            def runTest(self):
+                pass
+        case = Case()
+        case.setUp()
+        self.addCleanup(case.tearDown)
+        case.api.post("/api/project/new", {"name": "Route"})
+        level = case.api.get("/api/project/tree")["levels"][0]["id"]
+        out = case.api.post("/api/command", {"op": "model.add_wall", "params": self.wall(level=level, colr="red")})
+        self.assertEqual([i["parameter"] for i in out["ignored_parameters"]], ["colr"])
+
+    def test_a_step_an_agent_proposes_is_always_strict(self):
+        from applications.SPADRA.assistant import ASSISTANT
+        from applications.tools.errors import BadRequest
+        for step in ({"op": "model.add_wall", "params": self.wall(thikness=300)}, ):
+            with self.assertRaises(BadRequest) as e:
+                ASSISTANT._dry_run(self.p, [step], [])
+            self.assertIn("thikness", str(e.exception))
+        wall = self.p.execute("model.add_wall", self.wall())["result"]["id"]
+        with self.assertRaises(BadRequest):                                             # a door asked for beyond its wall is refused, not moved to somewhere nobody asked for
+            ASSISTANT._dry_run(self.p, [{"op": "model.add_door", "params": {"wall": wall, "offset": 50.0}}], [wall])
+
+    def test_a_committed_result_that_cannot_be_measured_is_taken_back(self):
+        from unittest.mock import patch
+        from applications.SPADRA import supervised as SV
+        before, redo = len(self.p.model.query_ids()), len(self.p.redo_stack)
+        with patch.object(SV, "_differences", side_effect=RuntimeError("the kernel stopped")):
+            out = SV.run(self.p, "model.add_wall", self.wall())
+        self.assertEqual((out["status"], len(self.p.model.query_ids()), len(self.p.redo_stack)), ("rolled_back", before, redo))
+
+
 if __name__ == "__main__":
     unittest.main()

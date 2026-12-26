@@ -204,7 +204,11 @@ export async function startupDialog(store) {
     const latest = store.boot?.recent[0];
     const action = (label, icon, value, disabled = false) => h("button", { type: "button", class: "btn", disabled, on: { click: () => handle.close(value) } }, glyph(icon), label);
     const handle = openDialog({ title: "SPADRA", size: "narrow", body: h("div", { css: { display: "grid", gap: ".65rem" } }, action("New Project", "plus", "new"), action("Open Project", "folder", "open"), action(latest ? `Latest Project · ${latest.name}` : "Latest Project", "clock", "latest", !latest), latest ? h("details", {}, h("summary", { text: "Recent projects" }), ...(store.boot?.recent ?? []).map(r => action(r.name, "folder", "recent:" + r.path))) : null) });
+    // Work recovered after a crash is offered at the same moment, over this dialog. Once a project is open, however it was opened, there is nothing left to ask here.
+    const off = store.changed.on(() => { if (store.project)
+        handle.close(""); });
     const choice = await handle.result;
+    off();
     if (choice === "new")
         await newProjectDialog(store);
     if (choice === "open")

@@ -1,4 +1,4 @@
-/** Turning the server's argument descriptions into form fields and back, with no DOM (tested in tests_ts/modeller_forms.test.ts). The server's catalog says what each
+/** Turning the server's argument descriptions into form fields and back, with no DOM (tested in tests_ts/modeller_input.test.ts). The server's catalog says what each
  *  argument is; this file only decides how a person types it. Whatever is typed is sent as it is: the server owns the rules and answers with the reason when it refuses. */
 import type { MdArgSpec, MdConstraintKind } from "./modeller_api.js";
 import type { Field } from "./profiler_tools.js";

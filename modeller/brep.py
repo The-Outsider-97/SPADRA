@@ -189,15 +189,14 @@ class Brep:
         c = e["curve"]
         if c["t"] == "line":
             return [tuple(self.v[e["v"][0]]), tuple(self.v[e["v"][1]])]                                   # type: ignore[list-item]
-        n = max(1, math.ceil(abs(c["a1"] - c["a0"]) / TAU * segments - 1e-9))
-        pts = [arc_point(c, c["a0"] + (c["a1"] - c["a0"]) * k / n) for k in range(n + 1)]
+        pts = [arc_point(c, t) for t in _sampled(c["a0"], c["a1"], c.get("s") or segments, c.get("ph"))]
         pts[0], pts[-1] = tuple(self.v[e["v"][0]]), tuple(self.v[e["v"][1]])                                 # type: ignore[assignment]
         return pts
 
-    def loop_points(self, loop: Sequence, segments: int = 48) -> list[Vec]:
+    def loop_points(self, loop: Sequence, segments: int = 48, per_edge: dict[str, int] | None = None) -> list[Vec]:
         out: list[Vec] = []
         for eid, s in loop:
-            pts = self.edge_points(eid, segments)
+            pts = self.edge_points(eid, per_edge.get(eid, segments) if per_edge else segments)
             if s < 0:
                 pts = pts[::-1]
             out.extend(pts[:-1])
@@ -423,22 +422,44 @@ class _Weld:
         return vid
 
 
-def to_mesh(b: Brep, segments: int = 48) -> PolyMesh:
+def _sampled(a0: float, a1: float, segments: int, phase: float | None) -> list[float]:
+    """The angles an arc is cut at: evenly from end to end, or with a ``phase`` at the regular angles of the full circle that fall inside it (so a round that something trimmed keeps the chords
+    it had) and at its two ends."""
+    if phase is None:
+        n = max(1, math.ceil(abs(a1 - a0) / TAU * segments - 1e-6))
+        return [a0 + (a1 - a0) * k / n for k in range(n + 1)]
+    step = TAU / segments
+    k = math.ceil((a0 - phase) / step + 1e-6)
+    out = [a0]
+    while phase + k * step < a1 - 1e-6 * step:
+        out.append(phase + k * step)
+        k += 1
+    return out + [a1]
+
+
+def _turns(c: dict) -> bool:
+    """A circle a profile corner draws when it is turned about the z axis."""
+    return c["t"] == "arc" and abs(c["c"][0]) + abs(c["c"][1]) <= 1e-12 * max(1.0, c["r"]) and abs(abs(c["n"][2]) - 1.0) <= 1e-12
+
+
+def to_mesh(b: Brep, segments: int = 48, turn_segments: int | None = None) -> PolyMesh:
     """Sample every face: arcs are cut in proportion to their angle (``segments`` per full circle), a patch is a grid in its parameter rectangle. Vertices that meet are welded,
-    so a valid B-rep gives a closed mesh. Face ids: a plane face keeps its id; a patch face gives ``<id>:<i>:<j>``."""
-    _need(isinstance(segments, int) and 4 <= segments <= 720, "the number of segments is 4 to 720 for a full circle")
+    so a valid B-rep gives a closed mesh. ``turn_segments`` samples circles about the z axis (a revolve's own turn) differently from the arcs of its profile. Face ids: a plane face keeps its id; a patch face gives ``<id>:<i>:<j>``."""
+    _need(isinstance(segments, int) and 3 <= segments <= 720, "the number of segments is 3 to 720 for a full circle")
+    turn = turn_segments or segments
+    _need(isinstance(turn, int) and 3 <= turn <= 720, "the number of turn segments is 3 to 720 for a full circle")
+    edge_seg = {eid: (turn if _turns(e["curve"]) else segments) for eid, e in b.e.items()} if turn != segments else {}
     pts = [c for p in b.v.values() for c in p]
     scale = max([abs(c) for c in pts] + [1.0])
     W = _Weld(1e-7 * scale)
     m = W.mesh
-    cut = lambda ext: max(1, math.ceil(abs(ext) / TAU * segments - 1e-9))
     for fid, f in b.f.items():
         s = f["surface"]
         if s["t"] == "plane":
             loops = []
             for lp in f["loops"]:
                 ids = []
-                for p in b.loop_points(lp, segments):
+                for p in b.loop_points(lp, segments, edge_seg):
                     vid = W.add(p)
                     if not ids or ids[-1] != vid:
                         ids.append(vid)
@@ -449,9 +470,10 @@ def to_mesh(b: Brep, segments: int = 48) -> PolyMesh:
                 m.face(fid, loops[0], [h for h in loops[1:] if len(h) >= 3 and len(set(h)) == len(h)])
             continue
         u0, u1, v0, v1 = f["domain"]
-        nu = cut(u1 - u0)
-        nv = 1 if s["t"] in ("cylinder", "cone") else cut(v1 - v0)
-        grid = [[W.add(surface_point(s, u0 + (u1 - u0) * i / nu, v0 + (v1 - v0) * j / nv)) for j in range(nv + 1)] for i in range(nu + 1)]
+        us = _sampled(u0, u1, f.get("su") or turn, f.get("pu"))
+        vs = [v0, v1] if s["t"] in ("cylinder", "cone") else _sampled(v0, v1, f.get("sv") or segments, f.get("pv"))
+        nu, nv = len(us) - 1, len(vs) - 1
+        grid = [[W.add(surface_point(s, u, v)) for v in vs] for u in us]
         for i in range(nu):
             for j in range(nv):
                 loop: list[str] = []
@@ -562,6 +584,13 @@ def torus(major: float, minor: float) -> Brep:
 Seg = tuple  # (p0, p1, arc | None); arc = {"c": (cx, cy), "ccw": bool}; a closed circle is one segment with p0 == p1
 
 
+def _own_segments(a: dict) -> int | None:
+    """How many chords a full circle of this arc is sampled with, when the arc says so itself (a recovered round keeps the count it was read with)."""
+    s = a.get("segments")
+    _need(s is None or (isinstance(s, int) and not isinstance(s, bool) and 3 <= s <= 720), "an arc's own segments are a whole number from 3 to 720")
+    return s
+
+
 def _ring(spec: dict, name: str) -> list[Seg]:
     _need(isinstance(spec, dict), "%s is {points: [[x, y], ...], arcs?: {segment: {center, ccw}}} or {circle: {center, radius}}" % name)
     if "circle" in spec:
@@ -569,7 +598,10 @@ def _ring(spec: dict, name: str) -> list[Seg]:
         cx, cy = (float(x) for x in c["center"])
         r = float(c["radius"])
         _check_pos(radius=r)
-        return [((cx + r, cy), (cx + r, cy), {"c": (cx, cy), "ccw": True})]
+        a = float(c.get("phase", 0.0))                                                 # where the circle starts (radians): decides where its chords fall when it is sampled
+        _need(math.isfinite(a), "the start angle of a circle must be finite")
+        p = (cx + r * math.cos(a), cy + r * math.sin(a)) if a else (cx + r, cy)
+        return [(p, p, {"c": (cx, cy), "ccw": True, "s": _own_segments(c)})]
     pts = spec.get("points")
     _need(isinstance(pts, list) and len(pts) >= 2 and all(isinstance(p, (list, tuple)) and len(p) == 2 and all(isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x) for x in p) for p in pts),
           "%s needs at least two [x, y] points" % name)
@@ -585,7 +617,7 @@ def _ring(spec: dict, name: str) -> list[Seg]:
             r0, r1 = math.hypot(p[0] - c[0], p[1] - c[1]), math.hypot(q[0] - c[0], q[1] - c[1])
             _need(abs(r0 - r1) <= 1e-6 * scale and r0 > 0, "%s: segment %d is not a circular arc: its end points are %.6g and %.6g from the centre" % (name, i, r0, r1))
             _need(math.hypot(p[0] - q[0], p[1] - q[1]) > 1e-9 * scale, "%s: an arc needs two different end points (a whole circle is {circle: ...})" % name)
-            arc = {"c": c, "ccw": bool(a.get("ccw", True))}
+            arc = {"c": c, "ccw": bool(a.get("ccw", True)), "s": _own_segments(a), "ph": float(a["phase"]) if a.get("phase") is not None and a.get("segments") else None}
         else:
             _need(math.hypot(p[0] - q[0], p[1] - q[1]) > 1e-9 * scale, "%s: segment %d has no length" % (name, i))
         segs.append(((float(p[0]), float(p[1])), (float(q[0]), float(q[1])), arc))
@@ -625,7 +657,7 @@ def _ring_area(segs: Sequence[Seg]) -> float:
 def _orient_ring(segs: list[Seg], ccw: bool) -> list[Seg]:
     if (_ring_area(segs) > 0) == ccw:
         return segs
-    return [(p1, p0, ({"c": a["c"], "ccw": not a["ccw"]} if a else None)) for (p0, p1, a) in reversed(segs)]
+    return [(p1, p0, ({**a, "ccw": not a["ccw"]} if a else None)) for (p0, p1, a) in reversed(segs)]
 
 
 def extrude(outer: dict, holes: Sequence[dict] | None, height: float) -> Brep:
@@ -667,7 +699,11 @@ def extrude(outer: dict, holes: Sequence[dict] | None, height: float) -> Brep:
             surf = {"t": "cylinder", "o": [c[0], c[1], 0.0], "a": [0.0, 0.0, 1.0], "x": [1.0, 0.0, 0.0], "r": r}
             mid = 0.5 * (a0 + a1)
             tx, ty = sn * -math.sin(mid), sn * math.cos(mid)
-            b.patch_face(surf, [a0, a1, 0.0, height], {"bottom": (eb[k], 1), "right": (right_v, 1), "top": (et[k], -1), "left": (left_v, -1)}, (ty, -tx, 0.0))
+            fid = b.patch_face(surf, [a0, a1, 0.0, height], {"bottom": (eb[k], 1), "right": (right_v, 1), "top": (et[k], -1), "left": (left_v, -1)}, (ty, -tx, 0.0))
+            if arc.get("s"):
+                b.f[fid]["su"] = b.e[eb[k]]["curve"]["s"] = b.e[et[k]]["curve"]["s"] = arc["s"]
+                if arc.get("ph") is not None:
+                    b.f[fid]["pu"] = b.e[eb[k]]["curve"]["ph"] = b.e[et[k]]["curve"]["ph"] = arc["ph"]
     b.plane_face((0, 0, 0), (0, 0, -1), bottom)
     b.plane_face((0, 0, height), (0, 0, 1), top)
     return b
@@ -771,7 +807,11 @@ def revolve(profile: dict, angle_deg: float = 360.0) -> Brep:
             rec["bottom"] = (circ[lo], 1)
         if circ[hi]:
             rec["top"] = (circ[hi], -1)
-        b.patch_face(surf, dom, rec, hint)
+        fid = b.patch_face(surf, dom, rec, hint)
+        if arc and arc.get("s"):
+            b.f[fid]["sv"] = b.e[S0[i]]["curve"]["s"] = b.e[S1[i]]["curve"]["s"] = arc["s"]                            # type: ignore[index]
+            if arc.get("ph") is not None:
+                b.f[fid]["pv"] = b.e[S0[i]]["curve"]["ph"] = b.e[S1[i]]["curve"]["ph"] = arc["ph"]                     # type: ignore[index]
     if not full:
         for tag, S, normal in (("0", S0, (0.0, -1.0, 0.0)), ("1", S1, (-math.sin(th), math.cos(th), 0.0))):
             es = [S[i] for i in range(n) if S[i]]

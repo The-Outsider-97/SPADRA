@@ -1,0 +1,367 @@
+{
+ "schema": "spadra.scan-evaluation/1",
+ "features_truth": "not available for these inputs",
+ "rows": [
+  {
+   "input": "stanford-bunny.obj",
+   "what": "scan (Stanford): figurine",
+   "prismatic_part_possible": false,
+   "size": 69451,
+   "tolerance": 0.1998009956697932,
+   "planes": 3,
+   "cylinders": 57,
+   "coverage": 0.3862,
+   "fit_rms": [
+    0.023690006964515054,
+    0.12246573584440762
+   ],
+   "candidate": false,
+   "unsupported": [
+    "only 0 planar side walls found; at least 3 are needed to bound a footprint; reading the walls one by one failed too: only 0 wall patches are long enough (5 sample spacings) to be outline edges"
+   ],
+   "limits_hit": [],
+   "validated": false,
+   "seconds": 22.5
+  },
+  {
+   "input": "armadillo.obj",
+   "what": "scan (Stanford): figurine",
+   "prismatic_part_possible": false,
+   "size": 99976,
+   "tolerance": 0.19981401545190472,
+   "planes": 2,
+   "cylinders": 16,
+   "coverage": 0.07445000000000002,
+   "fit_rms": [
+    0.051781394350332834,
+    0.1045322770435557
+   ],
+   "candidate": false,
+   "unsupported": [
+    "only 0 planar side walls found; at least 3 are needed to bound a footprint; reading the walls one by one failed too: only 0 wall patches are long enough (5 sample spacings) to be outline edges"
+   ],
+   "limits_hit": [],
+   "validated": false,
+   "seconds": 10.1
+  },
+  {
+   "input": "horse.obj",
+   "what": "scan (Cyberware): figurine",
+   "prismatic_part_possible": false,
+   "size": 96966,
+   "tolerance": 0.19976308528791956,
+   "planes": 1,
+   "cylinders": 59,
+   "coverage": 0.5485249999999999,
+   "fit_rms": [
+    0.035026330587718084,
+    0.13988405788152564
+   ],
+   "candidate": false,
+   "unsupported": [
+    "no two parallel, separated planes were found, so there is no extrusion axis to hypothesise"
+   ],
+   "limits_hit": [],
+   "validated": false,
+   "seconds": 21.1
+  },
+  {
+   "input": "igea.obj",
+   "what": "scan (Cyberware): sculpture",
+   "prismatic_part_possible": false,
+   "size": 268686,
+   "tolerance": 0.19989426301349028,
+   "planes": 11,
+   "cylinders": 49,
+   "coverage": 0.44799999999999995,
+   "fit_rms": [
+    0.04376872089304646,
+    0.17469588110465276
+   ],
+   "candidate": false,
+   "unsupported": [
+    "only 0 planar side walls found; at least 3 are needed to bound a footprint; reading the walls one by one failed too: only 0 wall patches are long enough (5 sample spacings) to be outline edges"
+   ],
+   "limits_hit": [],
+   "validated": false,
+   "seconds": 24.9
+  },
+  {
+   "input": "max-planck.obj",
+   "what": "scan: bust",
+   "prismatic_part_possible": false,
+   "size": 99991,
+   "tolerance": 0.19977486182951545,
+   "planes": 2,
+   "cylinders": 58,
+   "coverage": 0.580775,
+   "fit_rms": [
+    0.037140307000906266,
+    0.18292954859151583
+   ],
+   "candidate": false,
+   "unsupported": [
+    "no two parallel, separated planes were found, so there is no extrusion axis to hypothesise"
+   ],
+   "limits_hit": [],
+   "validated": false,
+   "seconds": 20.2
+  },
+  {
+   "input": "rocker-arm.obj",
+   "what": "mechanical part, freeform casting",
+   "prismatic_part_possible": false,
+   "size": 20088,
+   "tolerance": 0.19986224521520504,
+   "planes": 23,
+   "cylinders": 33,
+   "coverage": 0.7065250000000001,
+   "fit_rms": [
+    0.017602846882927344,
+    0.1288039882652434
+   ],
+   "candidate": false,
+   "unsupported": [
+    "points lie 31.7 outside the planar side walls (curved or non-convex outline); the footprint would not explain the part; reading the walls one by one failed too: the end of wall plane6 has no neighbouring wall at a corner (a missing, rounded or chamfered corner)"
+   ],
+   "limits_hit": [],
+   "validated": false,
+   "seconds": 13.9
+  },
+  {
+   "input": "table_scene_lms400.pcd",
+   "what": "laser scan: table with objects",
+   "prismatic_part_possible": false,
+   "size": 460400,
+   "tolerance": 0.005090203280013805,
+   "planes": 8,
+   "cylinders": 10,
+   "coverage": 0.7758,
+   "fit_rms": [
+    0.0007730509722534533,
+    0.004529837247736491
+   ],
+   "candidate": false,
+   "unsupported": [
+    "only 1 planar side walls found; at least 3 are needed to bound a footprint; reading the walls one by one failed too: the end of wall plane4 has no neighbouring wall at a corner (a missing, rounded or chamfered corner)"
+   ],
+   "limits_hit": [],
+   "validated": false,
+   "seconds": 8.4
+  },
+  {
+   "input": "table_scene_mug_stereo_textured.pcd",
+   "what": "stereo scan: mug on a table",
+   "prismatic_part_possible": false,
+   "size": 209280,
+   "tolerance": 0.004651907574276968,
+   "planes": 5,
+   "cylinders": 41,
+   "coverage": 0.71465,
+   "fit_rms": [
+    0.00073808474649059,
+    0.00605198984171521
+   ],
+   "candidate": false,
+   "unsupported": [
+    "only 1 planar side walls found; at least 3 are needed to bound a footprint; reading the walls one by one failed too: only 1 wall patches are long enough (5 sample spacings) to be outline edges"
+   ],
+   "limits_hit": [],
+   "validated": false,
+   "seconds": 29.1
+  },
+  {
+   "input": "fandisk.obj",
+   "what": "CAD part with fillets",
+   "prismatic_part_possible": false,
+   "size": 12946,
+   "tolerance": 0.1999875613380049,
+   "planes": 21,
+   "cylinders": 10,
+   "coverage": 0.99185,
+   "fit_rms": [
+    3.202971352419795e-14,
+    0.09242740217468641
+   ],
+   "candidate": false,
+   "unsupported": [
+    "the side planes leave the footprint open (not bounded on all sides); reading the walls one by one failed too: the end of wall plane2 has no neighbouring wall at a corner (a missing, rounded or chamfered corner)"
+   ],
+   "limits_hit": [],
+   "validated": false,
+   "seconds": 4.2
+  },
+  {
+   "input": "ballA.off",
+   "what": "CAD: ball",
+   "prismatic_part_possible": false,
+   "size": 3796,
+   "tolerance": 0.19990238466475738,
+   "planes": 0,
+   "cylinders": 59,
+   "coverage": 0.988275,
+   "fit_rms": [
+    0.044138093494963546,
+    0.140980389426509
+   ],
+   "candidate": false,
+   "unsupported": [
+    "no two parallel, separated planes were found, so there is no extrusion axis to hypothesise"
+   ],
+   "limits_hit": [],
+   "validated": false,
+   "seconds": 10.3
+  },
+  {
+   "input": "cycloidal.ply",
+   "what": "CAD: cycloidal gear part",
+   "prismatic_part_possible": null,
+   "size": 43368,
+   "tolerance": 0.19995716014397782,
+   "planes": 12,
+   "cylinders": 17,
+   "coverage": 0.6611750000000001,
+   "fit_rms": [
+    3.045058009979789e-13,
+    0.10417054166243234
+   ],
+   "candidate": false,
+   "unsupported": [
+    "only 0 planar side walls found; at least 3 are needed to bound a footprint; reading the walls one by one failed too: only 0 wall patches are long enough (5 sample spacings) to be outline edges"
+   ],
+   "limits_hit": [],
+   "validated": false,
+   "seconds": 17.3
+  },
+  {
+   "input": "featuretype.STL",
+   "what": "CAD: machined part with many features",
+   "prismatic_part_possible": null,
+   "size": 3476,
+   "tolerance": 0.2000000000000001,
+   "planes": 25,
+   "cylinders": 19,
+   "coverage": 0.9732,
+   "fit_rms": [
+    0.0,
+    0.054120735842179524
+   ],
+   "candidate": true,
+   "unsupported": [
+    "a hole axis 90.00 degrees off the extrusion axis (oblique hole); not modelled"
+   ],
+   "limits_hit": [],
+   "validated": false,
+   "built": true,
+   "failed_gates": [
+    "chamfer",
+    "chamfer_p95",
+    "explained",
+    "not_invented",
+    "iou"
+   ],
+   "metrics": {
+    "chamfer": 0.8265908351296876,
+    "chamfer_p95": 6.514146023043296,
+    "hausdorff": 8.683514988087662,
+    "resolution_floor": 0.05030099082055093,
+    "sampling_allowance": 0.0,
+    "reach": 0.6000000000000003,
+    "input_unexplained": 0.2468,
+    "rebuilt_unsupported": 0.15075,
+    "directional_hausdorff_input": 8.683514988087662,
+    "directional_hausdorff_rebuilt": 6.142150078755521,
+    "iou": 0.8517649446136147,
+    "iou_note": null
+   },
+   "holes": 18,
+   "bosses": 0,
+   "seconds": 25.0
+  },
+  {
+   "input": "angle_block.STL",
+   "what": "CAD: angle block",
+   "prismatic_part_possible": null,
+   "size": 704,
+   "tolerance": 0.19999715028336498,
+   "planes": 18,
+   "cylinders": 3,
+   "coverage": 0.996775,
+   "fit_rms": [
+    1.9053947641662973e-23,
+    0.012287861501852286
+   ],
+   "candidate": false,
+   "unsupported": [
+    "points lie 5.9 outside the planar side walls (curved or non-convex outline); the footprint would not explain the part; reading the walls one by one failed too: the end of wall plane3 has no neighbouring wall at a corner (a missing, rounded or chamfered corner)"
+   ],
+   "limits_hit": [],
+   "validated": false,
+   "seconds": 3.2
+  },
+  {
+   "input": "1002_tray_bottom.STL",
+   "what": "CAD: tray",
+   "prismatic_part_possible": null,
+   "size": 4520,
+   "tolerance": 0.2000000000000001,
+   "planes": 6,
+   "cylinders": 0,
+   "coverage": 0.98615,
+   "fit_rms": [
+    0.0,
+    0.0005790888779527629
+   ],
+   "candidate": true,
+   "unsupported": [],
+   "limits_hit": [],
+   "validated": false,
+   "built": true,
+   "failed_gates": [
+    "chamfer",
+    "chamfer_p95",
+    "not_invented",
+    "iou"
+   ],
+   "metrics": {
+    "chamfer": 0.361430233320854,
+    "chamfer_p95": 4.994197574528786,
+    "hausdorff": 12.48535224401181,
+    "resolution_floor": 0.03775831196221219,
+    "sampling_allowance": 0.0,
+    "reach": 0.6000000000000003,
+    "input_unexplained": 0.0,
+    "rebuilt_unsupported": 0.12286666666666667,
+    "directional_hausdorff_input": 0.34456018954254913,
+    "directional_hausdorff_rebuilt": 12.48535224401181,
+    "iou": 0.854015496405747,
+    "iou_note": null
+   },
+   "holes": 0,
+   "bosses": 0,
+   "seconds": 2.1
+  },
+  {
+   "input": "round.stl",
+   "what": "CAD: rounded part",
+   "prismatic_part_possible": null,
+   "size": 1120,
+   "tolerance": 0.19999995377571841,
+   "planes": 2,
+   "cylinders": 4,
+   "coverage": 1.0,
+   "fit_rms": [
+    0.0,
+    0.09126487728342293
+   ],
+   "candidate": false,
+   "unsupported": [
+    "only 0 planar side walls found; at least 3 are needed to bound a footprint; reading the walls one by one failed too: only 0 wall patches are long enough (5 sample spacings) to be outline edges"
+   ],
+   "limits_hit": [],
+   "validated": false,
+   "seconds": 2.4
+  }
+ ],
+ "wrongly_validated": []
+}

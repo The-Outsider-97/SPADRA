@@ -336,8 +336,10 @@ class Export(ServerCase):
         facts = facts_of(pdf)
         mm = 72 / 25.4
         self.assertEqual([(round(b[2] / mm), round(b[3] / mm)) for b in facts["boxes"]], [(297, 210), (841, 594), (297, 420)])
-        for sid, content in zip(order, facts["contents"]):
-            self.assertIn(f"({sid}) Tj", content)                              # each page holds its own sheet's drawing
+        import pdfplumber
+        with pdfplumber.open(io.BytesIO(pdf)) as reader:                       # an independent reader finds each sheet's own drawing on its own page
+            for sid, page in zip(order, reader.pages):
+                self.assertIn(sid, page.extract_text())
         self.assertIn(b"/Title (Harbour: Office - sheets)", pdf)
         self.assertEqual(len(re.findall(rb"/Title \(A\d+ ", pdf)), 3)            # a bookmark for every sheet
         tool = shutil.which("pdfinfo")

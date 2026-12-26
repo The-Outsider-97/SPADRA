@@ -602,7 +602,7 @@ def plan_arrangement(project: Any, sheet: Mapping[str, Any], p: Mapping[str, Any
                            "moved": i.id in moved_ids, "locked": i.locked})
     remaining = problems(project, sheet, hgap=request["hgap"], vgap=request["vgap"], only={i.id for i in fixed_items}) if fixed_items else []
     shown = {"overlap", "reserved", "outside", "spacing"}
-    left = [m for m in remaining if m["kind"] in shown]
+    left = [m for m in remaining if m["kind"] in shown and m.get("other") not in moved_ids]            # measured where things are now: a neighbour this plan moves away is no longer in the way
     return {**base, "ok": True, "placements": placements, "moved": sorted(moved_ids, key=lambda i: next(x.index for x in st.items if x.id == i)),
             "kept": [i.id for i in st.items if i.id not in moved_ids], "conflicts": [], "resolutions": [], "problems": [], "remaining": left,
             "total_movement_mm": round(sum(math.hypot(q["to"][0] - q["from"][0], q["to"][1] - q["from"][1]) for q in placements), 1),

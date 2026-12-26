@@ -1,4 +1,4 @@
-/** Where a pixel lands on a construction plane, and how that point is snapped. Pure arithmetic (no DOM) so tests_ts/modeller_plane.test.ts drives it directly.
+/** Where a pixel lands on a construction plane, and how that point is snapped. Pure arithmetic (no DOM) so tests_ts/modeller_input.test.ts drives it directly.
  *
  *  A construction plane is a frame: an origin, two axes in the plane (``u``, ``v``) and the normal ``n`` toward the viewer (v = n x u). In an axis view (Top, Front, ...)
  *  it is the plane the view looks straight at, so a shape drawn there is drawn exactly where the pointer is. In a free view it is the model's work plane (the ground,

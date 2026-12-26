@@ -23,6 +23,7 @@ export class ModellerApi {
     resync(body) { return this.api.post("/modeller/resync", body); }
     importProfile(sid, body) { return this.api.post(`/modeller/${sid}/import_profile`, body); }
     refreshProfile(sid, body) { return this.api.post(`/modeller/${sid}/refresh_profile`, body); }
+    sketchToProfiler(sid, body) { return this.api.post(`/modeller/${sid}/sketch_to_profiler`, body); }
     sectionToProfiler(sid, body) {
         return this.api.post(`/modeller/${sid}/section_to_profiler`, body);
     }

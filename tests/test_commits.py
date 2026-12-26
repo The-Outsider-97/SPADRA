@@ -131,6 +131,48 @@ class Committing(ServerCase):
         self.assertEqual(self.height(), 3.0)
 
     # ---------------------------------------------------------------------------------------------------------- durability
+    def _approve(self, proposal: dict) -> dict:
+        return self.app.commits.approve(proposal["id"], expected_revision=None, confirm_high_risk=False)
+
+    def test_a_change_whose_report_fails_is_confirmed_not_unknown_and_is_not_run_again(self) -> None:
+        proposal, revision = self.propose(), self.p.revision
+        real, calls = AS.Assistant._finish, []
+
+        def fail_once(assistant, *args, **kw):
+            calls.append(1)
+            if len(calls) == 1:
+                raise OSError("no space left on device")
+            return real(assistant, *args, **kw)
+        with mock.patch.object(AS.Assistant, "_finish", autospec=True, side_effect=fail_once):
+            message = self._approve(proposal)
+        self.assertEqual((message["kind"], self.height(), self.p.revision), ("success", 3.4, revision + 1))
+        self.assertIn("could not be written at the time", message["text"])
+        self.assertEqual(self.app.commits.outbox.store().get(f"spadra:{self.pid}:{proposal['id']}")["status"], "confirmed")
+        with self.assertRaises(Conflict):
+            self._approve(proposal)
+        self.assertEqual(self.p.revision, revision + 1)
+
+    def test_a_change_whose_receipt_cannot_be_written_is_reconciled_from_what_was_done(self) -> None:
+        from applications.SPADRA.project import ProjectCommitLedger
+        proposal, revision = self.propose(), self.p.revision
+        with mock.patch.object(ProjectCommitLedger, "put", side_effect=OSError("no space left on device")):
+            message = self._approve(proposal)
+        self.assertEqual((message["kind"], self.height(), self.p.revision), ("success", 3.4, revision + 1))
+        record = self.app.commits.outbox.store().get(f"spadra:{self.pid}:{proposal['id']}")
+        self.assertEqual((record["status"], record["receipt"]["committed_revision"]), ("confirmed", str(revision + 1)))
+        again = self.app.commits.host.commit(self.request(proposal, key=f"spadra:{self.pid}:{proposal['id']}"))
+        self.assertEqual((again.status, self.p.revision), ("confirmed", revision + 1), "the same key returns the decision; the change is not made twice")
+
+    def test_a_refused_change_whose_receipt_cannot_be_written_is_known_to_be_refused(self) -> None:
+        from applications.SPADRA.project import ProjectCommitLedger
+        proposal = self.propose()
+        proposal["steps"].append({"op": "model.set_property", "params": {"id": self.wall, "key": "height", "value": 900}})
+        proposal["sha256"] = proposal_digest(proposal)
+        with mock.patch.object(ProjectCommitLedger, "put", side_effect=OSError("no space left on device")):
+            message = self._approve(proposal)
+        self.assertEqual((message["kind"], self.height()), ("failed", 3.0))
+        self.assertEqual(self.app.commits.outbox.store().get(f"spadra:{self.pid}:{proposal['id']}")["status"], "rejected")
+
     def test_the_receipt_survives_undo_and_redo(self) -> None:
         proposal = self.propose()
         self.app.commits.approve(proposal["id"], expected_revision=None, confirm_high_risk=False)

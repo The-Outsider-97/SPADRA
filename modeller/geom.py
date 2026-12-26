@@ -86,12 +86,13 @@ def newell(points: Sequence[Sequence[float]]) -> Vec:
 class PolyMesh:
     """An editable polygon surface with persistent vertex and face identities (see the module doc)."""
 
-    __slots__ = ("v", "f", "h")
+    __slots__ = ("v", "f", "h", "_tri")
 
     def __init__(self) -> None:
         self.v: dict[str, Vec] = {}
         self.f: dict[str, list[str]] = {}
         self.h: dict[str, list[list[str]]] = {}
+        self._tri: dict[str, tuple[list, list, list]] = {}                # triangulations a kernel already made, each with the loops it was made for
 
     # -- building
     def vertex(self, vid: str, p: Sequence[float]) -> str:
@@ -111,8 +112,17 @@ class PolyMesh:
             self.h.pop(fid, None)
         return fid
 
+    def remember(self, fid: str, triangles: Sequence[Sequence[str]]) -> None:
+        """Keep a known-good triangulation of a face. It is used only while the face's loops are exactly what they are now."""
+        self._tri[fid] = (list(self.f[fid]), [list(x) for x in self.h.get(fid, [])], [tuple(t) for t in triangles])
+
+    def remembered(self, fid: str) -> list | None:
+        r = self._tri.get(fid)
+        return r[2] if r is not None and r[0] == self.f[fid] and r[1] == self.h.get(fid, []) else None
+
     def clone(self) -> "PolyMesh":
         m = PolyMesh()
+        m._tri = dict(self._tri)
         m.v = dict(self.v)
         m.f = {k: list(x) for k, x in self.f.items()}
         m.h = {k: [list(l) for l in x] for k, x in self.h.items()}
@@ -205,6 +215,7 @@ class PolyMesh:
         for fid, holes in self.h.items():
             for hole in holes:
                 hole.reverse()
+        self._tri = {k: (r[0][::-1], [h[::-1] for h in r[1]], [t[::-1] for t in r[2]]) for k, r in self._tri.items()}
         return self
 
     def transformed(self, fn) -> "PolyMesh":
@@ -263,7 +274,7 @@ def _bridge_holes(ids: list[str], pts: list[tuple[float, float]], holes: list[tu
         for oi in order:
             op = pts[oi]
             blocked = False
-            for loop_pts in [pts] + [h[1] for h in pending if h[0] is not hid]:
+            for loop_pts in [pts] + [h[1] for h in pending]:                      # its own hole too: the bridge must not run through the hole to reach a nearer corner
                 n = len(loop_pts)
                 for k in range(n):
                     a, b = loop_pts[k], loop_pts[(k + 1) % n]
@@ -293,6 +304,9 @@ def triangulate_face(mesh: PolyMesh, fid: str) -> list[tuple[str, str, str]]:
     holes = mesh.h.get(fid, [])
     if len(loop) == 3 and not holes:
         return [tuple(loop)]                                                                       # type: ignore[return-value]
+    known = mesh.remembered(fid) if mesh._tri else None
+    if known is not None:
+        return list(known)
     pts3 = mesh.points(loop)
     normal = newell(pts3)
     if length(normal) < EPS:

@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import { join, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createServer } from "node:net";
+import { idle } from "./support/idle.mjs";
 import { chromium } from "playwright";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -39,7 +40,7 @@ const api = (path, init) => page.evaluate(async ([p, i]) => {
   return body.data;
 }, [path, init]);
 const cmd = async (op, params) => (await api("/command", { method: "POST", body: JSON.stringify({ op, params }) })).result;
-const settle = () => page.waitForTimeout(500);
+const settle = () => idle(page, 500);
 const anim = async () => (await api("/animation")).animation;
 const readout = () => page.locator(".tl-time").innerText();
 const lanes = async () => (await api("/animation")).lanes;
@@ -250,7 +251,7 @@ describe("making an animation", () => {
     assert.deepEqual((await api("/animation")).markers, []);
   }));
 
-  it("drags the selected element in the 3D view to key where it goes (and orbits when the option is off)", ifAvailable(async () => {
+  it("drags the selected element in the 3D view to key where it goes (and Alt+drag orbits)", ifAvailable(async () => {
     await page.getByRole("button", { name: "Select", exact: true }).first().click();
     await page.keyboard.press("Escape"); await settle();
     await click3d([2.8, 3, 1.5]);                                     // wall B, beside the "+" (add layer) button in the middle of its selected face
@@ -260,8 +261,9 @@ describe("making an animation", () => {
     const eye = await overlay().evaluate((el) => JSON.stringify(el.spadraView.cam));
     const box = await overlay().boundingBox();
     const s = await overlay().evaluate((el, q) => el.spadraView.screenOf(q), [2, 3, 1.5]);
+    await page.keyboard.down("Alt");
     await page.mouse.move(box.x + s[0], box.y + s[1]); await page.mouse.down();
-    await page.mouse.move(box.x + s[0] + 40, box.y + s[1] + 10, { steps: 5 }); await page.mouse.up(); await settle();
+    await page.mouse.move(box.x + s[0] + 40, box.y + s[1] + 10, { steps: 5 }); await page.mouse.up(); await page.keyboard.up("Alt"); await settle();
     assert.notEqual(await overlay().evaluate((el) => JSON.stringify(el.spadraView.cam)), eye, "orbited");
     assert.equal((await keyTimes(wallB, "translation")).length, 0, "no key without the option");
     await page.locator("#anim-drag3d").check(); await settle();

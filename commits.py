@@ -17,9 +17,10 @@ automated workflow can use ``host`` and the same store; it cannot obtain an ``Au
 """
 from __future__ import annotations
 
+from dataclasses import asdict
 from typing import TYPE_CHECKING, Any, Mapping
 
-from ..tools.commit_host import Applied, CommitHost, CommitRefused, Outbox, planning_types
+from ..tools.commit_host import Applied, CommitHost, CommitRefused, Outbox, fingerprint, planning_types
 from ..tools.errors import Conflict
 from .assistant import ASSISTANT
 
@@ -39,7 +40,26 @@ class _OpenProjectLedger:
 
     def get(self, key: str) -> dict[str, Any] | None:
         project = self.app.project
-        return project.commit_ledger().get(key) if project is not None else None
+        if project is None:
+            return None
+        return project.commit_ledger().get(key) or self._decided(project, key)
+
+    def _decided(self, project: Any, key: str) -> dict[str, Any] | None:
+        """The decision for a proposal that ended without its receipt being written (the write failed after the change was made). What happened is known from the proposal itself, so the
+        receipt is made from that: the change is never run again, and never reported as unknown while it is there to see."""
+        prefix = f"spadra:{project.manifest['id']}:"
+        if not key.startswith(prefix):
+            return None
+        pid = key[len(prefix):]
+        ended = ASSISTANT.ended(project, pid)
+        if ended is None:
+            return None
+        types = planning_types()
+        request = types.HostCommitRequest(project_id=project.manifest["id"], artifact_id=ARTIFACT, expected_revision=str(ended["revision"]), proposal_ref=pid, idempotency_key=key)
+        decided = {"status": "confirmed", "committed_revision": str(ended["result"]["revision"]), "evidence_id": ended.get("outcome_message") or f"proposal:{pid}"} \
+            if ended["status"] == "executed" else {"status": "rejected", "reason": ended["status_note"]}
+        receipt = types.HostCommitReceipt(project_id=request.project_id, artifact_id=ARTIFACT, idempotency_key=key, **decided)
+        return {"fingerprint": fingerprint(request), "receipt": asdict(receipt)}
 
     def put(self, key: str, entry: dict[str, Any]) -> None:
         self.app.require().commit_ledger().put(key, entry)
@@ -60,7 +80,13 @@ class SpadraCommits:
 
     def _apply(self, request: Any) -> Applied:
         project = self.app.require()
-        message = ASSISTANT.run(project, request.proposal_ref)
+        try:
+            message = ASSISTANT.run(project, request.proposal_ref)
+        except Exception:                                           # noqa: BLE001 - the change itself is all or nothing; if it was made, a failure to report it does not unmake it
+            ended = ASSISTANT.ended(project, request.proposal_ref)
+            if ended is None or ended["status"] != "executed":
+                raise
+            return Applied(revision=str(ended["result"]["revision"]), evidence_id=ended.get("outcome_message") or f"proposal:{request.proposal_ref}")
         proposal = message["proposal"]
         if proposal["status"] == "failed":                          # the project refused a step; run() already took back the earlier ones
             raise CommitRefused(proposal["status_note"])

@@ -52,7 +52,11 @@ export interface Bootstrap {
   storage: { dataDir: string; projectsDir: string };
   errors?: Record<string, ErrorInfo>;
   jobs?: string[];
+  /** How often unsaved work is copied aside for recovery after a crash, from spadra_config.yaml; 0 turns it off. */
+  recovery_copy_seconds?: number;
 }
+/** What the server says when a project folder's own list of files cannot be read: where it is, and the complete earlier versions inside it. */
+export interface DamagedProject { path: string; damaged: string; backups: BackupInfo[] }
 
 export type Geometry =
   | { start: Pt; end: Pt }
@@ -372,7 +376,7 @@ export interface Quantities {
 /** What the project is (``/api/project/properties``): identity, counts, the files it saves with their recorded hashes, and its backups. */
 export interface BackupInfo { id: string; created: string; name: string; revision: number; bytes: number }
 /** A recovery copy of unsaved work, written while a project was open (see Project.autosave). `current` is true when it belongs to the project that is open now. */
-export interface AutosaveInfo { id: string; project: string; created: string; name: string; revision: number; origin: string | null; bytes: number; current: boolean }
+export interface AutosaveInfo { id: string; project: string; created: string; name: string; revision: number; origin: string | null; bytes: number; current: boolean; in_use?: boolean }
 export interface ProjectProperties {
   id: string; name: string; description: string; unit: string; format: string; created: string | null; modified: string | null; path: string | null;
   revision: number; dirty: boolean; model_unit: string; backups_kept: number; backups: BackupInfo[];

@@ -1,4 +1,4 @@
-/** The Profiler window's geometry: where the pop-up sits and how large it is. Kept free of the DOM so it can be tested on its own (tests_ts/profiler_window.test.ts). */
+/** The Profiler window's geometry: where the pop-up sits and how large it is. Kept free of the DOM so it can be tested on its own (tests_ts/profiler.test.ts). */
 
 /** The three ways the Profiler window can be shown: its normal pop-up size, the whole screen, or a small bar at the bottom of the screen. */
 export type WindowState = "normal" | "max" | "min";

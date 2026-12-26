@@ -16,7 +16,7 @@ import { mirrorElements, pasteElements, pasteProperties, type ElementClip, type 
 import type { SupervisedAnswer } from "./repair_ui.js";
 import type {
   AnimationData, Interop, PoseData, InspectResult, Job, LinkTarget, SyncStatus,
-  AutosaveInfo, Bootstrap, CheckResult, CommandResult, DrawingData, Level, OpenRef, ProjectSummary, Properties, ScheduleData, Scene, TreeNode, TreeResponse,
+  AutosaveInfo, Bootstrap, CheckResult, CommandResult, DamagedProject, DrawingData, Level, OpenRef, ProjectSummary, Properties, ScheduleData, Scene, TreeNode, TreeResponse,
 } from "./types.js";
 
 export type Tool =
@@ -52,6 +52,11 @@ function writeNumber(key: string, value: number | null): void {
 }
 
 const AUTOSAVE_MINUTES = [0, 5, 10, 15, 30, 60] as const;
+/** The damaged-project details of a refused open, or null for any other error. */
+export function damagedProject(error: unknown): DamagedProject | null {
+  const d = error instanceof ApiError ? error.details as Partial<DamagedProject> | null | undefined : null;
+  return d && typeof d.path === "string" && typeof d.damaged === "string" && Array.isArray(d.backups) && d.backups.length ? d as DamagedProject : null;
+}
 function readAutosaveMinutes(): number {
   try {
     const setting = Number(window.localStorage.getItem("spadra.autosaveMinutes") ?? "0");
@@ -85,6 +90,9 @@ export class Store {
   orbitSelection = readFlag("spadra.orbitSelection", true);
   /** Session preference, never stored in the project itself. Zero disables automatic saving. */
   autosaveMinutes = readAutosaveMinutes();
+  private recoveryFailed = false;
+  /** Set by the shell: shows the backups of a damaged project and opens the chosen one; null when the person chooses none. */
+  offerBackups: ((damage: DamagedProject, reason: string, discard: boolean) => Promise<ProjectSummary | null>) | null = null;
   private autosaveTimer: ReturnType<typeof setInterval> | null = null;
   private recoveryTimer: ReturnType<typeof setInterval> | null = null;
   private savePending: Promise<boolean> | null = null;
@@ -411,7 +419,12 @@ export class Store {
   }
 
   async openProject(path: string, discard = false): Promise<boolean> {
-    const summary = await this.guard(() => this.api.post<ProjectSummary>("/project/open", { path, discard }), "Opening the project");
+    const summary = await this.guard(() => this.api.post<ProjectSummary>("/project/open", { path, discard }).catch(async (error: unknown) => {
+      const damage = damagedProject(error);                                     // the folder is damaged but holds earlier versions: offer those before giving up
+      const recovered = damage && this.offerBackups ? await this.offerBackups(damage, (error as ApiError).message, discard) : null;
+      if (recovered) return recovered;
+      throw error;
+    }), "Opening the project");
     if (!summary) return false;
     this.clearRegulation();
     this.project = summary;
@@ -444,15 +457,26 @@ export class Store {
 
   /** The shell starts this once; changing the interval replaces the existing timer. */
   startAutosave(): void { this.scheduleAutosave(); this.startRecoveryCopies(); }
-  /** Independent of the "save automatically" setting: while a project has unsaved changes, a recovery copy is written every minute, so a crash loses at most that minute. It never saves the
-   *  project itself, never changes what is on screen, and a failure is silent (the next minute tries again). */
-  startRecoveryCopies(intervalMs = 60_000): void {
+  /** Independent of the "save automatically" setting: while a project has unsaved changes, a recovery copy is written every minute (``recovery_copy_seconds`` in spadra_config.yaml),
+   *  so a crash loses at most that minute. It never saves the project itself and never changes what is on screen. When it fails (a full disk) the status bar says so once, and each next turn
+   *  tries again: the last complete copy is still there. */
+  startRecoveryCopies(intervalMs = (this.boot?.recovery_copy_seconds ?? 60) * 1000): void {
     if (this.recoveryTimer !== null) window.clearInterval(this.recoveryTimer);
+    this.recoveryTimer = null;
+    if (intervalMs <= 0) return;
     this.recoveryTimer = window.setInterval(() => { void this.writeRecoveryCopy(); }, intervalMs);
   }
   async writeRecoveryCopy(): Promise<boolean> {
     if (!this.project?.dirty) return false;
-    try { const r = await this.api.post<{ autosaved: unknown }>("/project/autosave", {}); return r.autosaved !== null; } catch { return false; }
+    try {
+      const r = await this.api.post<{ autosaved: unknown }>("/project/autosave", {});
+      this.recoveryFailed = false;
+      return r.autosaved !== null;
+    } catch (error) {
+      if (!this.recoveryFailed) this.setStatus(`Unsaved work could not be copied aside for recovery${error instanceof ApiError ? ` (${error.message})` : ""}: save the project`);
+      this.recoveryFailed = true;
+      return false;
+    }
   }
   /** Recovery copies left by an earlier session (or by this one) on this computer, newest first. */
   async listRecoveryCopies(): Promise<AutosaveInfo[]> {
@@ -549,9 +573,19 @@ export class Store {
 
   // ------------------------------------------------------------------------------------------------------------------ data
   /** Re-read everything that can have changed after an edit, undo, redo or another tab becoming active. */
+  /** Read the project again. When a newer refresh starts meanwhile, the older one stops, so an answer that is already out of date never replaces a newer one, and waits for the newer. */
   async refresh(): Promise<void> {
+    const mine = ++this.refreshes;
+    this.refreshing = this.read(() => mine === this.refreshes);
+    for (let seen = 0; seen !== this.refreshes;) { seen = this.refreshes; await this.refreshing; }
+  }
+  private refreshes = 0;
+  private refreshing: Promise<void> = Promise.resolve();
+
+  private async read(newest: () => boolean): Promise<void> {
     if (!this.project) return;
     const data = await this.guard(() => this.api.get<TreeResponse>("/project/tree"));
+    if (!newest()) return;
     if (data) { this.project = data.project; this.tree = data.tree.sections; this.levels = data.levels; }
     // A tab whose view or sheet no longer exists is closed rather than left showing nothing.
     const nodes = flatten(this.tree);
@@ -560,11 +594,12 @@ export class Store {
     for (const t of this.tabs) t.title = nodes.find((n) => n.open?.id === t.ref.id)?.label ?? t.title;       // a renamed view keeps its tab in step
     this.active = Math.min(this.active, this.tabs.length - 1);
     await this.loadActive();
+    if (!newest()) return;
     this.dropVanishedSelection();
     await this.loadProperties();
     await this.loadRelations();
     await this.loadCheck();
-    this.changed.emit();
+    if (newest()) this.changed.emit();
   }
 
   /** After an edit, undo or delete, forget selected things that no longer exist instead of asking the server about them. */
@@ -580,14 +615,15 @@ export class Store {
   }
 
   async loadActive(): Promise<void> {
-    const tab = this.tab;
+    const tab = this.tab, mine = ++this.loads;
     this.drawing = null; this.scene = null; this.schedule = null;
     if (!tab) return;
     if (tab.ref.kind === "3d") await this.loadAnimation();
-    if (tab.ref.kind === "schedule") this.schedule = await this.guard(() => this.api.get<ScheduleData>(`/schedule/${tab.ref.id}`), "Reading the schedule");
-    else if (tab.ref.kind === "3d") { this.scene = await this.guard(() => this.api.get<Scene>("/scene", this.sceneQuery()), "Reading the model"); await this.loadPose(); }
-    else if (tab.ref.kind === "drawing") this.drawing = await this.guard(() => this.api.get<DrawingData>(`/drawing/${tab.ref.id}`), "Reading the drawing");
+    if (tab.ref.kind === "schedule") { const got = await this.guard(() => this.api.get<ScheduleData>(`/schedule/${tab.ref.id}`), "Reading the schedule"); if (mine === this.loads) this.schedule = got; }
+    else if (tab.ref.kind === "3d") { const got = await this.guard(() => this.api.get<Scene>("/scene", this.sceneQuery()), "Reading the model"); if (mine === this.loads) { this.scene = got; await this.loadPose(); } }
+    else if (tab.ref.kind === "drawing") { const got = await this.guard(() => this.api.get<DrawingData>(`/drawing/${tab.ref.id}`), "Reading the drawing"); if (mine === this.loads) this.drawing = got; }
   }
+  private loads = 0;                                                               // an answer for a view that was asked for again meanwhile is dropped
 
   /** ``time`` is asked for whenever an animation exists, including at 0: a key at the start may already differ from the model as built. */
   sceneQuery(time = this.animTime): Record<string, string> | undefined {
@@ -704,13 +740,35 @@ export class Store {
 
   async activate(index: number): Promise<void> {
     this.active = index;
+    // Selected elements belong to the model, not to one view of it: they stay selected in the next view. A sheet, a schedule or a drafting view has its own properties to show, so there they
+    // wait until a view of the model is open again.
+    if (!this.opening) {                                                           // while another view is still opening (a double click opens one twice) the selection is not back yet
+      if (this.selection?.kind === "model") this.carried = this.selection;
+      else if (this.showsModel) this.carried = null;
+    }
     this.selection = null; this.properties = null;
-    await this.loadActive();
+    this.opening++;
+    try { await this.loadActive(); } finally { this.opening--; }
+    this.showsModel = this.tab?.ref.kind === "3d" || ["plan", "section", "elevation"].includes(this.drawing?.view.kind ?? "");
     if (this.tab?.ref.kind === "sheet") this.selection = { kind: "sheet", id: this.tab.ref.id };
+    else if (this.showsModel && this.carried) { this.selection = this.carried; this.dropVanishedSelection(); }
     await this.loadProperties();
+    await this.loadPose();
+    await this.loadRelations();
+    if (this.tab?.ref.kind === "3d" && !this.selection) this.status = "Drag to select with a box. To turn the model: middle button, Alt+drag, or drag the view cube.";
+    if (this.selection?.kind === "model" && this.drawing) {
+      const here = new Set([...(this.drawing.model ?? []), ...(this.drawing.projection?.items ?? []), ...(this.drawing.projection?.reference_datums ?? [])].map((o) => o.id));
+      const away = this.selection.ids.filter((id) => !here.has(id)).length;
+      if (away) this.status = away === this.selection.ids.length ? "What you selected is not shown in this view. Esc clears the selection." : `${away} of the ${this.selection.ids.length} selected elements are not shown in this view.`;
+    }
     this.tool = "select";
     this.changed.emit();
   }
+
+  /** The model elements last selected in a view of the model, and whether the open tab is such a view. */
+  private carried: Selection = null;
+  private showsModel = false;
+  private opening = 0;
 
   async closeTab(index: number): Promise<void> {
     this.tabs.splice(index, 1);
@@ -744,6 +802,12 @@ export class Store {
     this.changed.emit();
   }
 
+  /** Delete elements in one undoable step: all of them or, when one is refused, none. */
+  async deleteElements(ids: string[]): Promise<void> {
+    if (ids.length === 1) await this.run("model.delete", { id: ids[0] });
+    else if (ids.length) await this.run("model.delete_many", { ids });
+  }
+
   /** Each element together with the others in its outermost group (a group is selected, moved, turned and copied as one). Elements in no group are as given. */
   expandGroups(ids: string[]): string[] {
     const objects = this.scene?.objects;
@@ -770,27 +834,39 @@ export class Store {
   }
 
   // --------------------------------------------------------------------------------------------------------------- edits
-  /** Apply one command. The revision the user was looking at is sent so a stale view is refused rather than silently overwritten. */
+  /** Changes are sent one at a time, in the order the person made them, each with the revision the one before it left. Two quick clicks would otherwise carry the same revision and the second be
+   *  refused as out of date; a change made elsewhere still is. */
+  private inTurn<T extends { project: ProjectSummary }>(send: () => Promise<T | null>): Promise<T | null> {
+    const project = this.project?.id;
+    const turn = this.sending.then(async () => {
+      if (this.project?.id !== project) return null;                                // another project was opened while this waited: it was not meant for that one
+      const out = await send();
+      if (out?.project && this.project?.id === project) this.project = out.project;
+      return out;
+    });
+    this.sending = turn.catch(() => undefined);
+    return turn;
+  }
+  private sending: Promise<unknown> = Promise.resolve();
+
   /** A geometry command through the supervised pipeline (``/exec/run``) with a repair that an earlier dry run proposed and a person agreed to. It is one undo step, and
    *  nothing changes unless the repaired command passes every stage again. */
   async runConfirmed(command: string, params: Record<string, unknown>, repair: string): Promise<SupervisedAnswer | null> {
     if (!this.project) return null;
-    const rev = this.project.revision;
-    const out = await this.guard(() => this.api.post<SupervisedAnswer & { project: NonNullable<Store["project"]> }>("/exec/run", { command, params, expected_revision: rev, confirm_repair: repair }), "That change", { op: command, params });
+    const out = await this.inTurn(() => this.guard(() => this.api.post<SupervisedAnswer & { project: NonNullable<Store["project"]> }>("/exec/run", { command, params, expected_revision: this.project?.revision, confirm_repair: repair }), "That change", { op: command, params }));
     if (!out) return null;
-    if (out.committed) { this.project = out.project; await this.refresh(); }
+    if (out.committed) await this.refresh();
     return out;
   }
 
+  /** Apply one command. The revision the user was looking at is sent so a stale view is refused rather than silently overwritten. */
   async run(op: string, params: Record<string, unknown>): Promise<CommandResult | null> {
     if (!this.project) return null;
-    const rev = this.project.revision;
-    const out = await this.guard(() => this.api.post<CommandResult>("/command", { op, params, expected_revision: rev }), "That change", { op, params });
+    const out = await this.inTurn(() => this.guard(() => this.api.post<CommandResult>("/command", { op, params, expected_revision: this.project?.revision }), "That change", { op, params }));
     if (!out) return null;
-    this.project = out.project;
-    if (op === "model.delete" && this.selection?.kind === "model") {      // the deleted element is no longer there to describe
-      const gone = String(params["id"] ?? "");
-      const left = this.selection.ids.filter((i) => i !== gone);
+    if ((op === "model.delete" || op === "model.delete_many") && this.selection?.kind === "model") {      // a deleted element is no longer there to describe
+      const gone = new Set(op === "model.delete" ? [params["id"]] : params["ids"] as string[]);
+      const left = this.selection.ids.filter((i) => !gone.has(i));
       this.selection = left.length ? { ...this.selection, ids: left } : null;
     }
     await this.refresh();
@@ -838,11 +914,9 @@ export class Store {
   async setVisual(patch: VisualPatch): Promise<boolean> {
     const id = this.activeVisualId();
     if (!this.project || !id) return false;
-    const rev = this.project.revision;
-    const out = await this.guard(() => this.api.post<CommandResult>("/command", { op: "view.set_visual", params: { id, patch }, expected_revision: rev }), "That change", { op: "view.set_visual", params: { id, patch } });
+    const out = await this.inTurn(() => this.guard(() => this.api.post<CommandResult>("/command", { op: "view.set_visual", params: { id, patch }, expected_revision: this.project?.revision }), "That change", { op: "view.set_visual", params: { id, patch } }));
     this.visualPreview = null;
     if (!out) { this.visualChanged.emit(); return false; }
-    this.project = out.project;
     const data = await this.guard(() => this.api.get<TreeResponse>("/project/tree"));
     if (data) { this.project = data.project; this.tree = data.tree.sections; this.levels = data.levels; }
     await this.loadRegulation();
@@ -853,9 +927,8 @@ export class Store {
   async undo(): Promise<void> { await this.step("/undo"); }
   async redo(): Promise<void> { await this.step("/redo"); }
   private async step(path: "/undo" | "/redo"): Promise<void> {
-    const out = await this.guard(() => this.api.post<{ label: string; project: ProjectSummary }>(path));
+    const out = await this.inTurn(() => this.guard(() => this.api.post<{ label: string; project: ProjectSummary }>(path)));
     if (!out) return;
-    this.project = out.project;
     this.status = `${path === "/undo" ? "Undid" : "Redid"}: ${out.label}`;
     await this.refresh();
   }

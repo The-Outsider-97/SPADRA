@@ -1,5 +1,5 @@
 /** The grid of Modeller's 3D view, as numbers: what the status bar reads out, what the pointer snaps to, and which lines are drawn. Pure (no DOM), so
- *  tests_ts/modeller_grid.test.ts checks it, and it follows SPADRA's 3D ground exactly where SPADRA has a rule:
+ *  tests_ts/modeller_view.test.ts checks it, and it follows SPADRA's 3D ground exactly where SPADRA has a rule:
  *
  *   - snapping and visibility are two independent switches (``store.snapGrid``, ``store.showGrid``); hiding the grid does not turn snapping off, nor the reverse;
  *   - the spacing is ``store.gridSpacingMm`` (a fixed spacing shared by every view) or, when automatic, 100 mm, the 3D ground's own increment;

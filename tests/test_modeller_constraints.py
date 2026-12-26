@@ -128,9 +128,9 @@ class ConstraintPanelContract(unittest.TestCase):
         import json
         import re
         from pathlib import Path
-        src = (Path(__file__).parent.parent / "tests_ts" / "modeller_forms.test.ts").read_text(encoding="utf-8")
+        src = (Path(__file__).parent.parent / "tests_ts" / "modeller_input.test.ts").read_text(encoding="utf-8")
         block = src[src.index("const KINDS"):src.index("const OBJS")]
-        rows = re.findall(r"^\s{2}(\w+): (\{.*\}),$", block, re.M)
+        rows = re.findall(r"^ {2,4}(\w+): (\{.*\}),$", block, re.M)
         self.assertGreaterEqual(len(rows), 8)
         server = self.S.run("constraints", {})["result"]["kinds"]
         for name, body in rows:

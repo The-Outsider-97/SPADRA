@@ -1,0 +1,277 @@
+{
+ "after": {
+  "reconstruction": {
+   "cases": 100,
+   "passed": 96,
+   "failed": 4,
+   "wrong": 0,
+   "refused": 0,
+   "absent": 0,
+   "not_passed": [
+    "random-49: failed this edit would make Recovered base invalid: 4 edges are shorter than the tolerance 1e-06; 15 pairs of faces cross each other",
+    "random-60: failed ",
+    "random-67: failed Add add2: the Boolean could not make a valid solid: degenerate or overflowing mesh triangle",
+    "random-68: failed this edit would make Recovered base invalid: 1 edges are shorter than the tolerance 1e-06"
+   ],
+   "peak_rss_mb": 514.671875,
+   "iou_median": 0.9999999999237339,
+   "iou_worst": 0.9930198000904111,
+   "volume_error_median": 2.1948109996117182e-11,
+   "volume_error_worst": 0.006888389921932303,
+   "hausdorff_median": 0.37659042840525647,
+   "chamfer_median": 0.09786767152455604,
+   "features_median": 2,
+   "features_most": 7,
+   "round_precision": 0.95,
+   "round_recall": 1.0,
+   "edits_ok": "85 of 85",
+   "seconds_median": 3.8420301414998903,
+   "seconds_p95": 16.27223598800083
+  },
+  "transactions": {
+   "cases": 60,
+   "passed": 60,
+   "failed": 0,
+   "wrong": 0,
+   "refused": 0,
+   "absent": 0,
+   "not_passed": [],
+   "peak_rss_mb": 514.671875
+  },
+  "readiness": {
+   "cases": 40,
+   "passed": 40,
+   "failed": 0,
+   "wrong": 0,
+   "refused": 0,
+   "absent": 0,
+   "not_passed": [],
+   "peak_rss_mb": 514.671875
+  },
+  "persistence": {
+   "cases": 40,
+   "passed": 40,
+   "failed": 0,
+   "wrong": 0,
+   "refused": 0,
+   "absent": 0,
+   "not_passed": [],
+   "peak_rss_mb": 514.671875
+  },
+  "timing": {
+   "cases": 4,
+   "passed": 4,
+   "failed": 0,
+   "wrong": 0,
+   "refused": 0,
+   "absent": 0,
+   "not_passed": [],
+   "peak_rss_mb": 541.1015625,
+   "times": {
+    "resize-box": {
+     "median_ms": 0.565,
+     "p95_ms": 0.859
+    },
+    "resize-drilled-plate": {
+     "median_ms": 9.974,
+     "p95_ms": 13.762
+    },
+    "resize-plate-25-holes": {
+     "median_ms": 2571.461,
+     "p95_ms": 3010.752
+    },
+    "save-and-open": {
+     "median_ms": 28.861,
+     "p95_ms": 33.375
+    }
+   }
+  }
+ },
+ "before": {
+  "reconstruction": {
+   "cases": 100,
+   "passed": 9,
+   "failed": 30,
+   "wrong": 0,
+   "refused": 37,
+   "absent": 24,
+   "not_passed": [
+    "cylinder: refused only 0 planar side walls found; at least 3 are needed to bound a footprint; reading the walls one by one failed too: only 0 wall patches are long enough (5 samp",
+    "cylinder-turned: refused only 0 planar side walls found; at least 3 are needed to bound a footprint; reading the walls one by one failed too: only 0 wall patches are long enough (5 samp",
+    "bracket: failed ",
+    "bracket-turned: failed ",
+    "stepped_shaft: refused only 0 planar side walls found; at least 3 are needed to bound a footprint; reading the walls one by one failed too: only 0 wall patches are long enough (5 samp",
+    "stepped_shaft-turned: refused only 0 planar side walls found; at least 3 are needed to bound a footprint; reading the walls one by one failed too: only 0 wall patches are long enough (5 samp",
+    "shaft_with_key: refused the side planes leave the footprint open (not bounded on all sides); reading the walls one by one failed too: only 1 wall patches are long enough (5 sample spac",
+    "shaft_with_key-turned: refused the side planes leave the footprint open (not bounded on all sides); reading the walls one by one failed too: only 1 wall patches are long enough (5 sample spac",
+    "boss_plate: failed ",
+    "boss_plate-turned: failed ",
+    "counterbore: failed ",
+    "counterbore-turned: failed ",
+    "cross_holes: failed ",
+    "cross_holes-turned: failed ",
+    "slot_and_hole: failed ",
+    "slot_and_hole-turned: failed ",
+    "tube: refused only 0 planar side walls found; at least 3 are needed to bound a footprint; reading the walls one by one failed too: only 0 wall patches are long enough (5 samp",
+    "tube-turned: refused only 0 planar side walls found; at least 3 are needed to bound a footprint; reading the walls one by one failed too: only 0 wall patches are long enough (5 samp",
+    "stadium: refused only 2 planar side walls found; at least 3 are needed to bound a footprint; reading the walls one by one failed too: only 2 wall patches are long enough (5 samp",
+    "stadium-turned: refused only 2 planar side walls found; at least 3 are needed to bound a footprint; reading the walls one by one failed too: only 2 wall patches are long enough (5 samp",
+    "pocket_with_island: failed ",
+    "pocket_with_island-turned: failed ",
+    "half_turn: refused only 1 planar side walls found; at least 3 are needed to bound a footprint; reading the walls one by one failed too: only 2 wall patches are long enough (5 samp",
+    "half_turn-turned: refused only 1 planar side walls found; at least 3 are needed to bound a footprint; reading the walls one by one failed too: only 2 wall patches are long enough (5 samp",
+    "ring: refused no two parallel, separated planes were found, so there is no extrusion axis to hypothesise",
+    "ring-turned: refused no two parallel, separated planes were found, so there is no extrusion axis to hypothesise",
+    "random-40: failed ",
+    "random-41: refused the convex footprint is 35% empty on both caps (away from holes), so the part is not convex in plan; reading the walls one by one failed too: the end of wall pl",
+    "random-42: failed ",
+    "random-43: failed ",
+    "random-44: failed ",
+    "random-45: refused only 1 planar side walls found; at least 3 are needed to bound a footprint; reading the walls one by one failed too: only 1 wall patches are long enough (5 samp",
+    "random-46: failed ",
+    "random-48: failed ",
+    "random-49: refused points lie 26.7 outside the planar side walls (curved or non-convex outline); the footprint would not explain the part; reading the walls one by one failed too:",
+    "random-50: failed ",
+    "random-51: refused the convex footprint is 36% empty on both caps (away from holes), so the part is not convex in plan; reading the walls one by one failed too: the end of wall pl",
+    "random-52: failed ",
+    "random-53: refused only 0 planar side walls found; at least 3 are needed to bound a footprint; reading the walls one by one failed too: only 0 wall patches are long enough (5 samp",
+    "random-54: refused points lie 38.5 outside the planar side walls (curved or non-convex outline); the footprint would not explain the part; reading the walls one by one failed too:",
+    "random-55: refused points lie 37.1 outside the planar side walls (curved or non-convex outline); the footprint would not explain the part; reading the walls one by one failed too:",
+    "random-56: refused only 0 planar side walls found; at least 3 are needed to bound a footprint; reading the walls one by one failed too: only 0 wall patches are long enough (5 samp",
+    "random-58: refused the side planes leave the footprint open (not bounded on all sides); reading the walls one by one failed too: the end of wall plane5 has no neighbouring wall at",
+    "random-59: refused points lie 53.2 outside the planar side walls (curved or non-convex outline); the footprint would not explain the part; reading the walls one by one failed too:",
+    "random-60: refused the convex footprint is 56% empty on both caps (away from holes), so the part is not convex in plan; reading the walls one by one failed too: the end of wall pl",
+    "random-61: refused only 1 planar side walls found; at least 3 are needed to bound a footprint; reading the walls one by one failed too: only 2 wall patches are long enough (5 samp",
+    "random-62: failed ",
+    "random-63: failed ",
+    "random-64: failed ",
+    "random-65: refused the convex footprint is 92% empty on both caps (away from holes), so the part is not convex in plan; reading the walls one by one failed too: the end of wall pl",
+    "random-66: refused only 1 planar side walls found; at least 3 are needed to bound a footprint; reading the walls one by one failed too: only 2 wall patches are long enough (5 samp",
+    "random-67: refused the side planes leave the footprint open (not bounded on all sides); reading the walls one by one failed too: the end of wall plane4 has no neighbouring wall at",
+    "random-68: refused the convex footprint is 85% empty on both caps (away from holes), so the part is not convex in plan; reading the walls one by one failed too: the end of wall pl",
+    "random-69: failed ",
+    "random-70: failed ",
+    "random-71: refused the convex footprint is 31% empty on both caps (away from holes), so the part is not convex in plan; reading the walls one by one failed too: the end of wall pl",
+    "random-72: failed ",
+    "random-73: refused the convex footprint is 62% empty on both caps (away from holes), so the part is not convex in plan; reading the walls one by one failed too: the end of wall pl",
+    "random-74: refused points lie 31.4 outside the planar side walls (curved or non-convex outline); the footprint would not explain the part; reading the walls one by one failed too:",
+    "random-75: refused the convex footprint is 32% empty on both caps (away from holes), so the part is not convex in plan; reading the walls one by one failed too: the end of wall pl",
+    "random-76: failed ",
+    "random-77: failed ",
+    "random-78: failed ",
+    "random-79: refused the convex footprint is 33% empty on both caps (away from holes), so the part is not convex in plan; reading the walls one by one failed too: the walls form sep",
+    "random-80: failed ",
+    "random-81: refused the convex footprint is 28% empty on both caps (away from holes), so the part is not convex in plan; reading the walls one by one failed too: the end of wall pl",
+    "random-82: refused points lie 22.9 outside the planar side walls (curved or non-convex outline); the footprint would not explain the part; reading the walls one by one failed too:"
+   ],
+   "peak_rss_mb": 325.21484375,
+   "iou_median": 0.9677552244541169,
+   "iou_worst": 0.5206442786007067,
+   "volume_error_median": 0.026195776955711736,
+   "volume_error_worst": 0.5683009832446873,
+   "hausdorff_median": 8.19626230472695,
+   "chamfer_median": 0.22752218959936968,
+   "features_median": 2,
+   "features_most": 5,
+   "round_precision": 1.0,
+   "round_recall": 0.8181818181818182,
+   "edits_ok": "38 of 39",
+   "seconds_median": 2.241758152500097,
+   "seconds_p95": 7.456483374000527
+  },
+  "transactions": {
+   "cases": 60,
+   "passed": 55,
+   "failed": 0,
+   "wrong": 2,
+   "refused": 0,
+   "absent": 3,
+   "not_passed": [
+    "refuse-width-4: wrong accepted",
+    "refuse-radius-4: wrong accepted"
+   ],
+   "peak_rss_mb": 108.390625
+  },
+  "readiness": {
+   "cases": 40,
+   "passed": 0,
+   "failed": 0,
+   "wrong": 0,
+   "refused": 0,
+   "absent": 40,
+   "not_passed": [],
+   "peak_rss_mb": 38.44921875
+  },
+  "persistence": {
+   "cases": 40,
+   "passed": 8,
+   "failed": 16,
+   "wrong": 16,
+   "refused": 0,
+   "absent": 0,
+   "not_passed": [
+    "edit0-before-z+: failed lost, though the face is still there",
+    "edit0-before-x+: failed lost, though the face is still there",
+    "edit0-after-x-: wrong ",
+    "edit0-after-y+: wrong ",
+    "edit1-before-z+: failed lost, though the face is still there",
+    "edit1-before-x+: failed lost, though the face is still there",
+    "edit1-after-x-: wrong ",
+    "edit1-after-y+: wrong ",
+    "edit2-before-z+: failed lost, though the face is still there",
+    "edit2-before-x+: failed lost, though the face is still there",
+    "edit2-after-x-: wrong ",
+    "edit2-after-y+: wrong ",
+    "edit2-after-z-: wrong ",
+    "edit3-before-z+: failed lost, though the face is still there",
+    "edit3-before-x+: failed lost, though the face is still there",
+    "edit3-after-x-: wrong ",
+    "edit3-after-y+: wrong ",
+    "edit4-before-z+: failed lost, though the face is still there",
+    "edit4-before-x+: failed lost, though the face is still there",
+    "edit4-after-x-: wrong ",
+    "edit4-after-y+: wrong ",
+    "edit5-before-z+: failed lost, though the face is still there",
+    "edit5-before-x+: failed lost, though the face is still there",
+    "edit5-after-x-: wrong ",
+    "edit5-after-y+: wrong ",
+    "edit5-after-z-: wrong ",
+    "edit6-before-z+: failed lost, though the face is still there",
+    "edit6-before-x+: failed lost, though the face is still there",
+    "edit7-before-z+: failed lost, though the face is still there",
+    "edit7-before-x+: failed lost, though the face is still there",
+    "edit7-after-x-: wrong ",
+    "edit7-after-y+: wrong "
+   ],
+   "peak_rss_mb": 112.078125
+  },
+  "timing": {
+   "cases": 4,
+   "passed": 4,
+   "failed": 0,
+   "wrong": 0,
+   "refused": 0,
+   "absent": 0,
+   "not_passed": [],
+   "peak_rss_mb": 269.15625,
+   "times": {
+    "resize-box": {
+     "median_ms": 0.466,
+     "p95_ms": 0.542
+    },
+    "resize-drilled-plate": {
+     "median_ms": 8.769,
+     "p95_ms": 10.385
+    },
+    "resize-plate-25-holes": {
+     "median_ms": 3374.253,
+     "p95_ms": 5754.857
+    },
+    "save-and-open": {
+     "median_ms": 28.957,
+     "p95_ms": 64.712
+    }
+   }
+  }
+ }
+}
