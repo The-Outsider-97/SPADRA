@@ -17,7 +17,7 @@ import { SHAPES, type CreateOp } from "./modeller_create.js";
 import { gridSpacing } from "./modeller_grid.js";
 import { glyphName, modifierIcon, modifierLabel, modifierTooltip, registerModellerIcons } from "./modeller_icons.js";
 import type { Tool } from "./modeller_interaction.js";
-import { MODE_LABEL, SUB_OPS, type EditOp, type SelectMode } from "./modeller_pick.js";
+import { MODE_LABEL, buildTopology, edgeKey, moveOp, verticesOf, SUB_OPS, type EditOp, type SelectMode } from "./modeller_pick.js";
 import { ModellerViewport } from "./modeller_viewport.js";
 import { formDialog } from "./profiler_tools.js";
 import { ProfilerApi } from "./profiler_api.js";
@@ -132,6 +132,7 @@ export class ModellerWorkspace {
     window.addEventListener("resize", this.fitToScreen); window.addEventListener("keydown", this.keyHandler); window.addEventListener("beforeunload", this.unloadHandler);
     this.vp.settings = { unit: () => this.unit(), snapOn: () => store.snapGrid, gridStep: () => gridSpacing({ fixedMm: store.gridSpacingMm }, this.unit()).step, showGrid: () => store.showGrid };
     this.vp.hooks = {
+      context: (anchor, x, y) => this.contextMenu(anchor, x, y),
       selection: () => this.onSelection(), tool: (t) => { this.tool = t; this.renderRibbon(); }, status: (t) => this.say(t),
       create: (op, name, shape) => { void this.onCreate(op, name, shape); }, move: (ops) => { void this.onMove(ops); },
       hover: (hit) => { const t = hit ? `${this.bodyName(hit.body)} · ${MODE_LABEL[hit.kind].toLowerCase()} ${hit.id}` : ""; if (t !== this.hover) { this.hover = t; this.renderStatus(); } },
@@ -167,6 +168,7 @@ export class ModellerWorkspace {
   }
   private keydown(e: KeyboardEvent): void {
     if (this.closed || this.state === "min" || document.querySelector("dialog[open]") || !(e.target instanceof Node) || !this.root.contains(e.target)) return;
+    if (this.draft && e.key === "Escape") { e.preventDefault(); this.cancelDraft(); return; }
     const t = e.target as HTMLElement; if (t.tagName === "INPUT" || t.tagName === "SELECT" || t.tagName === "TEXTAREA") return;
     const mod = e.ctrlKey || e.metaKey, k = e.key.toLowerCase();
     const key = e.altKey && !mod && e.code.startsWith("Digit") ? e.code.slice(5) : e.key;
@@ -180,8 +182,12 @@ export class ModellerWorkspace {
 
   // ------------------------------------------------------------------------------------------------------------ state
   private apply(v: Partial<MdView> & { status: MdView["status"] }, fit = false): void {
+    if (v.scene) this.draft = null;
     this.view = { ...this.view, ...v } as MdView;
-    if (v.scene) this.vp.setScene(v.scene, fit);
+    if (v.scene) {
+      this.vp.setScene(v.scene, fit);
+      if (this.rightTab === "constraints") void this.loadConstraints();
+    }
     const ids = new Set(this.view.scene.bodies.map((b) => b.id));
     if (this.activeBody && !ids.has(this.activeBody)) this.activeBody = null;
     this.activeBody ??= this.view.scene.bodies[0]?.id ?? null;
@@ -192,8 +198,11 @@ export class ModellerWorkspace {
     if (out.status) this.apply({ status: out.status, ...(out.scene ? { scene: out.scene } : {}), ...(out.params ? { params: out.params } : {}), ...(out.diagnostics ? { diagnostics: out.diagnostics } : {}) });
   }
   private async loadStack(): Promise<void> {
-    this.stack = null; if (!this.activeBody) return;
-    const r = await this.call(() => this.api.op<MdStack>(this.sid, "stack", { body: this.activeBody }), true); if (r) this.stack = r.result;
+    this.stack = null;
+    const body = this.activeBody, scene = this.view.scene;
+    if (!body) return;
+    const r = await this.call(() => this.api.op<MdStack>(this.sid, "stack", { body }), true);
+    if (r && body === this.activeBody && scene === this.view.scene) this.stack = r.result;
   }
   private say(m: string): void { this.msgEl.textContent = m; }
   private unit(): string { return this.view.scene.unit; }
@@ -205,6 +214,7 @@ export class ModellerWorkspace {
   }
   /** The selection changed (a click, a rectangle, a new level): the body edits apply to follows it, and what depends on the selection is redrawn. */
   private onSelection(): void {
+    this.cancelDraft();
     const sel = this.vp.interaction.selection;
     if (sel.active && this.activeBody !== sel.active && this.view.scene.bodies.some((b) => b.id === sel.active)) { this.activeBody = sel.active; void this.loadStack().then(() => this.renderPanels()); }
     this.renderRibbon(); this.renderPanels(); this.renderStatus();
@@ -228,7 +238,7 @@ export class ModellerWorkspace {
   private async onMove(ops: EditOp[]): Promise<void> {
     const sub = ops.filter((o) => o.op === "move_vertices");
     if (sub.length && !(await this.ensureEditable(sub.map((o) => String(o.args["body"]))))) return;
-    for (const o of ops) if (!(await this.op(o.op, o.args, "Move"))) return;
+    await this.op("edit_selection", { items: ops }, "Move");
     this.vp.schedule();
   }
   /** True when every body is an editable mesh. Otherwise ask to convert; after converting the selection is cleared (the vertices may be numbered differently) and false is returned. */
@@ -242,13 +252,16 @@ export class ModellerWorkspace {
     const names = need.map((b) => `“${this.bodyName(b)}”`).join(", ");
     const ok = await confirmDialog({ title: "Make editable", message: `${names} ${need.length === 1 ? "is" : "are"} built from parameters or modifiers. To edit vertices, edges or faces it must become an editable mesh: the shape stays the same, but its parameters and modifiers are applied and can no longer be changed (Undo brings them back). Make it editable now?`, confirmLabel: "Make editable" });
     if (!ok) { this.say("Nothing changed. The shape stays parametric."); return false; }
-    for (const b of need) if (!(await this.op("convert_to_mesh", { body: b }, "Make editable"))) return false;
+    if (!(await this.op("edit_selection", {items: need.map(body => ({op:"convert_to_mesh",args:{body}}))}, "Make editable"))) return false;
     this.vp.interaction.selection.clear(); this.vp.schedule(); this.renderPanels(); this.renderRibbon(); this.renderStatus();
     this.say("Made editable. Its vertices may be numbered differently now: select what you want to change again.");
     return false;
   }
   /** An operation on the selected vertices, edges or faces of the active body, with the sizes it needs asked for. */
   private async subOp(op: SubOpSpec): Promise<void> {
+    if (["merge_vertices","connect_vertices","split_edge","subdivide_faces","delete_faces"].includes(op.op)) {
+      this.editSelection(op.op, op.label); return;
+    }
     const body = this.activeBody, sel = this.vp.interaction.selection; if (!body) return;
     const ids = [...sel.ids(body)];
     if (sel.mode === "object" || !ids.length) { this.say(`Select ${sel.mode === "object" ? "vertices, edges or faces" : `${sel.mode}s`} first (the level buttons are at the bottom of the window).`); return; }
@@ -257,8 +270,9 @@ export class ModellerWorkspace {
       const f = await formDialog(op.label, op.needs.map((n) => ({ key: n.key, label: `${n.label} (${this.unit()})`, kind: "text" as const, value: n.value })), "Apply"); if (!f) return;
       try { for (const n of op.needs) args[n.key] = parseArg("length", String(f[n.key])); } catch (e) { this.say((e as Error).message); return; }
     }
-    if (!(await this.ensureEditable([body]))) return;
-    await this.op(op.op, args, op.label);
+    if (!(await this.ensureEditable([...sel.picked.keys()]))) return;
+    const items = [...sel.picked].map(([body, set]) => ({op:op.op, args:{...args,body,[op.key]:[...set]}}));
+    await this.op("edit_selection", {items}, op.label);
   }
 
   // ---------------------------------------------------------------------------------------------------------- ribbons
@@ -300,13 +314,13 @@ export class ModellerWorkspace {
         { label: "Move", icon: "pf-move", enabled: !noBody, active: this.tool.kind === "move", note: "Drag to move what is selected: whole objects, or vertices, edges or faces (choose the level at the bottom). With Move on, pressing on something picks it and carries it; without it, dragging something already selected does the same. Ctrl or X, Y, Z lock an axis, Esc cancels. Key: W", run: () => this.vp.setTool(this.tool.kind === "move" ? { kind: "select" } : { kind: "move" }) },
         { label: "Position", icon: "pf-move", enabled: !noBody, note: "Type the position, rotation and scale of the whole object", run: () => this.transformDialog() },
         { label: "Duplicate", icon: "copy", enabled: !noBody, run: () => this.duplicate() },
-        { label: "Delete", icon: "trash", enabled: !noBody, note: "Delete the selected body's object (refused while something else depends on it)", run: () => this.deleteSelected() }]];
+        { label: "Delete", icon: "trash", enabled: !noBody, note: "Preview removal at the current selection level", run: () => this.deleteSelected() }]];
       case "Modify": return this.modifierGroups(noBody);
       case "Mesh": {
         const sel = this.vp.interaction.selection, level: SelectMode = sel.mode, have = !!body && level !== "object" && sel.ids(body).size > 0;
         const subs = level === "object" ? [] : SUB_OPS[level];
         return [[
-          { label: "Make editable", icon: "edit", enabled: !noBody, note: "Turn the body into an editable mesh (its modifiers are applied and cleared)", run: () => this.simple("convert_to_mesh", { body }, "Make editable") },
+          { label: "Make editable", icon: "edit", enabled: !noBody, note: "Turn the body into an editable mesh (its modifiers are applied and cleared)", run: () => this.editSelection("convert_to_mesh", "Make editable") },
           ...subs.map((o): Btn => ({ label: o.label, icon: SUB_ICON[o.op] ?? "edit", enabled: have, note: have ? `${o.note ?? o.label}. Works on the selected ${level}s.` : `Select ${level}s first (level buttons are at the bottom)`, run: () => this.subOp(o) })),
           ...(level === "object" ? [{ label: "Choose a level", icon: glyphName.selection("face"), enabled: false, note: "Choose Vertex, Edge or Face at the bottom of the window to edit parts of a mesh", run: () => undefined } as Btn] : []),
           { label: "Bevel edges", icon: "fillet", note: "Chamfer, bevel or round the sharp edges (of the selected faces, or all of them). Works on an editable mesh; on a body with modifiers use Modify → Edges", enabled: !noBody, run: () => this.bevelEdges(faces, baseKind === "brep") },
@@ -511,9 +525,7 @@ export class ModellerWorkspace {
   }
   private async duplicate(): Promise<void> { const o = this.view.scene.bodies.find((x) => x.id === this.activeBody)?.object; if (o) await this.op("duplicate_object", { object: o }, "Duplicate"); }
   private async deleteSelected(): Promise<void> {
-    const o = this.view.scene.bodies.find((x) => x.id === this.activeBody)?.object; if (!o) return;
-    const name = this.view.scene.objects.find((x) => x.id === o)?.name ?? o;
-    if (await confirmDialog({ title: "Delete object", message: `Delete “${name}” and its shape? Undo brings it back.`, confirmLabel: "Delete", danger: true })) await this.op("delete_object", { object: o }, "Delete");
+    this.editSelection("delete", "Delete");
   }
   private async undo(): Promise<void> { const r = await this.call(() => this.api.undo(this.sid)); if (r) { this.apply(r); this.say(`Undid: ${r.undone}`); } }
   private async redo(): Promise<void> { const r = await this.call(() => this.api.redo(this.sid)); if (r) { this.apply(r); this.say(`Redid: ${r.redone}`); } }
@@ -694,6 +706,7 @@ export class ModellerWorkspace {
 
   // ------------------------------------------------------------------------------------------------------------ panels
   private renderPanels(): void {
+    if (this.draft) return;
     const tab = (cur: string, id: string, label: string, set: () => void): HTMLButtonElement => h("button", { class: "pf-ptab", type: "button", attrs: { role: "tab", "aria-selected": String(cur === id) }, text: label, on: { click: set } });
     replace(this.leftEl, h("div", { class: "pf-ptabs", attrs: { role: "tablist" } }, tab(this.leftTab, "objects", "Objects", () => { this.leftTab = "objects"; this.renderPanels(); }), tab(this.leftTab, "params", "Parameters", () => { this.leftTab = "params"; this.renderPanels(); })),
       this.leftTab === "objects" ? this.objectsPanel() : this.paramsPanel());
@@ -707,8 +720,18 @@ export class ModellerWorkspace {
       const b = o.bodies[0]; const bad = (this.view.diagnostics.bodies[b ?? ""]?.issues ?? []).some((i) => i.severity === "error");
       return h("div", { class: `pf-row${b && b === this.activeBody ? " on" : ""}` },
         h("button", { class: "iconbtn", type: "button", attrs: { "aria-label": `${o.visible ? "Hide" : "Show"} ${o.name}`, title: o.visible ? "Hide" : "Show" }, on: { click: () => { void this.op("set_object", { object: o.id, visible: !o.visible }, o.visible ? "Hide" : "Show"); } } }, glyph(o.visible ? "pf-eye" : "pf-eye-off")),
-        h("button", { class: "pf-name", type: "button", text: o.name, on: { click: () => { if (b) { this.activeBody = b; this.pickObject(b, o.id); void this.loadStack().then(() => this.renderPanels()); this.renderStatus(); } } } }),
-        bad ? h("span", { class: "chip warn", text: "invalid" }) : null, h("small", { class: "muted", text: o.category }));
+        h("button", { class: "pf-name", type: "button", text: (o.locked ? "[Locked] " : o.pinned ? "[Pinned] " : "") + o.name,
+            attrs: {title: o.parent ? "Child of " + sc.objects.find(p => p.id === o.parent)?.name : o.name},
+            on: { click: e => {
+              if (!b) return;
+              this.cancelDraft();
+              const sel = this.vp.interaction.selection;
+              sel.setMode("object",this.vp.bodies);
+              const mouse = e as MouseEvent;
+              sel.apply({body:b,id:o.id}, mouse.ctrlKey && mouse.shiftKey ? "remove" : mouse.shiftKey ? "add" : mouse.ctrlKey ? "toggle" : "replace");
+              this.onSelection(); this.vp.schedule();
+            } } }),
+        bad ? h("span", { class: "chip warn", text: "invalid" }) : null, h("small", { class: "muted", text: o.parent ? "Child of " + sc.objects.find(p => p.id === o.parent)?.name : o.category }));
     }));
   }
   private paramsPanel(): HTMLElement {
@@ -719,6 +742,182 @@ export class ModellerWorkspace {
         h("button", { class: "pf-value", type: "button", text: p.valid ? (p.expression ? `${p.expression} = ${+Number(p.value).toPrecision(8)}` : String(+Number(p.value).toPrecision(8))) : `⚠ ${p.error ?? "invalid"}`, attrs: { title: p.used_by.length ? `Used by ${p.used_by.join(", ")}` : "Not used yet" }, disabled: p.read_only, on: { click: () => { void this.setParam(p.key); } } }),
         p.used_by.length === 0 && !p.read_only ? h("button", { class: "iconbtn", type: "button", attrs: { "aria-label": `Delete ${p.name}`, title: "Delete this parameter" }, on: { click: () => { void this.op("delete_param", { key: p.key }, "Delete parameter"); } } }, glyph("trash")) : null)));
   }
+  private draft: HTMLElement | null = null;
+  private cancelDraft(): void {
+    if (!this.draft) return;
+    this.draft = null;
+    this.vp.setScene(this.view.scene, false);
+    this.renderPanels();
+    this.say("Preview cancelled.");
+  }
+
+  private targets() {
+    const sel = this.vp.interaction.selection, mode = sel.mode, sc = this.view.scene;
+    const objects = sel.objects(), whole = mode === "object";
+    const bodies = sc.bodies.filter(b => whole ? objects.has(b.object) : sel.ids(b.id).size);
+    return {sel, mode, sc, objects, whole, bodies};
+  }
+
+  private contextMenu(anchor: HTMLElement, x: number, y: number): void {
+    this.cancelDraft();
+    const {sel,mode,sc,objects,whole,bodies} = this.targets();
+    const locked = new Set(sc.objects.filter(o => o.locked).map(o => o.id));
+    const pinned = new Set(sc.objects.filter(o => o.pinned).map(o => o.id));
+    const any = bodies.length > 0;
+    const allPinned = any && bodies.every(b => whole ? pinned.has(b.object) : [...sel.ids(b.id)].every(id => b.pins?.[mode]?.includes(id)));
+    const editable = any && bodies.every(b => b.editable);
+    const blocked = bodies.some(b => {
+      if (locked.has(b.object) || pinned.has(b.object)) return true;
+      const placed = this.vp.bodies.find(p => p.id === b.id);
+      if (!placed || !b.pins) return false;
+      const moving = new Set(verticesOf(placed, mode, sel.ids(b.id)));
+      return (["vertex","edge","face"] as const).some(m => (b.pins?.[m]?.length ?? 0) > 0 &&
+        (whole || verticesOf(placed, m, new Set(b.pins?.[m])).some(v => moving.has(v))));
+    });
+    const can = any && !blocked, mesh = can && editable;
+    const pair = mode === "vertex" && mesh && bodies.every(b => sel.ids(b.id).size >= 2);
+    const connect = pair && bodies.every(b => {
+      const placed = this.vp.bodies.find(p => p.id === b.id);
+      if (!placed) return false;
+      const t = buildTopology(placed), ids = [...sel.ids(b.id)];
+      return ids.slice(1).every((v,i) => {
+        const u = ids[i]!;
+        return !t.edgeVertices.has(edgeKey(u,v)) &&
+          t.vertexFaces.get(u)?.filter(f => t.vertexFaces.get(v)?.includes(f)).length === 1;
+      });
+    });
+    const item = (label: string, enabled: boolean, op: string): MenuEntry =>
+      ({label, disabled: !enabled, run: () => this.editSelection(op,label)});
+    const state = (label: string, enabled: boolean, action: string): MenuEntry => ({
+      label, disabled: !enabled, run: () => {
+        const groups = Object.fromEntries(bodies.map(b => [b.id, whole ? [b.object] : [...sel.ids(b.id)]]));
+        void this.op("selection_state",{action,mode,groups},label);
+      }
+    });
+    openMenu(anchor, [
+      item("Make editable", can && !editable, "convert_to_mesh"),
+      ...(mode === "vertex" ? [item("Merge vertices",pair,"merge_vertices"),item("Connect vertices",connect,"connect_vertices")] : []),
+      ...(mode === "edge" ? [item("Split edge",mesh,"split_edge")] : []),
+      ...(mode === "face" ? [item("Split face",mesh,"subdivide_faces")] : []),
+      item("Subdivide",mesh && mode !== "vertex", mode === "edge" ? "split_edge" : "subdivide_faces"),
+      "separator",
+      {label:"Move / Displace", disabled: !can || (!whole && !editable), run: () => this.vp.setTool({kind:"move"})},
+      item("Move by coordinates",can && (whole || editable),"move"),
+      item("Delete",can && (whole || editable),"delete"),
+      item("Clone",whole && any,"clone"),
+      state(allPinned ? "Unpin" : "Pin",any && bodies.every(b => !locked.has(b.object)),allPinned ? "unpin" : "pin"),
+      item("Make child",whole && objects.size >= 2 && can,"reparent_object"),
+      "separator",state("Hide",any,"hide"),state("Unhide all",!!sc.view.hidden,"unhide"),
+      sc.view.isolation ? state("Exit isolation",true,"exit") : state("Isolate",any,"isolate"),
+    ], {label:"Modeller selection",at:{x,y}});
+  }
+
+  private editSelection(op: string, label: string): void {
+    this.cancelDraft();
+    const {sel,mode,sc,objects,whole,bodies} = this.targets(), rev = sc.revision;
+    if (!bodies.length) { this.say("Select geometry first."); return; }
+    const roots = [...objects].filter(id => {
+      let parent = sc.objects.find(o => o.id === id)?.parent;
+      while (parent) { if (objects.has(parent)) return false; parent = sc.objects.find(o => o.id === parent)?.parent; }
+      return true;
+    });
+    if (op === "delete") op = whole ? "delete_object" : mode === "face" ? "delete_faces" : "delete_components";
+    if (op !== "convert_to_mesh" && (!whole || op === "subdivide_faces") && bodies.some(b => !b.editable)) {
+      this.say("Make the selection editable first."); return;
+    }
+    const panel = h("div",{class:"pf-panel-body"},h("strong",{text:"Properties · " + label}));
+    const note = (text: string) => panel.append(h("p",{class:"note",text}));
+    if (op === "convert_to_mesh") note("Bakes the current shape. Live parameters, linked geometry and modifiers stop driving it. An archive is retained. Undo restores the original.");
+    if (op === "delete_components") note("Also removes incident faces. This can leave open boundaries.");
+    if (op === "delete_object") note("Also deletes child objects.");
+    if (op === "connect_vertices") note("Connect corners in selection order across their shared faces.");
+    const field = (name:string, control:HTMLElement) => panel.append(h("label",{class:"pf-kv"},h("span",{text:name}),control));
+    const choice = (name:string, options:string[]) => {
+      const c = h("select",{attrs:{"aria-label":name}});
+      for (const value of options) c.add(new Option(sc.objects.find(o => o.id === value)?.name ?? value,value));
+      field(name,c); return c;
+    };
+    const number = (name:string,value:number) => {
+      const c = h("input",{type:"number",value:String(value),attrs:{step:"any","aria-label":name}});
+      c.style.width = "95px"; field(name,c); return c;
+    };
+    const method = op === "merge_vertices" ? choice("Merge at",["center","first","last","position"]) :
+      op === "subdivide_faces" ? choice("Pattern",["quad","fan","triangles"]) :
+      op === "clone" ? choice("Clone type",["Independent","Instance"]) :
+      op === "reparent_object" ? choice("Parent",[...objects].reverse()) : null;
+    const count = op === "split_edge" ? number("Segments",2) : null;
+    if (count) {
+      count.min = "2"; count.max = "65"; count.step = "1";
+      const slider = h("input",{type:"range",attrs:{min:"2",max:"65","aria-label":"Segment slider"}});
+      slider.value = "2"; slider.oninput = () => { count.value = slider.value; };
+      count.oninput = () => { slider.value = count.value; }; panel.append(slider);
+    }
+    const xyz: HTMLInputElement[] = [];
+    if (["move","merge_vertices","clone"].includes(op)) {
+      note((op === "merge_vertices" ? "Position in local" : op === "clone" ? "Offset in parent" : "Displacement in world") + " coordinates (" + this.unit() + ")");
+      for (const axis of ["X","Y","Z"]) xyz.push(number(axis, op === "clone" && axis === "X" ? this.vp.interaction.snapStep() || 100 : 0));
+    }
+    const build = (): EditOp[] => {
+      const delta = xyz.map(c => c.valueAsNumber) as V3;
+      if (delta.some(v => !Number.isFinite(v))) throw new Error("Enter finite coordinates.");
+      if (op === "move" && whole) return [{op:"move_objects",args:{objects:[...objects],delta}}];
+      if (op === "clone" || op === "delete_object") return roots.map(object => ({
+        op:op === "clone" ? method?.value === "Instance" ? "link_object" : "duplicate_object" : op, args:{object,offset:delta}
+      }));
+      if (op === "reparent_object") return [...objects].filter(id => id !== method?.value).map(object => ({op,args:{object,parent:method?.value}}));
+      return bodies.filter(b => op !== "convert_to_mesh" || !b.editable).map(b => {
+        if (op === "move") {
+          const result = moveOp(this.vp.bodies.find(p => p.id === b.id)!,mode,sel.ids(b.id),delta);
+          if ("problem" in result) throw new Error(result.problem);
+          return result;
+        }
+        const args:Record<string,unknown> = {body:b.id};
+        if (whole) args.whole = true;
+        else args[mode === "vertex" ? "vertices" : mode+"s"] = [...sel.ids(b.id)];
+        if (count) args.segments = count.valueAsNumber;
+        if (op === "merge_vertices") args.at = method?.value === "position" ? delta : method?.value;
+        if (op === "subdivide_faces") args.mode = method?.value;
+        return {op,args};
+      });
+    };
+    const message = h("p",{class:"note"}), apply = h("button",{type:"button",text:"Apply",disabled:true});
+    const cancel = h("button",{type:"button",text:"Cancel"});
+    panel.append(message, apply, cancel);
+    this.draft = panel; this.rightTab = "props"; replace(this.rightEl,panel);
+    let version = 0, timer = 0, args: {items: EditOp[]};
+    const update = () => {
+      const ticket = ++version;
+      const live = () => this.draft === panel && ticket === version;
+      apply.disabled = true; message.textContent = "Previewing…";
+      if (op === "merge_vertices") for (const c of xyz) c.disabled = method?.value !== "position";
+      window.clearTimeout(timer);
+      timer = window.setTimeout(async () => {
+        if (!live()) return;
+        try {
+          const next = {items:build()};
+          const result = await this.api.preview(this.sid,"edit_selection",next);
+          if (!live()) return;
+          if (result.scene.revision !== rev) throw new Error("Model changed. Select again.");
+          this.vp.setScene(result.scene,false,true); args = next;
+          const lost = result.scene.lost_refs?.filter(id => !sc.lost_refs?.includes(id)) ?? [];
+          apply.disabled = false;
+          message.textContent = lost.length ? "References will need rebinding: " + lost.join(", ") : "Preview · Apply or Esc to cancel";
+        } catch (e) {
+          if (live()) { this.vp.setScene(sc,false,true); message.textContent = errorOf(e); }
+        }
+      },80);
+    };
+    panel.oninput = update; cancel.onclick = () => this.cancelDraft();
+    apply.onclick = async () => {
+      apply.disabled = true; cancel.disabled = true;
+      for (const c of panel.querySelectorAll<HTMLInputElement | HTMLSelectElement>("input,select")) c.disabled = true;
+      const out = await this.call(() => this.api.op(this.sid,"edit_selection",args,{view:true,expected_revision:rev}));
+      if (!out) { this.cancelDraft(); return; }
+      this.applyOp(out); this.say(label + " applied.");
+    };
+    update(); cancel.focus();
+  }
+
   private propsPanel(): HTMLElement {
     const b = this.view.scene.bodies.find((x) => x.id === this.activeBody);
     if (!b) return h("div", { class: "pf-panel-body" }, h("p", { class: "note", text: "Select an object to see its properties." }));

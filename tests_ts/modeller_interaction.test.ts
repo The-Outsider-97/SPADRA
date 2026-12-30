@@ -313,3 +313,21 @@ test("hover follows the pointer at the current level and clears while drawing", 
   r.it.setTool({ kind: "create", shape: "box" });
   r.it.move({ x: at(0, 0)[0], y: at(0, 0)[1] }); r.it.updateHover(); assert.equal(r.it.hover, null);
 });
+
+test("axis handle projects movement and subtractive picks leave other selections intact", () => {
+  const b = cube("a",[-500,-500,0],[500,500,500]);
+  const {it,left,log} = rig([b]);
+  it.selection.apply({body:b.id,id:b.object},"replace");
+  it.setTool({kind:"move"});
+  it.beginAxisDrag(462,300,0);
+  it.move(left(530,250));
+  assert.equal(it.moveAxis(),"X");
+  it.up(left(530,250));
+  const delta = log.moves[0]![0]!.args["delta"] as number[];
+  assert.ok(delta[0]); assert.deepEqual(delta.slice(1),[0,0]);
+  it.setTool({kind:"select"});
+  it.selection.apply({body:"b",id:"other"},"add");
+  const e = left(400,300,{shift:true,ctrl:true});
+  it.down(e); it.up(e);
+  assert.deepEqual([...it.selection.objects()],["other"]);
+});

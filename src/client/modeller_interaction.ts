@@ -31,6 +31,7 @@ export interface Env {
   workplane(): WorkPlane | null;
 }
 export interface Effects {
+  context?(x: number, y: number): void;
   repaint(): void;
   status(text: string): void;
   selection(): void;
@@ -119,7 +120,7 @@ export class Interaction {
     }
     if (this.tool.kind === "move") { this.pressInMoveTool(e); return; }
     const hit = e.shift ? null : this.hitAt(e.x, e.y);
-    this.drag = { kind: "select", x: e.x, y: e.y, how: e.shift ? "add" : e.ctrl ? "toggle" : "replace", moved: false, grab: !!hit && this.isSelected(hit), ctrl: e.ctrl };
+    this.drag = { kind: "select", x: e.x, y: e.y, how: e.shift && e.ctrl ? "remove" : e.shift ? "add" : e.ctrl ? "toggle" : "replace", moved: false, grab: !!hit && this.isSelected(hit), ctrl: e.ctrl };
   }
 
   /** What is under the pointer at the current level. */
@@ -188,7 +189,12 @@ export class Interaction {
     if (!d) return;
     if (d.kind === "orbit") { this.fx.repaint(); return; }
     if (d.kind === "pan") {
-      if (!d.moved && this.creating()) this.cancelCreation("Cancelled.");          // a right click, not a drag, cancels what is being drawn
+      if (!d.moved && this.creating()) this.cancelCreation("Cancelled.");
+      else if (!d.moved && this.fx.context) {
+        const hit = this.hitAt(e.x, e.y);
+        if (hit && !this.isSelected(hit)) { this.selection.apply(hit, "replace"); this.fx.selection(); }
+        this.fx.context(e.x, e.y);
+      }
       this.fx.repaint(); return;
     }
     if (d.kind === "create") { if (this.session) this.step(this.session.release(this.ptr(e.x, e.y, e.shift))); return; }
@@ -292,7 +298,13 @@ export class Interaction {
     return out;
   }
   /** The middle of what would move: the box around the picked objects, or the centre of the vertices an edit at this level moves. */
-  private centroid(): Pt3 | null {
+  beginAxisDrag(x: number, y: number, axis: Axis): void {
+    if (this.tool.kind !== "move" || !this.beginMove(x,y,false)) return;
+    this.lockAxis(axis);
+    if (this.drag?.kind === "move" && this.drag.axis === null) this.drag = null;
+  }
+
+  centroid(): Pt3 | null {
     if (this.selection.mode === "object") return centreOfObjects(this.env.bodies(), this.selection.objects());
     let n = 0, sx = 0, sy = 0, sz = 0;
     for (const { body, ids } of this.movable()) { const c = centreOfSelection(body, this.selection.mode, ids); if (c) { n++; sx += c[0]; sy += c[1]; sz += c[2]; } }

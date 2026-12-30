@@ -113,7 +113,7 @@ export class Interaction {
             return;
         }
         const hit = e.shift ? null : this.hitAt(e.x, e.y);
-        this.drag = { kind: "select", x: e.x, y: e.y, how: e.shift ? "add" : e.ctrl ? "toggle" : "replace", moved: false, grab: !!hit && this.isSelected(hit), ctrl: e.ctrl };
+        this.drag = { kind: "select", x: e.x, y: e.y, how: e.shift && e.ctrl ? "remove" : e.shift ? "add" : e.ctrl ? "toggle" : "replace", moved: false, grab: !!hit && this.isSelected(hit), ctrl: e.ctrl };
     }
     /** What is under the pointer at the current level. */
     hitAt(x, y) {
@@ -211,7 +211,15 @@ export class Interaction {
         }
         if (d.kind === "pan") {
             if (!d.moved && this.creating())
-                this.cancelCreation("Cancelled."); // a right click, not a drag, cancels what is being drawn
+                this.cancelCreation("Cancelled.");
+            else if (!d.moved && this.fx.context) {
+                const hit = this.hitAt(e.x, e.y);
+                if (hit && !this.isSelected(hit)) {
+                    this.selection.apply(hit, "replace");
+                    this.fx.selection();
+                }
+                this.fx.context(e.x, e.y);
+            }
             this.fx.repaint();
             return;
         }
@@ -386,6 +394,13 @@ export class Interaction {
         return out;
     }
     /** The middle of what would move: the box around the picked objects, or the centre of the vertices an edit at this level moves. */
+    beginAxisDrag(x, y, axis) {
+        if (this.tool.kind !== "move" || !this.beginMove(x, y, false))
+            return;
+        this.lockAxis(axis);
+        if (this.drag?.kind === "move" && this.drag.axis === null)
+            this.drag = null;
+    }
     centroid() {
         if (this.selection.mode === "object")
             return centreOfObjects(this.env.bodies(), this.selection.objects());

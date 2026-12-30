@@ -10,6 +10,8 @@ import { cameraMatrices, invert, rayTriangle, transform, type Camera, type Mat4,
 import { depthMap, type RasterBody } from "./modeller_raster.js";
 import type { PlacedBody } from "./modeller_scene.js";
 
+import { boxSelect, isCrossing, segmentInBox, type BoxShape } from "./box_select.js";
+
 export type SelectMode = "object" | "vertex" | "edge" | "face";
 export const SELECT_MODES: readonly SelectMode[] = ["object", "vertex", "edge", "face"];
 export const MODE_LABEL: Readonly<Record<SelectMode, string>> = { object: "Object", vertex: "Vertex", edge: "Edge", face: "Face" };
@@ -185,7 +187,7 @@ export type Picked = Map<string, Set<string>>;                                  
 
 const toRaster = (b: PlacedBody): RasterBody => ({ id: b.id, world: b.world, indices: b.indices, edges: b.edges, colour: [0.5, 0.5, 0.5], hidden: !shown(b) });
 
-/** Everything at the level that lies wholly inside the rectangle and can be seen (unless ``xray``). */
+/** Window requires containment, crossing touches polygon outlines. X-ray bypasses component depth tests. */
 export function pickRegion(bodies: readonly PlacedBody[], camera: Camera, w: number, h: number, extent: number, rect: Rect, mode: SelectMode, opt: { xray?: boolean } = {}): Picked {
   const out: Picked = new Map();
   const lo = { x: Math.min(rect.x0, rect.x1), y: Math.min(rect.y0, rect.y1) }, hi = { x: Math.max(rect.x0, rect.x1), y: Math.max(rect.y0, rect.y1) };
@@ -195,35 +197,50 @@ export function pickRegion(bodies: readonly PlacedBody[], camera: Camera, w: num
   const dm = opt.xray ? null : depthMap(shownBodies.map(toRaster), camera, w, h, extent);
   const see = (p: Pt3): boolean => !dm || dm.visible(p);
   const add = (b: PlacedBody, id: string): void => { const s = out.get(b.id) ?? new Set<string>(); s.add(id); out.set(b.id, s); };
+  const from: [number, number] = [rect.x0, rect.y0], to: [number, number] = [rect.x1, rect.y1];
+  const crossing = isCrossing(from, to);
+  const touches = (a: Proj, b: Proj) => segmentInBox([[a.x,a.y],[b.x,b.y]], [lo.x,lo.y], [hi.x,hi.y]);
+  const shapes: BoxShape[] = [];
   for (const b of shownBodies) {
     const pr = new Map<number, Proj>(); const P = (i: number): Proj => { let q = pr.get(i); if (!q) { q = project(vp, at(b, i), w, h); pr.set(i, q); } return q; };
     if (mode === "object") {
-      if (!b.bounds) continue;
-      const [a, z] = b.bounds, corners: Pt3[] = [];
-      for (const x of [a[0], z[0]]) for (const y of [a[1], z[1]]) for (const q of [a[2], z[2]]) corners.push([x, y, q]);
-      const ps = corners.map((p) => project(vp, p, w, h));
-      if (ps.every((p) => p.ok && inside(p))) add(b, b.object);
+      const segments: [ [number, number], [number, number] ][] = [];
+      for (let i = 0; i < b.edges.length; i += 2) {
+        const a = P(b.edges[i]!), z = P(b.edges[i+1]!);
+        if (a.ok && z.ok) segments.push([[a.x,a.y],[z.x,z.y]]);
+      }
+      shapes.push({ id:b.object, segments });
     } else if (mode === "vertex") {
       for (let i = 0; i < b.vertexIds.length; i++) { const p = P(i); if (p.ok && inside(p) && see(at(b, i))) add(b, b.vertexIds[i]!); }
     } else if (mode === "edge") {
       for (let e = 0; e + 1 < b.edges.length; e += 2) {
         const ia = b.edges[e]!, ib = b.edges[e + 1]!, pa = P(ia), pb = P(ib);
-        if (!pa.ok || !pb.ok || !inside(pa) || !inside(pb)) continue;
+        if (!pa.ok || !pb.ok || !(crossing ? touches(pa,pb) : inside(pa) && inside(pb))) continue;
         const A = at(b, ia), Z = at(b, ib), mid: Pt3 = [(A[0] + Z[0]) / 2, (A[1] + Z[1]) / 2, (A[2] + Z[2]) / 2];
         if (see(mid)) add(b, edgeKey(b.vertexIds[ia]!, b.vertexIds[ib]!));
       }
     } else {
-      const total = new Map<string, number>(), ok = new Map<string, number>();
+      const outside = new Set<string>(), seen = new Set<string>(), touched = new Set<string>();
+      const topo = buildTopology(b);
       for (let t = 0; t + 2 < b.indices.length; t += 3) {
         const face = b.faceIds[b.triFaces[t / 3]!]; if (face === undefined) continue;
         const ia = b.indices[t]!, ib = b.indices[t + 1]!, ic = b.indices[t + 2]!;
-        total.set(face, (total.get(face) ?? 0) + 1);
-        const pa = P(ia), pb = P(ib), pc = P(ic); if (!pa.ok || !pb.ok || !pc.ok || !inside(pa) || !inside(pb) || !inside(pc)) continue;
+        const pa = P(ia), pb = P(ib), pc = P(ic);
+        if (!pa.ok || !pb.ok || !pc.ok) { outside.add(face); continue; }
+        if (!inside(pa) || !inside(pb) || !inside(pc)) outside.add(face);
+        if (crossing) {
+          const hit = (i: number,j: number) => topo.edgeVertices.has(edgeKey(b.vertexIds[i]!,b.vertexIds[j]!)) && touches(P(i),P(j));
+          if (hit(ia,ib) || hit(ib,ic) || hit(ic,ia)) touched.add(face);
+        }
         const A = at(b, ia), B = at(b, ib), C = at(b, ic);
-        if (see([(A[0] + B[0] + C[0]) / 3, (A[1] + B[1] + C[1]) / 3, (A[2] + B[2] + C[2]) / 3])) ok.set(face, (ok.get(face) ?? 0) + 1);
+        if (see([(A[0] + B[0] + C[0]) / 3, (A[1] + B[1] + C[1]) / 3, (A[2] + B[2] + C[2]) / 3])) seen.add(face);
       }
-      for (const [face, n] of total) if ((ok.get(face) ?? 0) * 2 > n) add(b, face);   // a face is in when most of it is inside and seen
+      for (const face of seen) if (crossing ? touched.has(face) : !outside.has(face)) add(b, face);
     }
+  }
+  if (mode === "object") {
+    const ids = new Set(boxSelect(shapes, from, to));
+    for (const b of shownBodies) if (ids.delete(b.object)) add(b, b.object);
   }
   return out;
 }
@@ -329,8 +346,8 @@ export function centreOfObjects(bodies: readonly PlacedBody[], objects: Readonly
 /** What the person can do to a selection at each level (every one is an operation the server has). */
 export interface SubOp { op: string; label: string; key: "vertices" | "edges" | "faces"; needs?: Array<{ key: string; label: string; value: string }>; note?: string }
 export const SUB_OPS: Readonly<Record<Exclude<SelectMode, "object">, readonly SubOp[]>> = {
-  vertex: [{ op: "merge_vertices", label: "Merge", key: "vertices", note: "Weld the selected vertices into one" }],
-  edge: [{ op: "extrude_edges", label: "Extrude", key: "edges", needs: [{ key: "distance", label: "Distance", value: "100" }], note: "Pull new faces out of open edges" },
+  vertex: [{ op: "connect_vertices", label: "Connect vertices", key: "vertices" }, { op: "merge_vertices", label: "Merge", key: "vertices", note: "Weld the selected vertices into one" }],
+  edge: [{ op: "split_edge", label: "Split edge", key: "edges" }, { op: "extrude_edges", label: "Extrude", key: "edges", needs: [{ key: "distance", label: "Distance", value: "100" }], note: "Pull new faces out of open edges" },
     { op: "bevel_edges", label: "Bevel", key: "edges", needs: [{ key: "size", label: "Size", value: "20" }] }],
   face: [{ op: "extrude_faces", label: "Extrude", key: "faces", needs: [{ key: "distance", label: "Distance", value: "100" }] },
     { op: "inset_faces", label: "Inset", key: "faces", needs: [{ key: "distance", label: "Distance", value: "50" }] },
@@ -386,7 +403,7 @@ export class Selection {
   prune(bodies: readonly PlacedBody[]): void {
     const byId = new Map(bodies.map((b) => [b.id, b]));
     for (const [id, set] of [...this.picked]) {
-      const b = byId.get(id); if (!b) { this.picked.delete(id); continue; }
+      const b = byId.get(id); if (!b || !shown(b)) { this.picked.delete(id); continue; }
       if (this.mode === "object") { if (!set.has(b.object)) this.picked.delete(id); continue; }
       const t = buildTopology(b), live = this.mode === "vertex" ? new Set(t.vertices) : this.mode === "edge" ? new Set(t.edgeVertices.keys()) : new Set(t.faceVertices.keys());
       for (const x of [...set]) if (!live.has(x)) set.delete(x);

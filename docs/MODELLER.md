@@ -84,17 +84,33 @@ visibility are independent: the pointer can snap to a hidden grid and a visible 
 the lines and the snap step up together (×2, ×5, ×10 …) so they stay usable.
 
 **Selecting parts.** Faces and edges are the polygon's, not the render triangles': a quad is one face, and the diagonal that triangulating it adds is not an edge.
-A vertex, edge or face hidden behind a nearer surface cannot be picked, in a click or in a rectangle, unless **X-ray** is on. Shift adds, Ctrl toggles, a click on
+A vertex, edge or face hidden behind a nearer surface cannot be picked, in a click or in a rectangle, unless **X-ray** is on. Shift adds, Ctrl toggles, Ctrl+Shift subtracts, a click on
 nothing clears. Changing level carries the selection across, as Blender does: going up (vertex → edge → face) keeps only complete elements, going down keeps every part.
 
-**Editing parts.** With vertices, edges or faces selected, the **Mesh** ribbon offers the operations for that level (vertices: merge; edges: extrude, bevel; faces:
-extrude, inset, subdivide, flip, detach, delete).
+Drag left to right for a window around complete entities. Drag right to left to cross their outlines. The crossing rectangle is green and dashed.
+Right-click an entity to target it or right-click inside the current selection to keep the batch. Right-drag pans. During drawing a right click still cancels.
+
+**Editing parts.** Select an object and choose **Make editable**. This archives its source definition and bakes the evaluated geometry.
+Live dimensions, linked sources and modifiers stop driving the mesh. Use Undo to restore them. Switching to a component level then exposes the Mesh tools.
+Choose a right-click operation, inspect the preview in the viewport, adjust Properties, and choose **Apply** or press **Esc**. A batch across bodies has one undo step.
+A failed preview leaves Apply disabled. If a reference loses its target, check the warning before committing.
+
+- In Vertex mode, Shift-click corners in order. **Merge vertices** keeps the first corner ID except for Last. Position uses body-local model units.
+  **Connect vertices** cuts consecutive diagonals through shared planar faces. For a face with holes, triangulate it first. To start or end inside an edge, split that edge first.
+- In Edge mode, **Split edge** divides every selected edge into 2–65 equal segments. Use the slider or enter a segment count.
+- In Face mode, **Split face** offers Quad, Fan and Triangles. Use Triangles for concave faces with an unsuitable centre and Fan to split a triangle.
+  Subdivide also works on entire editable objects. The Mesh ribbon retains extrusion, bevel, inset, flip and detach.
+- Delete removes incident faces for vertices and edges, except that a single simple coplanar seam can dissolve into one face. Inspect open boundaries before export.
+- **Pin** fixes objects in the constraint solver. Component pins protect their defining vertices. Gold indicates pins. Orange marks selection and blue marks hover.
+- **Clone** offers independent and linked geometry. **Make child** uses the chosen parent from the selection and preserves world placement when representable.
+- **Hide** and **Isolate** affect display and picking. Hiding an edge or corner hides its incident faces. **Exit isolation** restores earlier visibility.
+  **Unhide all** clears temporary hides. The object browser eye controls the separate object visibility setting.
 
 **Moving.** What is selected moves with the pointer at every level: whole objects (level *Object*), or vertices, edges and faces. Drag something that is already
 selected, or arm **Edit → Move** (key **W**) and press on anything: it is picked and carried. The move happens on the plane the view looks at and snaps to the grid
 (an object by whole grid steps from where it was picked up, a vertex, edge or face onto the grid itself). **Ctrl**, or **X**, **Y**, **Z** while dragging, locks one
 axis, and **Esc** puts everything back. Objects move with one `move_objects` operation, so several objects are one undo step, a locked object refuses the whole move,
-and an object whose parent is also picked is not moved twice. Vertices, edges and faces use `move_vertices`, one per body. A body that is still parametric is first
+and an object whose parent is also picked is not moved twice. Drag an X, Y or Z handle with Move active, or choose **Move by coordinates** to enter a world displacement. Multi-body moves run as one transaction. A body that is still parametric is first
 **made editable** after you confirm (its parameters and modifiers are applied; Undo brings them back), and the selection is then cleared because the vertices may be
 numbered differently. Moving a whole object does not need that, because it changes only where the object sits.
 
@@ -113,8 +129,8 @@ per operation, and a test fails if a modifier has none, shares one, or would fal
 * **Not run in a browser.** The pointer logic, picking, snapping, creation maths and the rasterizer have unit tests (`tests_ts/modeller_*.test.ts`), including
   pointer events driving a real `Interaction` to the operation that reaches the model. The DOM layer (`modeller_viewport.ts`, `modeller_bar.ts`, `modeller_ui.ts`),
   its styling and the feel of the interaction have **only been type-checked**; no browser or Playwright run was possible where this was written.
-* Moving vertices, edges or faces is one operation per body, not one undo step for several bodies (whole objects are one step). A rectangle selection while X-ray is off uses a depth map with a small tolerance, so
-  a vertex exactly on a silhouette may be missed. Objects are not dragged with the pointer yet (use Edit → Position).
+* Rectangle depth tests use a small tolerance. A silhouette vertex can be missed. Enable X-ray for selection through geometry.
+* The existing validation limit skips full self-intersection checks above 40,000 triangles. Review the Check panel for skipped checks.
 
 
 * **Constraints and dimensions** are edited in the **Constraints** tab of the right panel (add, change a value, enable or disable, delete, measure-only dimensions, degrees of freedom). The solver's own limits are unchanged: it is iterative and reports failure rather than guessing.

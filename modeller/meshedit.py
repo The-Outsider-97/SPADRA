@@ -75,6 +75,8 @@ def convert_to_mesh(m: Model, a: dict, S: Session):
     res = S.state.bodies.get(bid)
     if res is None or res.mesh is None or not res.mesh.f:
         raise ModellerError("body %s has no geometry to convert" % bid)
+    b["source_definition"] = {"base": deepcopy(b["base"]),
+                              "modifiers": [deepcopy(m.modifier(mid)) for mid in b["stack"]]}
     for mid in list(b["stack"]):
         m.remove_modifier(mid)
     b["base"] = {"kind": "mesh", "mesh": res.mesh.clone().to_dict()}
@@ -134,25 +136,34 @@ def merge_vertices(m: Model, a: dict, S: Session):
     at = a.get("at", "center")
     if at == "center":
         pos = tuple(sum(mesh.v[v][i] for v in ids) / len(ids) for i in range(3))
-    elif at == "first":
-        pos = mesh.v[ids[0]]
+    elif at in ("first", "last"):
+        pos = mesh.v[ids[0 if at == "first" else -1]]
     else:
         pos = tuple(_vec(a, "at"))
-    keep = ids[0]
-    rep = {v: (keep if v in ids else v) for v in mesh.v}
+    keep = ids[-1] if at == "last" else ids[0]
+    selected = set(ids)
+    rep = {v: (keep if v in selected else v) for v in mesh.v}
     out = PolyMesh()
     for vid, p in mesh.v.items():
         if rep[vid] == vid:
             out.vertex(vid, pos if vid == keep else p)
-    removed = []
+    removed, seen = [], set()
     for fid, loop in mesh.f.items():
         l = SF._dedupe_loop([rep[v] for v in loop])
         hs = [SF._dedupe_loop([rep[v] for v in h]) for h in mesh.h.get(fid, [])]
         hs = [h for h in hs if len(h) >= 3]
-        if len(l) < 3:
+        boundary = frozenset(G.edge_id(x, y) for x, y in zip(l, l[1:] + l[:1]))
+        if len(l) < 3 or (not hs and boundary in seen) or G.length(G.newell([out.v[v] for v in l])) <= m.d["tolerance"] ** 2:
             removed.append(fid)
             continue
+        if not hs:
+            seen.add(boundary)
         out.face(fid, l, hs or None)
+    if not any(keep in ring for f in out.f for ring in out.loops(f)):
+        raise ModellerError("merge would remove the entire selected component")
+    for ref in m.d["references"].values():
+        if ref["body"] == b["id"] and ref["kind"] == "vertex" and ref["element"] in ids:
+            ref["element"] = keep
     store(b, out)
     return {"vertex": keep, "removed_faces": removed}
 
@@ -189,36 +200,135 @@ def _edge(mesh: PolyMesh, e: str) -> tuple[str, str]:
 def split_edge(m: Model, a: dict, S: Session):
     """Insert one or more vertices along an edge (evenly, or one at fraction ``t``) in every face that uses it."""
     b, mesh = editable(m, _req(a, "body"))
-    e = _req(a, "edge")
-    v0, v1 = _edge(mesh, e)
-    count = int(a.get("count", 1))
-    if not 1 <= count <= 64:
-        raise ModellerError("split between 1 and 64 times")
-    ts = [finite(a["t"], "t")] if a.get("t") is not None else [(i + 1) / (count + 1) for i in range(count)]
-    if any(not 0.0 < t < 1.0 for t in ts):
-        raise ModellerError("the split position must be strictly between the ends (0 < t < 1)")
-    out = mesh.clone()
-    ids = []
-    for k, t in enumerate(sorted(ts)):
-        nid = _fresh(out.v, "%s~e%d" % (e.replace("|", "~"), k))
-        p0, p1 = mesh.v[v0], mesh.v[v1]
-        out.vertex(nid, tuple(p0[i] + (p1[i] - p0[i]) * t for i in range(3)))
-        ids.append(nid)
+    edges = _need(mesh, a.get("edges") or [a.get("edge")], "edge", mesh.edges())
+    segments = finite(a["segments"], "segments") if "segments" in a else finite(a.get("count", 1), "count") + 1
+    if not 2 <= segments <= 65 or segments != int(segments):
+        raise ModellerError("choose 2 to 65 whole segments")
+    ts = [finite(a["t"], "t")] if a.get("t") is not None else [i / segments for i in range(1, int(segments))]
+    if any(not 0 < t < 1 for t in ts):
+        raise ModellerError("split strictly between the endpoints")
+    cuts = {}
+    for e in edges:
+        x, y = e.split("|")
+        cuts[e] = []
+        for k, t in enumerate(ts):
+            vid = _fresh(mesh.v, "%s~e%d" % (e.replace("|", "~"), k))
+            mesh.vertex(vid, tuple(u + (v-u)*t for u, v in zip(mesh.v[x], mesh.v[y])))
+            cuts[e].append(vid)
 
-    def rebuild(loop: list[str]) -> list[str]:
-        res: list[str] = []
-        for i, x in enumerate(loop):
-            y = loop[(i + 1) % len(loop)]
-            res.append(x)
-            if {x, y} == {v0, v1}:
-                res.extend(ids if x == v0 else ids[::-1])
-        return res
-    for fid in list(out.f):
-        out.f[fid] = rebuild(out.f[fid])
-        if fid in out.h:
-            out.h[fid] = [rebuild(h) for h in out.h[fid]]
-    store(b, out)
-    return {"vertices": ids}
+    def rebuild(loop):
+        result = []
+        for x, y in zip(loop, loop[1:] + loop[:1]):
+            result.append(x)
+            chain = cuts.get(G.edge_id(x, y))
+            if chain:
+                result.extend(chain if x < y else reversed(chain))
+        return result
+
+    for fid in mesh.f:
+        mesh.f[fid] = rebuild(mesh.f[fid])
+        if fid in mesh.h:
+            mesh.h[fid] = [rebuild(h) for h in mesh.h[fid]]
+    for name in ("hidden", "isolation"):
+        group = m.d["view"].get(name, {}).get(b["id"], {})
+        if group.get("edge"):
+            visible = set(group["edge"])
+            for e in visible.intersection(cuts):
+                x, y = e.split("|")
+                chain = [x, *cuts[e], y]
+                visible.remove(e)
+                visible.update(G.edge_id(u,v) for u,v in zip(chain, chain[1:]))
+            group["edge"] = sorted(visible)
+    store(b, mesh)
+    return {"vertices": [v for chain in cuts.values() for v in chain], "cuts": cuts}
+
+
+def _diagonal(mesh, fid, x, y, tol):
+    """Split a planar simple ring. Both new rings must wind forward and the chord must clear the boundary."""
+    ring = mesh.f[fid]
+    if mesh.h.get(fid):
+        raise ModellerError("triangulate faces with holes before connecting vertices")
+    normal = mesh.face_normal(fid)
+    if any(abs(G.dot(normal, G.sub(mesh.v[v], mesh.v[x]))) > tol for v in ring):
+        raise ModellerError("connect requires a planar face")
+    pts = dict(zip(ring, G._project([mesh.v[v] for v in ring], normal)))
+    a, b = pts[x], pts[y]
+    for u, v in zip(ring, ring[1:] + ring[:1]):
+        p, q = pts[u], pts[v]
+        if u not in (x, y) and abs(G._area2(a, b, p)) <= tol * math.dist(a, b) and math.dist(a, p) + math.dist(p, b) <= math.dist(a, b) + tol:
+            raise ModellerError("connect through the intermediate vertex first")
+        if G._area2(a,b,p)*G._area2(a,b,q) < 0 and G._area2(p,q,a)*G._area2(p,q,b) < 0:
+            raise ModellerError("diagonal crosses the face boundary")
+    i, j = sorted((ring.index(x), ring.index(y)))
+    parts = ring[i:j+1], ring[j:] + ring[:i+1]
+    for part in parts:
+        if sum(G._area2(a, pts[u], pts[v]) for u,v in zip(part, part[1:]+part[:1])) <= tol**2:
+            raise ModellerError("diagonal lies outside the face or creates a sliver")
+    new = _fresh(mesh.f, fid + "~cut")
+    mesh.face(fid, parts[0])
+    mesh.face(new, parts[1])
+    return new
+
+
+@op("connect_vertices", "Connect vertices")
+def connect_vertices(m: Model, a: dict, S: Session):
+    b, mesh = editable(m, _req(a, "body"))
+    ids = _need(mesh, a.get("vertices"), "vertex", mesh.v)
+    if len(ids) < 2 or len(ids) != len(a["vertices"]):
+        raise ModellerError("choose two or more distinct corners in order")
+    made, splits = [], {}
+    edges = set(mesh.edges())
+    for x, y in zip(ids, ids[1:]):
+        edge = G.edge_id(x, y)
+        if edge in edges:
+            raise ModellerError("these vertices are already connected")
+        faces = [f for f, loop in mesh.f.items() if x in loop and y in loop]
+        if len(faces) != 1:
+            raise ModellerError("choose corners sharing exactly one face")
+        made.append(_diagonal(mesh, faces[0], x, y, m.d["tolerance"]))
+        splits.setdefault(faces[0], [faces[0]]).append(made[-1])
+        edges.add(edge)
+    _follow_visible_faces(m, b["id"], splits)
+    store(b, mesh)
+    return {"created": made}
+
+
+@op("delete_components", "Delete components")
+def delete_components(m: Model, a: dict, S: Session):
+    b, mesh = editable(m, _req(a, "body"))
+    if a.get("edges"):
+        edges = mesh.edges()
+        ids = _need(mesh, a["edges"], "edge", edges)
+        # Dissolve interior seams where both rings form one simple planar polygon.
+        # Never silently open a hole if a requested dissolve fails validation.
+        if len(ids) == 1 and len(edges[ids[0]]) == 2:
+            f, g = edges[ids[0]]
+            left, right = mesh.f[f], mesh.f[g]
+            normal = mesh.face_normal(f)
+            if (not mesh.h.get(f) and not mesh.h.get(g)
+                    and len(set(left).intersection(right)) == 2
+                    and G.dot(normal, mesh.face_normal(g)) > 1 - 1e-10
+                    and all(abs(G.dot(normal, G.sub(mesh.v[v], mesh.v[left[0]]))) <= m.d["tolerance"]
+                            for v in left + right)):
+                x, y = G.split_edge_id(ids[0])
+                if left[(left.index(x)+1) % len(left)] != y:
+                    x, y = y, x
+                i, j = left.index(y), right.index(x)
+                a1, a2 = left[i:] + left[:i], right[j:] + right[:j]
+                if a1[-1] == x and a2[-1] == y:
+                    mesh.face(f, a1 + a2[1:-1])
+                    del mesh.f[g]
+                    G.triangulate_face(mesh, f)
+                    for ref in m.d["references"].values():
+                        if ref["body"] == b["id"] and ref["kind"] == "face" and ref["element"] == g:
+                            ref["element"] = f
+                    store(b, mesh)
+                    return {"dissolved": ids, "face": f}
+        faces = {f for e in ids for f in edges[e]}
+    else:
+        vs = set(_need(mesh, a.get("vertices"), "vertex", mesh.v))
+        faces = {f for f in mesh.f if any(vs.intersection(r) for r in mesh.loops(f))}
+    return delete_faces(m, {"body": b["id"], "faces": sorted(faces)}, S)
 
 
 @op("extrude_edges", "Extrude edges")
@@ -370,12 +480,34 @@ def detach_faces(m: Model, a: dict, S: Session):
     return {"duplicated": copies}
 
 
+def _follow_visible_faces(m, bid, splits):
+    for name in ("hidden", "isolation"):
+        group = m.d["view"].get(name, {}).get(bid, {})
+        if "face" in group:
+            ids = set(group["face"])
+            for source, children in splits.items():
+                if source in ids:
+                    ids.update(children)
+            group["face"] = sorted(ids)
+
+
 @op("subdivide_faces", "Subdivide faces")
 def subdivide_faces(m: Model, a: dict, S: Session):
     """``mode`` "quad": split each chosen face at its edge midpoints and centre (neighbouring faces gain the shared midpoints so nothing cracks).
     "fan": join each corner to a new centre vertex."""
     b, mesh = editable(m, _req(a, "body"))
     ids = _face_ids(mesh, a)
+    if a.get("mode") == "triangles":
+        made = {}
+        for f in ids:
+            triangles = G.triangulate_face(mesh, f)
+            if len(triangles) < 2:
+                raise ModellerError("use fan subdivision for triangles")
+            made[f] = [mesh.face(f if i == 0 else _fresh(mesh.f, f + "~%d" % i), t)
+                       for i, t in enumerate(triangles)]
+        _follow_visible_faces(m, b["id"], made)
+        store(b, mesh)
+        return {"faces": made}
     if any(mesh.h.get(f) for f in ids):
         raise ModellerError("faces with holes cannot be subdivided: triangulate or inset them first")
     mode = a.get("mode", "quad")
@@ -394,17 +526,21 @@ def subdivide_faces(m: Model, a: dict, S: Session):
             mid[e] = nid
         return mid[e]
     chosen = set(ids)
+    reserved = dict(mesh.f)
+    affected = {G.edge_id(x,y) for f in chosen for x,y in zip(mesh.f[f], mesh.f[f][1:] + mesh.f[f][:1])}
     created: dict[str, list[str]] = {}
     for fid, loop in mesh.f.items():
         if fid not in chosen:
             if mode == "quad":                                     # neighbours of a split edge get its midpoint
-                res = []
-                for i, x in enumerate(loop):
-                    y = loop[(i + 1) % len(loop)]
-                    res.append(x)
-                    if any(G.edge_id(x, y) == G.edge_id(p, q) for f2 in chosen for p, q in zip(mesh.f[f2], mesh.f[f2][1:] + mesh.f[f2][:1])):
-                        res.append(midpoint(x, y))
-                out.face(fid, res, mesh.h.get(fid) or None)
+                loops = []
+                for ring in mesh.loops(fid):
+                    res = []
+                    for x, y in zip(ring, ring[1:] + ring[:1]):
+                        res.append(x)
+                        if G.edge_id(x, y) in affected:
+                            res.append(midpoint(x, y))
+                    loops.append(res)
+                out.face(fid, loops[0], loops[1:] or None)
             else:
                 out.face(fid, loop, mesh.h.get(fid) or None)
             continue
@@ -414,11 +550,16 @@ def subdivide_faces(m: Model, a: dict, S: Session):
         kids = []
         for i in range(n):
             x, y, z = loop[i], loop[(i + 1) % n], loop[(i - 1) % n]
+            kid = fid if i == 0 else _fresh(reserved, "%s~%d" % (fid, i))
+            reserved[kid] = []
             if mode == "fan":
-                kids.append(out.face("%s~%d" % (fid, i), [x, y, c]))
+                kids.append(out.face(kid, [x, y, c]))
             else:
-                kids.append(out.face("%s~%d" % (fid, i), [x, midpoint(x, y), c, midpoint(z, x)]))
+                kids.append(out.face(kid, [x, midpoint(x, y), c, midpoint(z, x)]))
+        if any(G.dot(out.face_normal(k), mesh.face_normal(fid)) <= 0 for k in kids):
+            raise ModellerError("centre lies outside this polygon's visible region, use Triangles")
         created[fid] = kids
+    _follow_visible_faces(m, b["id"], created)
     store(b, out)
     return {"faces": created}
 
@@ -642,6 +783,7 @@ def link_object(m: Model, a: dict, S: Session):
     made = {}
     for bid in src["bodies"]:
         made[bid] = m.add_body(new, {"kind": "link", "source": bid}, name=m.d["bodies"][bid]["name"])
+        m.body(made[bid])["material"] = m.body(bid)["material"]
     return {"object": new, "bodies": made}
 
 
@@ -704,3 +846,108 @@ def mirror_object(m: Model, a: dict, S: Session):
         return new
     new = clone(src["id"], src["parent"])
     return {"object": new, "map": mapping}
+
+
+def _components(mesh, mode):
+    if mode == "vertex":
+        return mesh.v
+    if mode == "edge":
+        return mesh.edges()
+    if mode == "face":
+        return mesh.f
+    raise ModellerError("choose a component mode")
+
+
+@op("selection_state", "Selection visibility or pin")
+def selection_state(m: Model, a: dict, S: Session):
+    view = m.d["view"]
+    action = _req(a, "action")
+    if action in ("unhide", "exit"):
+        view.pop("hidden" if action == "unhide" else "isolation", None)
+        return {}
+    if action not in ("pin", "unpin", "hide", "isolate"):
+        raise ModellerError("unknown selection action")
+    mode = _req(a, "mode")
+    if action == "isolate":
+        view["isolation"] = {}
+    groups = _req(a, "groups")
+    if not groups:
+        raise ModellerError("select geometry first")
+    for bid, ids in groups.items():
+        b = m.body(bid)
+        obj = m.object(b["object"])
+        table = {obj["id"]: obj} if mode == "object" else _components(S.state.bodies[bid].mesh, mode)
+        picked = _need(None, ids, mode, table)
+        if action in ("pin", "unpin"):
+            if mode == "object":
+                from .constraints import pin_object
+                pin_object(m, {"object": obj["id"], "pinned": action == "pin"}, S)
+                continue
+            target = b.setdefault("pins", {})
+        else:
+            target = view.setdefault("hidden" if action == "hide" else "isolation", {}).setdefault(bid, {})
+        current = set(target.get(mode, []))
+        target[mode] = sorted(current.difference(picked) if action == "unpin" else current.union(picked))
+    return {"action": action}
+
+
+def check_pins(before, old, after, new):
+    """Check evaluated coordinates after solving, including inherited and linked changes."""
+    for oid, o in before.d["objects"].items():
+        locked = o["locked"] or o["meta"].get("fixed", False)
+        if not locked and not any(any(before.body(k).get("pins", {}).values()) for k in o["bodies"]):
+            continue
+        if oid not in after.d["objects"] or X.world(before.d["objects"], oid) != X.world(after.d["objects"], oid):
+            raise ModellerError("unpin %s before moving or deleting it" % o["name"])
+        if locked and (o["parent"] != after.object(oid)["parent"] or o["bodies"] != after.object(oid)["bodies"]):
+            raise ModellerError("unpin the object before changing its hierarchy")
+        for bid in o["bodies"]:
+            pins = before.body(bid).get("pins", {})
+            if not locked and not any(pins.values()):
+                continue
+            if bid not in new.bodies:
+                raise ModellerError("cannot remove pinned geometry")
+            a, b = old.bodies[bid].mesh, new.bodies[bid].mesh
+            if locked and before.body(bid)["base"] != after.body(bid)["base"]:
+                raise ModellerError("unpin the object before editing its shape")
+            if a is b:
+                continue
+            if locked and (a is None or b is None or a.to_dict() != b.to_dict()):
+                raise ModellerError("cannot change pinned geometry")
+            vs = set(pins.get("vertex", []))
+            if pins.get("edge"):
+                edges = b.edges()
+                for e in pins["edge"]:
+                    if e not in edges:
+                        raise ModellerError("cannot remove a pinned edge")
+                    vs.update(e.split("|"))
+            for fid in pins.get("face", []):
+                if fid not in b.f or list(a.loops(fid)) != list(b.loops(fid)):
+                    raise ModellerError("cannot change a pinned face")
+                for ring in a.loops(fid):
+                    vs.update(ring)
+            if any(a.v[v] != b.v.get(v) for v in vs):
+                raise ModellerError("this would move or remove a pinned vertex")
+
+
+@op("edit_selection", "Edit selection")
+def edit_selection(m: Model, a: dict, S: Session):
+    """One validation, solver pass and history record for a homogeneous multi-body edit."""
+    from .session import OPERATIONS
+    allowed = {"move_vertices", "move_objects", "split_edge", "merge_vertices", "connect_vertices",
+               "delete_components", "delete_faces", "subdivide_faces", "convert_to_mesh", "reparent_object",
+               "duplicate_object", "link_object", "delete_object", "extrude_faces", "extrude_edges",
+               "inset_faces", "bevel_edges", "detach_faces", "flip_faces"}
+    items = _req(a, "items")
+    if not items or len(items) > 4096 or items[0]["op"] not in allowed:
+        raise ModellerError("choose a supported selection edit")
+    name = items[0]["op"]
+    results = []
+    for item in items:
+        if item["op"] != name:
+            raise ModellerError("use one editing tool per selection")
+        args = dict(item["args"])
+        if name == "subdivide_faces" and args.get("whole"):
+            args["faces"] = list(editable(m, args["body"])[1].f)
+        results.append(OPERATIONS[name][0](m, args, S))
+    return {"items": results}

@@ -244,7 +244,7 @@ test("the audit finds nothing: every modifier has its own glyph, registered with
 
 test("the table covers exactly the server's registry (read from Python when it can be reached)", (t) => {
   const root = fileURLToPath(new URL("../../../", import.meta.url));
-  const run = spawnSync("python3", ["-c", "import json\nfrom applications.SPADRA.modeller import modifiers as M\nprint(json.dumps(sorted(M.MODIFIERS)))"], { cwd: root, encoding: "utf8", timeout: 60000 });
+  const run = spawnSync(process.env.PYTHON ?? (process.platform === "win32" ? "python" : "python3"), ["-c", "import json\nfrom applications.SPADRA.modeller import modifiers as M\nprint(json.dumps(sorted(M.MODIFIERS)))"], { cwd: root, encoding: "utf8", timeout: 60000 });
   if (run.status !== 0) { t.skip("python3 or the SLAI package is not reachable from here"); return; }
   const server = JSON.parse(run.stdout.trim().split("\n").pop()!) as string[];
   assert.deepEqual([...server].sort(), [...KINDS].sort());

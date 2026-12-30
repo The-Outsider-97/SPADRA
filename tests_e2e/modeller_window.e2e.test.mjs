@@ -126,6 +126,78 @@ describe("the Modeller window", () => {
     assert.deepEqual(problems, []);
   });
 
+  it("uses the context menu, cancels and commits previews, pins and restores visibility", async () => {
+    const b = await box(page.locator(".md-canvas"));
+    const menu = async () => {
+      await page.mouse.click(b.x+b.width/2,b.y+b.height/2,{button:"right"});
+      await page.getByRole("menu",{name:"Modeller selection"}).waitFor({timeout:4000});
+    };
+    const item = name => page.getByRole("menuitem",{name,exact:true});
+    const apply = root().getByRole("button",{name:"Apply",exact:true});
+    const select = async name => { await menu(); await item(name).click({timeout:4000}); };
+    await select("Move by coordinates");
+    await root().getByLabel("X",{exact:true}).fill("25");
+    await root().getByText(/Preview · Apply/).waitFor({timeout:5000});
+    await page.keyboard.press("Escape"); await settle();
+    assert.equal(await apply.count(),0);
+    await select("Pin"); await settle();
+    await menu(); assert.ok(await item("Delete").isDisabled());
+    await item("Unpin").click(); await settle();
+    await select("Isolate"); await settle(); await select("Exit isolation"); await settle();
+    await select("Make editable"); await apply.click({timeout:6000}); await settle();
+    await root().getByRole("radio",{name:"Face selection"}).click();
+    await select("Split face");
+    await root().getByLabel("Pattern").selectOption("fan");
+    await apply.click({timeout:6000}); await settle();
+    await root().getByText("Split face applied.").waitFor({timeout:5000});
+    await root().getByRole("radio",{name:"Edge selection"}).click();
+    await menu();
+    await item("Split edge").click({timeout:5000});
+    await root().getByLabel("Segments",{exact:true}).fill("3");
+    await apply.click({timeout:6000}); await settle();
+    await root().getByText("Split edge applied.").waitFor({timeout:5000});
+    await root().getByRole("tab",{name:"Edit"}).click();
+    for (const name of ["Undo","Redo"]) {
+      await root().getByRole("button",{name,exact:true}).click();
+      await settle();
+    }
+    assert.deepEqual(problems,[]);
+  });
+
+  it("clones an instance, parents it from the browser, and restores hidden geometry", async () => {
+    const canvas = page.locator(".md-canvas"), b = await box(canvas);
+    await root().getByRole("tab",{name:"Objects",exact:true}).click();
+    const rows = root().locator(".pf-side.left .pf-name");
+    const count = await rows.count();
+    const menuAction = async name => {
+      await page.mouse.click(b.x+18,b.y+b.height-25,{button:"right"});
+      await page.getByRole("menuitem",{name,exact:true}).click({timeout:4000});
+    };
+    const commit = async () => {
+      await root().getByRole("button",{name:"Apply",exact:true}).click({timeout:5000});
+      await settle(450);
+    };
+    await root().getByRole("radio",{name:"Object selection"}).click();
+    await rows.first().click(); await settle();
+    await menuAction("Clone");
+    await root().getByLabel("Clone type").selectOption("Instance");
+    await commit();
+    assert.equal(await rows.count(),count+1);
+    await rows.first().click(); await settle();
+    await rows.last().click({modifiers:["Shift"]}); await settle();
+    await menuAction("Make child");
+    await root().getByLabel("Parent",{exact:true}).selectOption({index:1});
+    await commit();
+    assert.match(await rows.last().getAttribute("title"),/Child of/);
+    await rows.last().click(); await settle();
+    await menuAction("Hide"); await settle();
+    await menuAction("Unhide all"); await settle();
+    await rows.last().click(); await settle();
+    await menuAction("Delete"); await commit();
+    assert.equal(await rows.count(),count);
+    assert.deepEqual(problems,[]);
+  });
+
   it("File > Export for games downloads the model as a GLB", async () => {
     await root().getByRole("tab", { name: "File" }).click();
     const [download] = await Promise.all([page.waitForEvent("download"), root().getByRole("button", { name: "Export for games" }).click()]);

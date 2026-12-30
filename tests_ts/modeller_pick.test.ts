@@ -168,7 +168,7 @@ for o in ops:
 print(json.dumps({"scene": render.scene(S.model, S.state), "body": body}))
 `;
 function serverScene(ops: Array<{ op: string; args: Record<string, unknown> }>): { scene: MdScene; body: string } | null {
-  const run = spawnSync("python3", ["-c", PY], { cwd: ROOT, input: JSON.stringify(ops), encoding: "utf8", timeout: 60000 });
+  const run = spawnSync(process.env.PYTHON ?? (process.platform === "win32" ? "python" : "python3"), ["-c", PY], { cwd: ROOT, input: JSON.stringify(ops), encoding: "utf8", timeout: 60000 });
   if (run.status !== 0) { if (/No module named/.test(run.stderr)) return null; assert.fail(run.stderr); }
   return JSON.parse(run.stdout.trim().split("\n").pop()!);
 }
@@ -222,4 +222,14 @@ test("the middle of the picked objects is the middle of the box around their bod
   const s = new Selection(); s.apply({ body: "a", id: "o_a" }, "replace"); s.apply({ body: "b", id: "o_b" }, "add");
   assert.deepEqual([...s.objects()].sort(), ["o_a", "o_b"]);
   s.setMode("face", [a, b]); assert.equal(s.objects().size, 0, "only the Object level has objects");
+});
+
+test("crossing touches outlines, window requires the complete polygon", () => {
+  const b = cube("a",[-1,-1,0],[1,1,1]);
+  const right = {x0:225,y0:140,x1:245,y1:160};
+  const left = {...right,x0:right.x1,x1:right.x0};
+  for (const mode of ["edge","face","object"] as const) {
+    assert.equal(pickRegion([b],top,W,H,EXTENT,right,mode).size,0);
+    assert.ok(pickRegion([b],top,W,H,EXTENT,left,mode).get("a")?.size);
+  }
 });

@@ -163,6 +163,7 @@ class Session:
                 result = fn(self.model, args, self)
                 self.model.check_structure()
                 state = self._evaluate(self.model, before_state, allow_new_errors=allow)
+                _meshedit.check_pins(before, before_state, self.model, state)
                 changed = self.model.digest() != before.digest()                  # also the last check: a model holding a NaN or an infinity has no digest and is refused
                 reply = jsonable(result)
             except AppError:                                                       # refused with a reason of its own (not found, a conflict, a missing library): kept as it is
@@ -200,6 +201,7 @@ class Session:
                 result = spec[0](trial, dict(args or {}), self)
                 trial.check_structure()
                 state = self._evaluate(trial, self.state, allow_new_errors=allow)
+                _meshedit.check_pins(self.model, self.state, trial, state)
                 trial.digest()                                                     # what cannot be committed cannot be previewed either
             except AppError:
                 raise

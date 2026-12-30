@@ -390,6 +390,9 @@ def duplicate_object(m: Model, a: dict, S: Session):
             b = m.d["bodies"][bid]
             nb = m.add_body(new, deepcopy(b["base"]), name=b["name"])
             m.d["bodies"][nb]["material"] = b["material"]
+            for field in ("visible", "source_definition", "pins"):
+                if field in b:
+                    m.body(nb)[field] = deepcopy(b[field])
             mapping[bid] = nb
             for mid in b["stack"]:
                 mod = m.d["modifiers"][mid]

@@ -28,6 +28,7 @@ const VISUAL_KEY = "spadra.modeller.visual";
 /** What the viewport needs to know from the workspace each time it draws or interprets a pointer: the unit, the grid, and whether the grid is shown. */
 export interface Settings { unit(): string; snapOn(): boolean; gridStep(): number; showGrid(): boolean }
 export interface ViewportHooks {
+  context?(anchor: HTMLElement, x: number, y: number): void;
   /** The selection changed (a click, a rectangle, a level change). */
   selection(): void; status(text: string): void; tool(tool: Tool): void; hover(hit: PickHit | null): void;
   create(op: CreateOp, name: string, shape: string): void; move(ops: EditOp[]): void;
@@ -75,6 +76,10 @@ export class ModellerViewport {
       bodies: () => this.bodies, camera: this.camera, size: () => this.size, unit: () => this.settings.unit(), snapOn: () => this.settings.snapOn(), gridStep: () => this.settings.gridStep(), workplane: () => null,
     };
     const fx: Effects = {
+      context: (x, y) => {
+        const r = this.canvas.getBoundingClientRect();
+        this.hooks.context?.(this.canvas, x + r.left, y + r.top);
+      },
       repaint: () => this.schedule(), status: (t) => this.hooks.status(t), selection: () => { this.hooks.selection(); this.schedule(); },
       create: (op, name, shape) => this.hooks.create(op, name, shape), move: (ops) => this.hooks.move(ops), tool: (t) => { this.hooks.tool(t); this.showPrompt(); },
     };
@@ -95,7 +100,12 @@ export class ModellerViewport {
       this.canvas.setPointerCapture(e.pointerId); this.canvas.focus();
       const p = at(e);
       if (e.button === 0 && !e.altKey) { const face = cubeHit(this.cubeFaces, p.x, p.y); if (face) { this.camera.yaw = face.yaw; this.camera.pitch = face.pitch; this.touch(); return; } }
-      this.pointerDown = true; this.live = true; this.interaction.down(ev(e)); this.showPrompt(); this.schedule();
+      if (e.button === 0 && !e.altKey && this.previewing) return;
+      this.pointerDown = true; this.live = true;
+      const handle = e.button === 0 && !e.altKey && this.interaction.tool.kind === "move" &&
+        this.handles.find(h => Math.hypot(p.x-h.x, p.y-h.y) <= 12);
+      if (handle) this.interaction.beginAxisDrag(p.x,p.y,handle.axis);
+      else this.interaction.down(ev(e)); this.showPrompt(); this.schedule();
     });
     this.canvas.addEventListener("pointermove", (e) => { const p = at(e); this.overCube = !!cubeHit(this.cubeFaces, p.x, p.y); this.interaction.move({ ...p, shift: e.shiftKey, ctrl: e.ctrlKey, alt: e.altKey }); this.updateCursor(); if (this.pointerDown) this.live = true; this.showPrompt(); });
     const end = (e: PointerEvent): void => { if (!this.pointerDown) return; this.pointerDown = false; this.interaction.up(ev(e)); this.showPrompt(); this.settleSoon(); };
@@ -158,9 +168,15 @@ export class ModellerViewport {
 
   // ------------------------------------------------------------------------------------------------------------ the scene
   /** Show a new scene. ``fit`` re-frames the camera (the first scene, or "Fit"); otherwise the camera stays where the person put it. */
-  setScene(scene: MdScene, fit: boolean): void {
+  private handles: Array<{x:number; y:number; axis:0|1|2}> = [];
+  private previewing = false;
+  private displayed?: MdScene;
+  setScene(scene: MdScene, fit: boolean, preview = false): void {
+    this.displayed = scene;
+    this.previewing = preview;
+    this.interaction.hover = null;
     this.bodies = placeBodies(scene);
-    this.interaction.selection.prune(this.bodies);
+    if (!preview) this.interaction.selection.prune(this.bodies);
     if (fit) this.fit();
     this.schedule();
   }
@@ -207,7 +223,13 @@ export class ModellerViewport {
     const out = new Map<string, Float64Array>(), d = this.interaction.movingBy();
     if (!d) return out;
     const sel = this.interaction.selection;
-    if (sel.mode === "object") { const objects = sel.objects(); for (const b of this.bodies) if (objects.has(b.object)) out.set(b.id, shiftedBody(b, d)); return out; }
+    if (sel.mode === "object") { const objects = sel.objects();
+      const children = new Map<string,string[]>();
+      for (const o of this.displayed?.objects ?? []) if (o.parent) {
+        const ids = children.get(o.parent) ?? []; ids.push(o.id); children.set(o.parent,ids);
+      }
+      for (const id of objects) for (const child of children.get(id) ?? []) objects.add(child);
+      for (const b of this.bodies) if (objects.has(b.object)) out.set(b.id, shiftedBody(b, d)); return out; }
     for (const b of this.bodies) { const ids = sel.ids(b.id); if (!ids.size) continue; const w = shiftedVertices(b, sel.mode, ids, d); if (w) out.set(b.id, w); }
     return out;
   }
@@ -244,6 +266,22 @@ export class ModellerViewport {
     const delta = it.movingBy();
     const W = (b: PlacedBody): Float64Array => carried.get(b.id) ?? b.world;
     const pos = (b: PlacedBody, id: string, idx: Map<string, number>): Pt3 | null => { const i = idx.get(id); if (i === undefined) return null; const w = W(b); return [w[i * 3]!, w[i * 3 + 1]!, w[i * 3 + 2]!]; };
+    const locked = new Set(this.displayed?.objects.filter(o => o.locked || o.pinned).map(o => o.id));
+    const amber: Rgb = [0.98, 0.72, 0.12];
+    for (const [i,b] of this.bodies.entries()) {
+      if (!b.visible || !b.objectVisible) continue;
+      const pins = this.displayed?.bodies[i]?.pins;
+      if (!locked.has(b.object) && !Object.values(pins ?? {}).some(ids => ids.length)) continue;
+      const topo = buildTopology(b), idx = new Map(b.vertexIds.map((v,j) => [v,j] as const));
+      const edges = new Set(locked.has(b.object) ? topo.edgeVertices.keys() : pins?.edge);
+      for (const face of pins?.face ?? []) for (const e of topo.faceEdges.get(face) ?? []) edges.add(e);
+      for (const e of edges) {
+        const pair = topo.edgeVertices.get(e); if (!pair) continue;
+        const a = pos(b,pair[0],idx), c = pos(b,pair[1],idx);
+        if (a && c) lines.push({a,b:c,colour:amber,width:5,depthTest:true});
+      }
+      for (const v of pins?.vertex ?? []) { const p = pos(b,v,idx); if (p) points.push({p,colour:amber,size:12}); }
+    }
     if (mode !== "object") {
       for (const b of this.bodies) {
         if (!(b.visible && b.objectVisible)) continue;
@@ -306,7 +344,7 @@ export class ModellerViewport {
     // the view cube, the same one the 3D view draws (its faces are pale in either world, so its text is always dark)
     this.cubeFaces = paintViewCube(g, cameraMatrices(this.camera, w, ht, Math.max(1, this.extent())).view, w, { font: "system-ui, sans-serif", ink: WORLDS.light.ink, border: "rgba(60,70,85,0.7)" }, standardViews());
     this.labels(g, inkCss);
-    if (this.interaction.marquee) { const m = this.interaction.marquee; g.save(); g.strokeStyle = css(accent); g.fillStyle = world.marqueeFill; g.setLineDash([5, 4]); g.lineWidth = 1;
+    if (this.interaction.marquee) { const m = this.interaction.marquee; g.save(); g.strokeStyle = m.x1 < m.x0 ? "#24b47e" : css(accent); g.fillStyle = world.marqueeFill; g.setLineDash(m.x1 < m.x0 ? [5, 4] : []); g.lineWidth = 1;
       g.fillRect(Math.min(m.x0, m.x1), Math.min(m.y0, m.y1), Math.abs(m.x1 - m.x0), Math.abs(m.y1 - m.y0)); g.strokeRect(Math.min(m.x0, m.x1), Math.min(m.y0, m.y1), Math.abs(m.x1 - m.x0), Math.abs(m.y1 - m.y0)); g.restore(); }
     if (!this.bodies.length && !this.interaction.creating()) { g.fillStyle = inkCss; g.font = "14px system-ui, sans-serif"; g.textAlign = "center"; g.fillText("Nothing here yet. Choose a shape under Create, then draw it in the view.", w / 2, ht - 28); }
     if (step > 1) { g.fillStyle = inkCss; g.font = "12px system-ui, sans-serif"; g.textAlign = "left"; g.fillText(`Showing every ${step}th face while you move the view (${Math.round(total).toLocaleString()} faces).`, 8, ht - 8); }
@@ -319,6 +357,28 @@ export class ModellerViewport {
   private labels(g: CanvasRenderingContext2D, inkCss: string): void {
     const { w, h: ht } = this.size, vp = cameraMatrices(this.camera, w, ht, Math.max(1, this.extent())).viewProjection;
     const screen = (p: Pt3): [number, number] | null => { const [x, y, , ww] = transform(vp, p); if (!(ww > 0)) return null; return [(x / ww * 0.5 + 0.5) * w, (1 - (y / ww * 0.5 + 0.5)) * ht]; };
+    this.handles = [];
+    const centre = !this.previewing && this.interaction.tool.kind === "move" ? this.interaction.centroid() : null;
+    if (centre) {
+      const shift = this.interaction.movingBy() ?? [0,0,0];
+      const origin: Pt3 = [centre[0]+shift[0], centre[1]+shift[1], centre[2]+shift[2]];
+      const start = screen(origin);
+      const step = Math.max(1,this.camera.distance) * 0.001;
+      g.save(); g.textAlign = "center"; g.textBaseline = "middle"; g.font = "bold 12px system-ui";
+      if (start) for (const axis of [0,1,2] as const) {
+        const point: Pt3 = [...origin]; point[axis] += step;
+        const end = screen(point); if (!end) continue;
+        const dx = end[0]-start[0], dy = end[1]-start[1], length = Math.hypot(dx,dy);
+        if (length < 0.01) continue;
+        const x = start[0]+62*dx/length, y = start[1]+62*dy/length;
+        this.handles.push({x,y,axis});
+        g.strokeStyle = g.fillStyle = ["#c52f3f","#197440","#225ace"][axis]!;
+        g.lineWidth = 3; g.beginPath(); g.moveTo(...start); g.lineTo(x,y); g.stroke();
+        g.beginPath(); g.arc(x,y,10,0,Math.PI*2); g.fill();
+        g.fillStyle = "#fff"; g.fillText("XYZ"[axis]!,x,y);
+      }
+      g.restore();
+    }
     const hud: Hud | null = this.interaction.hud();
     g.save(); g.font = "600 12px system-ui, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle";
     const tag = (text: string, p: [number, number]): void => {

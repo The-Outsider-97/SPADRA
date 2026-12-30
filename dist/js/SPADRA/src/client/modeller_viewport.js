@@ -76,6 +76,10 @@ export class ModellerViewport {
             bodies: () => this.bodies, camera: this.camera, size: () => this.size, unit: () => this.settings.unit(), snapOn: () => this.settings.snapOn(), gridStep: () => this.settings.gridStep(), workplane: () => null,
         };
         const fx = {
+            context: (x, y) => {
+                const r = this.canvas.getBoundingClientRect();
+                this.hooks.context?.(this.canvas, x + r.left, y + r.top);
+            },
             repaint: () => this.schedule(), status: (t) => this.hooks.status(t), selection: () => { this.hooks.selection(); this.schedule(); },
             create: (op, name, shape) => this.hooks.create(op, name, shape), move: (ops) => this.hooks.move(ops), tool: (t) => { this.hooks.tool(t); this.showPrompt(); },
         };
@@ -118,9 +122,16 @@ export class ModellerViewport {
                     return;
                 }
             }
+            if (e.button === 0 && !e.altKey && this.previewing)
+                return;
             this.pointerDown = true;
             this.live = true;
-            this.interaction.down(ev(e));
+            const handle = e.button === 0 && !e.altKey && this.interaction.tool.kind === "move" &&
+                this.handles.find(h => Math.hypot(p.x - h.x, p.y - h.y) <= 12);
+            if (handle)
+                this.interaction.beginAxisDrag(p.x, p.y, handle.axis);
+            else
+                this.interaction.down(ev(e));
             this.showPrompt();
             this.schedule();
         });
@@ -207,9 +218,16 @@ export class ModellerViewport {
     }
     // ------------------------------------------------------------------------------------------------------------ the scene
     /** Show a new scene. ``fit`` re-frames the camera (the first scene, or "Fit"); otherwise the camera stays where the person put it. */
-    setScene(scene, fit) {
+    handles = [];
+    previewing = false;
+    displayed;
+    setScene(scene, fit, preview = false) {
+        this.displayed = scene;
+        this.previewing = preview;
+        this.interaction.hover = null;
         this.bodies = placeBodies(scene);
-        this.interaction.selection.prune(this.bodies);
+        if (!preview)
+            this.interaction.selection.prune(this.bodies);
         if (fit)
             this.fit();
         this.schedule();
@@ -269,6 +287,16 @@ export class ModellerViewport {
         const sel = this.interaction.selection;
         if (sel.mode === "object") {
             const objects = sel.objects();
+            const children = new Map();
+            for (const o of this.displayed?.objects ?? [])
+                if (o.parent) {
+                    const ids = children.get(o.parent) ?? [];
+                    ids.push(o.id);
+                    children.set(o.parent, ids);
+                }
+            for (const id of objects)
+                for (const child of children.get(id) ?? [])
+                    objects.add(child);
             for (const b of this.bodies)
                 if (objects.has(b.object))
                     out.set(b.id, shiftedBody(b, d));
@@ -328,6 +356,33 @@ export class ModellerViewport {
         const W = (b) => carried.get(b.id) ?? b.world;
         const pos = (b, id, idx) => { const i = idx.get(id); if (i === undefined)
             return null; const w = W(b); return [w[i * 3], w[i * 3 + 1], w[i * 3 + 2]]; };
+        const locked = new Set(this.displayed?.objects.filter(o => o.locked || o.pinned).map(o => o.id));
+        const amber = [0.98, 0.72, 0.12];
+        for (const [i, b] of this.bodies.entries()) {
+            if (!b.visible || !b.objectVisible)
+                continue;
+            const pins = this.displayed?.bodies[i]?.pins;
+            if (!locked.has(b.object) && !Object.values(pins ?? {}).some(ids => ids.length))
+                continue;
+            const topo = buildTopology(b), idx = new Map(b.vertexIds.map((v, j) => [v, j]));
+            const edges = new Set(locked.has(b.object) ? topo.edgeVertices.keys() : pins?.edge);
+            for (const face of pins?.face ?? [])
+                for (const e of topo.faceEdges.get(face) ?? [])
+                    edges.add(e);
+            for (const e of edges) {
+                const pair = topo.edgeVertices.get(e);
+                if (!pair)
+                    continue;
+                const a = pos(b, pair[0], idx), c = pos(b, pair[1], idx);
+                if (a && c)
+                    lines.push({ a, b: c, colour: amber, width: 5, depthTest: true });
+            }
+            for (const v of pins?.vertex ?? []) {
+                const p = pos(b, v, idx);
+                if (p)
+                    points.push({ p, colour: amber, size: 12 });
+            }
+        }
         if (mode !== "object") {
             for (const b of this.bodies) {
                 if (!(b.visible && b.objectVisible))
@@ -438,9 +493,9 @@ export class ModellerViewport {
         if (this.interaction.marquee) {
             const m = this.interaction.marquee;
             g.save();
-            g.strokeStyle = css(accent);
+            g.strokeStyle = m.x1 < m.x0 ? "#24b47e" : css(accent);
             g.fillStyle = world.marqueeFill;
-            g.setLineDash([5, 4]);
+            g.setLineDash(m.x1 < m.x0 ? [5, 4] : []);
             g.lineWidth = 1;
             g.fillRect(Math.min(m.x0, m.x1), Math.min(m.y0, m.y1), Math.abs(m.x1 - m.x0), Math.abs(m.y1 - m.y0));
             g.strokeRect(Math.min(m.x0, m.x1), Math.min(m.y0, m.y1), Math.abs(m.x1 - m.x0), Math.abs(m.y1 - m.y0));
@@ -471,6 +526,43 @@ export class ModellerViewport {
         const { w, h: ht } = this.size, vp = cameraMatrices(this.camera, w, ht, Math.max(1, this.extent())).viewProjection;
         const screen = (p) => { const [x, y, , ww] = transform(vp, p); if (!(ww > 0))
             return null; return [(x / ww * 0.5 + 0.5) * w, (1 - (y / ww * 0.5 + 0.5)) * ht]; };
+        this.handles = [];
+        const centre = !this.previewing && this.interaction.tool.kind === "move" ? this.interaction.centroid() : null;
+        if (centre) {
+            const shift = this.interaction.movingBy() ?? [0, 0, 0];
+            const origin = [centre[0] + shift[0], centre[1] + shift[1], centre[2] + shift[2]];
+            const start = screen(origin);
+            const step = Math.max(1, this.camera.distance) * 0.001;
+            g.save();
+            g.textAlign = "center";
+            g.textBaseline = "middle";
+            g.font = "bold 12px system-ui";
+            if (start)
+                for (const axis of [0, 1, 2]) {
+                    const point = [...origin];
+                    point[axis] += step;
+                    const end = screen(point);
+                    if (!end)
+                        continue;
+                    const dx = end[0] - start[0], dy = end[1] - start[1], length = Math.hypot(dx, dy);
+                    if (length < 0.01)
+                        continue;
+                    const x = start[0] + 62 * dx / length, y = start[1] + 62 * dy / length;
+                    this.handles.push({ x, y, axis });
+                    g.strokeStyle = g.fillStyle = ["#c52f3f", "#197440", "#225ace"][axis];
+                    g.lineWidth = 3;
+                    g.beginPath();
+                    g.moveTo(...start);
+                    g.lineTo(x, y);
+                    g.stroke();
+                    g.beginPath();
+                    g.arc(x, y, 10, 0, Math.PI * 2);
+                    g.fill();
+                    g.fillStyle = "#fff";
+                    g.fillText("XYZ"[axis], x, y);
+                }
+            g.restore();
+        }
         const hud = this.interaction.hud();
         g.save();
         g.font = "600 12px system-ui, sans-serif";

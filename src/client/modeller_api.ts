@@ -5,7 +5,7 @@ export type V3 = [number, number, number];
 export type Issue = { id: string; severity: "error" | "warning" | "info"; message: string; refs: string[] };
 export interface MdStatus { id: string; model_id: string; name: string; revision: number; dirty: boolean; path: string | null; can_undo: boolean; can_redo: boolean; undo_label: string | null; redo_label: string | null;
   unit: string; entities: { objects: number; bodies: number; modifiers: number; parameters: number }; can_repeat: boolean }
-export interface MdObject { id: string; name: string; parent: string | null; visible: boolean; locked: boolean; category: string; material: string | null; colour?: string | null; bodies: string[]; matrix: number[];
+export interface MdObject { pinned?: boolean; id: string; name: string; parent: string | null; visible: boolean; locked: boolean; category: string; material: string | null; colour?: string | null; bodies: string[]; matrix: number[];
   transform: { pos: V3; rot: V3; scale: V3 }; group: string | null; profile_source?: { tool: string; sketch: string; sketch_name: string; kind?: string } | null; recovered?: MdRecovered | null }
 /** What is left of a recovered part's feature list: the body and step of every feature, the parameters that size it, and the drawing its sketch last came from. */
 export interface MdRecovered { state: string; validated: boolean; override: string | null; features: Array<{ feature: string; role: "base" | "add" | "cut"; op: string; body: string; modifier: string | null; enabled: boolean; params: string[]; sketch: boolean; from: string | null }> }
@@ -16,9 +16,10 @@ export interface MdInterference { unit: string; compared: number; ruled_out: num
 export interface MdStep { id: string; kind: string; name?: string; role?: string; status: string; faces: number; vertices: number; ms?: number; reused?: boolean; error?: string }
 export interface MdBodyReport { class: string | null; ok: boolean; volume: number | null; area: number | null; open_edges: number; non_manifold_edges: number; components: number; self_intersections: number | null;
   volume_deviation: number | null; area_deviation: number | null; representation: string | null; tolerance: number }
-export interface MdBody { id: string; object: string; name: string; visible: boolean; /** The colour of the body's own material, if it has one; it wins over the object's. */ colour?: string | null; steps: MdStep[]; exact: boolean; class: string | null; representation: string | null; report?: MdBodyReport; issues?: Issue[];
+export type Components = Partial<Record<"vertex" | "edge" | "face" | "object", string[]>>;
+export interface MdBody { editable?: boolean; pins?: Components; id: string; object: string; name: string; visible: boolean; /** The colour of the body's own material, if it has one; it wins over the object's. */ colour?: string | null; steps: MdStep[]; exact: boolean; class: string | null; representation: string | null; report?: MdBodyReport; issues?: Issue[];
   positions?: number[]; indices?: number[]; tri_faces?: number[]; face_ids?: string[]; vertex_ids?: string[]; edges?: number[]; bounds?: [V3, V3] | null }
-export interface MdScene { revision: number; name: string; unit: string; objects: MdObject[]; bodies: MdBody[]; view: { grid: number; snap: boolean; layout: string } }
+export interface MdScene { lost_refs?: string[]; revision: number; name: string; unit: string; objects: MdObject[]; bodies: MdBody[]; view: { hidden?: Record<string, Components>; isolation?: Record<string, Components>; grid: number; snap: boolean; layout: string } }
 export interface MdParam { key: string; name: string; type: string; scope: string; owner: string | null; group: string; description: string; expression: string | null; min: number | null; max: number | null;
   read_only: boolean; used_by: string[]; value: number | boolean | string; depends_on: string[]; valid: boolean; error: string | null }
 export interface MdParams { parameters: MdParam[]; types: string[]; scopes: string[] }

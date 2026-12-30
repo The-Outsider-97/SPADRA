@@ -315,7 +315,7 @@ for o in ops:
 print(json.dumps(out))
 `;
 function roundTrip(ops: CreateOp[]): Array<{ lo: number[]; hi: number[] }> | null {
-  const run = spawnSync("python3", ["-c", PY], { cwd: ROOT, input: JSON.stringify(ops), encoding: "utf8", timeout: 60000 });
+  const run = spawnSync(process.env.PYTHON ?? (process.platform === "win32" ? "python" : "python3"), ["-c", PY], { cwd: ROOT, input: JSON.stringify(ops), encoding: "utf8", timeout: 60000 });
   if (run.error || run.status !== 0) { if (/No module named|ENOENT/.test(`${run.stderr}${run.error}`)) return null; assert.fail(`round trip failed: ${run.stderr}`); }
   return JSON.parse(run.stdout.trim().split("\n").pop()!);
 }
