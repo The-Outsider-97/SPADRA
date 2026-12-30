@@ -36,7 +36,7 @@ class ReferenceDatumTests(unittest.TestCase):
                 folder = Path(root) / "Étage 2.spadra"
                 folder.mkdir()
                 (Path(root) / "file.txt").touch()
-                self.assertEqual(list_folders(Path(root))["folders"], [{"name": folder.name, "path": str(folder)}])
+                self.assertEqual(list_folders(Path(root))["folders"], [{"name": folder.name, "path": str(folder.resolve())}])
 
 
 class HostedReferenceTests(unittest.TestCase):

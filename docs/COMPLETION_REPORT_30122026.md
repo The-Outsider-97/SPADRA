@@ -1,6 +1,6 @@
 # Completion report, 30 December 2026
 
-Mandate: "SLAI + SPADRA implementation mandate, 30 December 2026". Nothing was committed or pushed. Labels: **measured** (run in this work), **open** (not possible here).
+Mandate: "SLAI + SPADRA implementation mandate, 30 December 2026". Pushed on 30 December after the owner agreed: SPADRA `main` (`b755bba`, `31688d4` and the commit with this text), SLAI `SLAI-v.2.5` (`ef40757`), without the unfinished work on other agents. Labels: **measured** (run in this work), **open** (not possible here).
 
 ## Revisions
 
@@ -16,7 +16,7 @@ Mandate: "SLAI + SPADRA implementation mandate, 30 December 2026". Nothing was c
 
 | Run | Cause | Done |
 |---|---|---|
-| SPADRA CI 51951272475, all four jobs | **No job ever started.** GitHub: "The job was not started because your account is locked due to a billing issue." It says nothing about the code | Open: only the account owner can solve this and run it again |
+| SPADRA CI 51951272475, all four jobs | **No job ever started.** GitHub: "The job was not started because your account is locked due to a billing issue." It says nothing about the code | The lock is gone; CI ran again after the push, see "GitHub" |
 | The same jobs, run here on clean checkouts | Pinned: everything passes. Moving: `test_startup` fails, because SLAI's new `applications/tools/packager` imports Pillow and PyInstaller and the test knew only `tools/build` as build tooling | Fixed. The test now also proves that nothing SPADRA starts with reaches the packager |
 | SLAI CI 52318241956, language tests at lines 39 and 46 | The step for the complete suite may download LANTRA. With the real checkpoint loaded, "hello" was answered with "The development of" and nonsense was called `weather_inquiry`. Reproduced with that checkpoint. Without network the tests pass, which hid it | Fixed in the agent: the model chooses only between intents the text gave evidence for; greetings, thanks, goodbyes, emotion and support use their reviewed replies; fragments are rejected; what was not understood is asked again |
 | SLAI Communication 52318241623 | The Communication Center job did not install PyYAML | Fixed. Settings that cannot be read now stop the start with the reason; they are never taken for "off" |
@@ -35,6 +35,7 @@ Mandate: "SLAI + SPADRA implementation mandate, 30 December 2026". Nothing was c
 | `true` accepted as a size; a list accepted as a name; any text switched validation off | refused now |
 | From about the 17th hole of a recovered part, sizes became plain numbers | the plate made thicker closed those holes. Same formulas now share one entry: 60 different holes all follow. What still does not fit is named in the dialog |
 | Thin-walled square sections could not be recovered; some angle bars crashed the reader | recovered and validated now |
+| The options bar over a drawing took every click on its whole area | with a wider font it wraps, covers the plan, and the second point of a dimension was lost. Found by GitHub, reproduced here with DejaVu Sans. Only its controls take the mouse now |
 | Clean-up of the browser suites on Windows | Node 24 does not wait for a locked folder; a shared helper does |
 
 Checked by about 16,700 malformed calls over 90 Modeller operations and 230 project commands: no crash, and no change after a refusal.
@@ -77,14 +78,24 @@ All rows of the second draw: `LIBRARY_EVALUATION_30122026.json`; `--seed 2026123
 | Linux: SLAI Communication, five suites and the Center with a browser | passed |
 | Linux: SLAI release, governance, shared tools and four Communication suites, after the fixes | 1,453 passed, 2 skipped, 0 failed |
 | **Real Windows**, Python 3.13.14, final code | gate passed; client passed; Python 3,058 run, 0 failed, 23 skipped, the autosave, saving and recovery tests included; browser 359 passed, 0 failed, 2 skipped |
-| Real Windows: SLAI Communication and SLDC | 328 passed, 13 skipped, 6 failed, none in the product: four tests did not close Governance's database before removing its folder, two read the libraries inside CADCon's own Python environment. Fixed and passing on Linux; the two files still have to be run once more on Windows |
+| Real Windows: SLAI Communication and SLDC | 328 passed, 13 skipped, 6 failed, none in the product: four tests did not close Governance's database before removing its folder, two read the libraries inside CADCon's own Python environment. Fixed; the two files were run again on the same PC: 33 passed, 0 failed |
+| Linux, after the options bar fix: client; browser | 480 passed; 362 passed, and 362 passed again with DejaVu Sans in 35 of the 40 suites. The browser suite was not run again on the PC after this fix |
+
+## GitHub
+
+| Check | Result |
+|---|---|
+| SLAI `ef40757`: Communication, Foundation CI, agent audit, governance on Windows and Linux | passed |
+| SLAI `ef40757`: LSTP integration | failed, as it did since at least 1 December: the job does not install `hypothesis`. Not changed |
+| SPADRA `31688d4`: moving on Windows and Ubuntu, pinned on Ubuntu with the Python and browser suites | passed |
+| SPADRA `31688d4`: pinned on Windows | gate passed; Python 3,058 run, 1 failed: `test_reference_datum` compared two spellings of one folder (`runneradmin`, `RUNNER~1`). Corrected in the commit with this text. The browser suite after it did not start |
 
 ## Open
 
-1. GitHub: solve the billing lock, push, and run CI again. The first run on GitHub's own Windows and Linux is still to come.
-2. On Windows: `_sync_tmp\audit30\recheck-communication.cmd`, about two minutes.
+1. GitHub: the pinned Windows job has to pass with the last correction, its browser suite included.
+2. SLAI's LSTP job needs `hypothesis`.
 3. Real 3D scans with known dimensions. The new measurement uses CAD meshes.
 4. Python 3.13 works on Windows here, but SLAI declares support below 3.13. That line was not changed.
 5. A disk that is really full was not tested on Windows; that test needs a small real file system and runs on Linux.
 
-**No claim of production readiness**: points 1 and 2 are mandatory.
+**No claim of production readiness**: point 1 is mandatory.
