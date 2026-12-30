@@ -40,18 +40,18 @@ class Primitives(unittest.TestCase):
             self.assertAlmostEqual(p["volume"] / vol, 1.0, 10, name)
             self.assertAlmostEqual(p["area"] / area, 1.0, 10, name)
 
-    def test_the_sampled_mesh_is_closed_and_converges_on_the_exact_volume(self):
-        for b in (B.cylinder(5, 10), B.sphere(7), B.torus(10, 3), B.cone(5, 2, 9)):
-            exact = B.properties(b)["volume"]
-            coarse, fine = mesh_ok(b, 24)["volume"], mesh_ok(b, 96)["volume"]
-            self.assertLess(coarse, exact)                                         # an inscribed solid is smaller
-            self.assertGreater(fine, coarse)
-            self.assertLess((exact - fine) / exact, 0.01)
-
-    def test_bad_sizes_are_refused(self):
-        for fn in (lambda: B.box(0, 1, 1), lambda: B.cylinder(-1, 2), lambda: B.cone(0, 0, 5), lambda: B.torus(2, 3), lambda: B.sphere(float("nan")), lambda: B.cone(1, 1, 0)):
-            with self.assertRaises(ModellerError):
-                fn()
+    def test_primitives(self):
+        with self.subTest("the sampled mesh is closed and converges on the exact volume"):
+            for b in (B.cylinder(5, 10), B.sphere(7), B.torus(10, 3), B.cone(5, 2, 9)):
+                exact = B.properties(b)["volume"]
+                coarse, fine = mesh_ok(b, 24)["volume"], mesh_ok(b, 96)["volume"]
+                self.assertLess(coarse, exact)                                         # an inscribed solid is smaller
+                self.assertGreater(fine, coarse)
+                self.assertLess((exact - fine) / exact, 0.01)
+        with self.subTest("bad sizes are refused"):
+            for fn in (lambda: B.box(0, 1, 1), lambda: B.cylinder(-1, 2), lambda: B.cone(0, 0, 5), lambda: B.torus(2, 3), lambda: B.sphere(float("nan")), lambda: B.cone(1, 1, 0)):
+                with self.assertRaises(ModellerError):
+                    fn()
 
     def test_validation_catches_broken_solids(self):
         b = B.box(10, 10, 10)
@@ -87,10 +87,25 @@ class Profiles(unittest.TestCase):
         self.assertEqual(sum(1 for f in pad.f.values() if f["surface"]["t"] == "cylinder"), 4)
         mesh_ok(pad)
 
-    def test_a_clockwise_outline_is_accepted(self):
-        cw = B.extrude({"points": [[0, 0], [0, 30], [40, 30], [40, 0]]}, None, 5)
-        self.assertTrue(B.validate(cw)["ok"])
-        self.assertAlmostEqual(B.properties(cw)["volume"], 6000.0, 8)
+    def test_profiles(self):
+        with self.subTest("a clockwise outline is accepted"):
+            cw = B.extrude({"points": [[0, 0], [0, 30], [40, 30], [40, 0]]}, None, 5)
+            self.assertTrue(B.validate(cw)["ok"])
+            self.assertAlmostEqual(B.properties(cw)["volume"], 6000.0, 8)
+        with self.subTest("profile refusals"):
+            with self.assertRaises(ModellerError) as e:
+                B.revolve({"points": [[-1, 0], [4, 0], [4, 5]]})
+            self.assertIn("crosses the axis", str(e.exception))
+            with self.assertRaises(ModellerError) as e:
+                B.extrude({"points": [[0, 0], [10, 0], [10, 10]], "arcs": {"1": {"center": [0, 0], "ccw": True}}}, None, 5)
+            self.assertIn("not a circular arc", str(e.exception))
+            for bad in ({"points": [[0, 0], [1, 1]]}, {"points": [[0, 0], [0, 0], [1, 1]]}, {"points": [[0, "a"], [1, 1], [2, 0]]}, {"circle": {"center": [0, 0], "radius": 0}}, "nope"):
+                with self.assertRaises(ModellerError):
+                    B.extrude(bad, None, 5)
+            with self.assertRaises(ModellerError):
+                B.revolve({"circle": {"center": [5, 0], "radius": 2}})
+            with self.assertRaises(ModellerError):
+                B.revolve({"points": [[0, 0], [1, 0], [1, 1]]}, 400)
 
     def test_revolve_matches_pappus_and_hand_volumes(self):
         prof = {"points": [[0, 0], [10, 0], [10, 5], [4, 5], [4, 12], [0, 12]]}
@@ -110,21 +125,6 @@ class Profiles(unittest.TestCase):
         self.assertAlmostEqual(B.properties(ball)["volume"], 4 / 3 * math.pi * 343, 8)
         cone = B.revolve({"points": [[0, 0], [6, 0], [0, 9]]}, 360)
         self.assertAlmostEqual(B.properties(cone)["volume"], math.pi * 36 * 9 / 3, 8)
-
-    def test_profile_refusals(self):
-        with self.assertRaises(ModellerError) as e:
-            B.revolve({"points": [[-1, 0], [4, 0], [4, 5]]})
-        self.assertIn("crosses the axis", str(e.exception))
-        with self.assertRaises(ModellerError) as e:
-            B.extrude({"points": [[0, 0], [10, 0], [10, 10]], "arcs": {"1": {"center": [0, 0], "ccw": True}}}, None, 5)
-        self.assertIn("not a circular arc", str(e.exception))
-        for bad in ({"points": [[0, 0], [1, 1]]}, {"points": [[0, 0], [0, 0], [1, 1]]}, {"points": [[0, "a"], [1, 1], [2, 0]]}, {"circle": {"center": [0, 0], "radius": 0}}, "nope"):
-            with self.assertRaises(ModellerError):
-                B.extrude(bad, None, 5)
-        with self.assertRaises(ModellerError):
-            B.revolve({"circle": {"center": [5, 0], "radius": 2}})
-        with self.assertRaises(ModellerError):
-            B.revolve({"points": [[0, 0], [1, 0], [1, 1]]}, 400)
 
 
 class Rounding(unittest.TestCase):

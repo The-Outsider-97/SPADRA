@@ -15,6 +15,7 @@ from applications.SPADRA import recon_features as RF
 from applications.SPADRA import recon_recover as RR
 from applications.SPADRA import recon_solid as RS
 from applications.SPADRA.modeller import interop as IP
+from applications.SPADRA.modeller import params as PM
 from applications.SPADRA.modeller import recon_apply as RA
 from applications.SPADRA.modeller import sgeo_io as IO
 from applications.SPADRA.modeller.errors import ModellerError
@@ -246,14 +247,50 @@ class Editing(unittest.TestCase):
             X.run("set_param", {"key": feature(made, "base")["params"]["height"], "value": 33.0})
         self.assertEqual(T.state.reports[made["body"]]["volume"], S.state.reports[made["body"]]["volume"])
 
+    def test_a_thin_walled_section_is_one_outline_with_a_cavity(self):
+        arc = lambda x, y, r, k: [(x + r * math.cos(math.pi / 2 * (k + i / 8)), y + r * math.sin(math.pi / 2 * (k + i / 8))) for i in range(9)]              # noqa: E731
+        box = lambda w, d, r: [p for k, (x, y) in enumerate(((w / 2 - r, d / 2 - r), (r - w / 2, d / 2 - r), (r - w / 2, r - d / 2), (w / 2 - r, r - d / 2))) for p in arc(x, y, r, k)]              # noqa: E731
+        for w, d, t in ((100, 100, 3.6), (150, 250, 6)):                                                                                  # EN 10219: outer corners 1.5 t, inner corners t
+            with self.subTest(w=w, d=d, t=t):
+                m = SF.M.Manifold.extrude(SF.M.CrossSection([box(w, d, 1.5 * t), box(w - 2 * t, d - 2 * t, t)[::-1]]), 50)
+                r = RR.recover(SF.source(m))
+                self.assertEqual(r["candidate"]["state"], "validated", r["unsupported"])
+                root = r["candidate"]["root"]
+                self.assertEqual([c["role"] for c in root["children"]], ["cut"])
+                radii = [sorted({round(math.dist(a["center"], n["sketch"]["outer"]["points"][int(k)]), 4) for k, a in n["sketch"]["outer"]["arcs"].items()}) for n in (root, root["children"][0])]
+                self.assertEqual(radii, [[round(1.5 * t, 4)], [t]])
+
+    def test_an_angle_bar_with_rounded_toes_is_read(self):
+        q = math.pi / 2
+        arc = lambda x, y, r, a, b: [(x + r * math.cos(a + (b - a) * i / 8), y + r * math.sin(a + (b - a) * i / 8)) for i in range(9)]              # noqa: E731
+        ring = [(0, 0), (50, 0), *arc(46.5, 1.5, 3.5, 0, q), *arc(12, 12, 7, 3 * q, 2 * q), *arc(1.5, 46.5, 3.5, 0, q), (0, 50)]                      # L 50 x 50 x 5: a strip of a toe is taken for a flat face first
+        r = RR.recover(SF.source(SF.M.Manifold.extrude(SF.M.CrossSection([ring]), 50)))
+        self.assertEqual(r["candidate"]["state"], "validated", r["unsupported"])
+
+    @staticmethod
+    def drilled(count, depth=None):
+        """A plate with many different round cuts: through it, or each to its own depth."""
+        f = {"origin": [0, 0, 0], "u": [1, 0, 0], "v": [0, 1, 0], "n": [0, 0, 1]}
+        cuts = [{"id": f"cut{i}", "role": "cut", "op": "extrude", "frame": f, "sketch": {"shape": "circle", "center": [15 + 20 * (i % 10), 15 + 20 * (i // 10)]}, "dims": {"radius": 3 + 0.05 * i, "height": depth(i) if depth else 10},
+                 "start": 10 - depth(i) if depth else 0, "tied": True, "passes": [not depth, True], "segments": 12} for i in range(count)]
+        return {"kind": "feature_tree", "unit": "mm", "root": {"id": "base", "role": "base", "op": "extrude", "frame": f, "sketch": {"shape": "rectangle", "center": [105, 65]}, "dims": {"width": 210, "depth": 130, "height": 10}, "children": cuts}}
+
+    def test_every_hole_of_a_part_with_many_follows_the_plate_when_it_is_made_thicker(self):
+        S, made = RA.build(self.drilled(60), "mm")
+        self.assertEqual(made["fixed"], [])
+        before = S.state.reports[made["body"]]["volume"]
+        S.run("set_param", {"key": feature(made, "base")["params"]["height"], "value": 30})
+        self.assertAlmostEqual(S.state.reports[made["body"]]["volume"] / before, 3.0, places=9)                  # a hole that stayed behind would have closed and left material
+        S.run("set_param", {"key": feature(made, "cut59")["params"]["radius"], "value": 2.0})                    # and each still has a size of its own
+        self.assertGreater(S.state.reports[made["body"]]["volume"] / before, 3.0)
+
     def test_a_part_with_more_sizes_than_sgeo_evaluates_is_still_built_and_says_which_are_plain_numbers(self):
-        m = SF.box(300, 300, 10)
-        for i in range(30):
-            m -= SF.cyl(5 + 0.1 * i, 30, (20 + 40 * (i % 7), 20 + 45 * (i // 7), -5), n=16)
-        r = RS.analyze_solid(*SF.arrays(m), unit="mm", time_budget=60)
-        S, made = RA.build(r["candidate"], "mm")
-        self.assertTrue(made["fixed"])
-        self.assertAlmostEqual(S.state.reports[made["body"]]["volume"] / m.volume(), 1.0, places=6)
+        S, made = RA.build(self.drilled(60, lambda i: 2 + 0.1 * i), "mm")
+        self.assertTrue(0 < len(made["fixed"]) < 60)
+        self.assertEqual({f["feature"] for f in made["features"] if not f["params"]}, set(made["fixed"]))
+        self.assertLessEqual(len(PM.specs_for(S.model)[0]), 128)
+        area = lambda r: 12 / 2 * r * r * math.sin(2 * math.pi / 12)                                             # noqa: E731  the cuts are twelve-sided
+        self.assertAlmostEqual(S.state.reports[made["body"]]["volume"], 210 * 130 * 10 - sum(area(3 + 0.05 * i) * (2 + 0.1 * i) for i in range(60)), delta=1e-3)
 
     def test_the_export_holds_the_parametric_part_and_every_sketch(self):
         c = self.report["candidate"]

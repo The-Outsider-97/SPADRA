@@ -409,6 +409,7 @@ class _Builder:
         self.pre = self.group = ""
         self.fixed: list[str] = []                                                     # features whose sizes had to be written as plain numbers
         self.room = 0
+        self.formulas: set[str] = set()                                                # the different formulas used so far: the same one again costs no room
 
     # -- linear formulas over parameters: {name: factor}
     @staticmethod
@@ -473,7 +474,7 @@ class _Builder:
         from . import params as PM
         self.pre, self.group = _namespace(self.m, ["Overshoot", *self._names(spec)])
         self.overshoot = self.pre + "Overshoot"
-        self.room = P.MAX_PARAMETERS - 2 - sum(1 for p in self.m.d["params"].values() if p["type"] not in PM.REFERENCE) - len(PM.bindings(self.m))
+        self.room = P.MAX_PARAMETERS - 2 - len(PM.specs_for(self.m)[0])
         PM.define(self.m, self.overshoot, "length", value=self.over, description="How far a tool passes beyond a face it cuts through; changes no geometry", group=self.group)
         # the object carries the part's place and direction; every sketch is then drawn in the part's own axes, where faces that belong together have the very same coordinates
         base = spec["frame"]
@@ -527,16 +528,20 @@ class _Builder:
         args["height"] = hi + (k if node["passes"][1] else 0.0) - args["start"]
         return self.m.add_body(oid, {"kind": "sketch_extrude", "sketch": sketch, "args": args}, name=title), [], {}
 
+    def _used(self, params: dict[str, str], args: dict[str, Any]) -> None:
+        """SGEO evaluates at most 128 parameters and different formulas per model: count what a feature really added (see ``params.specs_for``)."""
+        new = {f"{k == 'start'}:{v['expr']}" for k, v in args.items() if isinstance(v, dict) and v["expr"] not in params.values()} - self.formulas
+        self.formulas |= new
+        self.room -= len(params) + len(new)
+
     def _body(self, oid: str, node: dict, known: list | None, depth: int) -> tuple[str, list, dict]:
         """One feature as a body; returns its id, its two ends as formulas with their values, and its parameters."""
         params: dict[str, str] = {}
         args: dict[str, Any] = {} if node["segments"] or node["turn_segments"] or node["sketch"]["shape"] == "path" and node["sketch"]["outer"]["arcs"] else {"segments": self.segments}
         if node["segments"] and node["op"] == "extrude" and node["sketch"]["shape"] == "circle":
             args["round_segments"] = node["segments"]
-        need = 2 * len(node["dims"]) + 3                                               # its own parameters and the formulas that use them
-        if self.room < need:                                                           # SGEO evaluates at most 128 parameters and formulas per model: beyond that a feature gets plain numbers
-            return self._plain(oid, node, args, depth)
-        self.room -= need
+        if self.room < len(node["dims"]) + 4:                                          # at most: its sizes, an offset, and three formulas for its two ends and its margin
+            return self._plain(oid, node, args, depth)                                 # SGEO's bound is reached: this feature gets plain numbers, and is named in ``fixed``
         what = node.get("what") or node["id"]
         sketch = {"frame": self._place(node["frame"]), **node["sketch"], **({"open": node["open"]} if node.get("open") else {})}
         title = f"Recovered {what}" + ("" if node["role"] == "base" else " (tool)")
@@ -546,6 +551,7 @@ class _Builder:
             if node.get("turn_segments"):
                 args["turn_segments"] = node["turn_segments"]
             self._applied(node, params)
+            self._used(params, args)
             return self.m.add_body(oid, {"kind": "sketch_revolve", "sketch": sketch, "args": args}, name=title), [], params
         for key in ("radius", "width", "depth"):
             if key in node["dims"]:
@@ -582,6 +588,7 @@ class _Builder:
         if not known and node["start"] and not node["tied"]:                            # its own frame, but not starting at the frame's origin
             o, n = sketch["frame"]["origin"], sketch["frame"]["n"]
             sketch["frame"]["origin"] = [o[i] + n[i] * node["start"] for i in range(3)]
+        self._used(params, args)
         return self.m.add_body(oid, {"kind": "sketch_extrude", "sketch": sketch, "args": args}, name=title), [(a, lo), (b, hi)], params
 
 

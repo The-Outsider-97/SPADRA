@@ -15,90 +15,86 @@ BACKEND = EV.IM_ENV()["mesh_backend"]
 
 
 class MeasuredState(unittest.TestCase):
-    def test_box_state_is_exact_and_closed(self):
-        p = Project.create("s", unit="mm")
-        oid = p.model.add_box(width=2, depth=3, height=4, name="b")
-        s = IM.element_state(p, oid)
-        self.assertEqual(s["bbox"]["size"], [2.0, 3.0, 4.0])
-        self.assertAlmostEqual(s["volume"], 24.0, places=9)
-        self.assertAlmostEqual(s["area"], 2 * (6 + 8 + 12), places=9)
-        self.assertEqual((s["topology"]["euler"], s["topology"]["shells"], s["topology"]["boundary_edges"]), (2, 1, 0))
-        self.assertTrue(s["valid"] and s["closed"])
-
-    def test_open_surface_and_inside_out_solid_are_reported_not_hidden(self):
-        p0 = Project.create("s", unit="mm")
-        v = [[0, 0, 0], [1, 0, 0], [0, 1, 0]]
-        s = IM.mesh_state(v, [[0, 1, 2]])
-        self.assertFalse(s["closed"])
-        self.assertIsNone(s["volume"])
-        self.assertTrue(any("open surface" in i for i in s["issues"]))
-        from applications.SPADRA import documentation as D
-        cube, faces = D.world_mesh(p0, p0.model.add_box(width=1, depth=1, height=1, name="cube"))
-        ok = IM.mesh_state(cube, faces)
-        flipped = IM.mesh_state(cube, [f[::-1] for f in faces])
-        self.assertTrue(ok["valid"])
-        self.assertFalse(flipped["valid"])
-        self.assertTrue(any("inside out" in i for i in flipped["issues"]))
-
-    def test_diff_reports_changes_and_a_drawing_entity_is_measured(self):
-        p = Project.create("s", unit="mm")
-        a = IM.element_state(p, p.model.add_box(width=1, depth=1, height=1, name="a"))
-        b = IM.element_state(p, p.model.add_box(width=2, depth=1, height=1, name="b"))
-        d = IM.diff_states(a, b)
-        self.assertEqual(d["size"], [1.0, 0.0, 0.0])
-        self.assertAlmostEqual(d["volume"], 1.0, places=9)
-        self.assertTrue(d["geometry_changed"])
-        view = next(v["id"] for v in p.manifest["views"] if v["kind"] == "plan")
-        e = p.drawing(view).add_polyline([[0, 0], [2000, 0], [2000, 1000], [0, 1000]], closed=True)
-        s = IM.drawing_state(p.drawing(view), e)
-        self.assertAlmostEqual(s["area"] / 1.0, s["area"])
-        self.assertEqual(s["vertices"], 4)
+    def test_measured_state(self):
+        with self.subTest("box state is exact and closed"):
+            p = Project.create("s", unit="mm")
+            oid = p.model.add_box(width=2, depth=3, height=4, name="b")
+            s = IM.element_state(p, oid)
+            self.assertEqual(s["bbox"]["size"], [2.0, 3.0, 4.0])
+            self.assertAlmostEqual(s["volume"], 24.0, places=9)
+            self.assertAlmostEqual(s["area"], 2 * (6 + 8 + 12), places=9)
+            self.assertEqual((s["topology"]["euler"], s["topology"]["shells"], s["topology"]["boundary_edges"]), (2, 1, 0))
+            self.assertTrue(s["valid"] and s["closed"])
+        with self.subTest("open surface and inside out solid are reported not hidden"):
+            p0 = Project.create("s", unit="mm")
+            v = [[0, 0, 0], [1, 0, 0], [0, 1, 0]]
+            s = IM.mesh_state(v, [[0, 1, 2]])
+            self.assertFalse(s["closed"])
+            self.assertIsNone(s["volume"])
+            self.assertTrue(any("open surface" in i for i in s["issues"]))
+            from applications.SPADRA import documentation as D
+            cube, faces = D.world_mesh(p0, p0.model.add_box(width=1, depth=1, height=1, name="cube"))
+            ok = IM.mesh_state(cube, faces)
+            flipped = IM.mesh_state(cube, [f[::-1] for f in faces])
+            self.assertTrue(ok["valid"])
+            self.assertFalse(flipped["valid"])
+            self.assertTrue(any("inside out" in i for i in flipped["issues"]))
+        with self.subTest("diff reports changes and a drawing entity is measured"):
+            p = Project.create("s", unit="mm")
+            a = IM.element_state(p, p.model.add_box(width=1, depth=1, height=1, name="a"))
+            b = IM.element_state(p, p.model.add_box(width=2, depth=1, height=1, name="b"))
+            d = IM.diff_states(a, b)
+            self.assertEqual(d["size"], [1.0, 0.0, 0.0])
+            self.assertAlmostEqual(d["volume"], 1.0, places=9)
+            self.assertTrue(d["geometry_changed"])
+            view = next(v["id"] for v in p.manifest["views"] if v["kind"] == "plan")
+            e = p.drawing(view).add_polyline([[0, 0], [2000, 0], [2000, 1000], [0, 1000]], closed=True)
+            s = IM.drawing_state(p.drawing(view), e)
+            self.assertAlmostEqual(s["area"] / 1.0, s["area"])
+            self.assertEqual(s["vertices"], 4)
 
 
 class Prediction(unittest.TestCase):
-    def test_split_plane_clip_matches_hand_calculation_for_oblique_planes(self):
-        p = Project.create("s", unit="mm")
-        oid = p.model.add_box(width=2, depth=2, height=2, name="b")
-        from applications.SPADRA import documentation as D
-        v, f = D.world_mesh(p, oid)
-        pos = IM.split_prediction(v, f, [0, 0, 0], [1, 1, 0], "positive")["volume"]
-        neg = IM.split_prediction(v, f, [0, 0, 0], [1, 1, 0], "negative")["volume"]
-        self.assertAlmostEqual(pos, 4.0, places=7)
-        self.assertAlmostEqual(pos + neg, 8.0, places=7)
-        corner = IM.split_prediction(v, f, [2.5, 0, 0], [1, 1, 1], "positive")["volume"]               # plane x+y+z = 2.5 cuts a corner tetrahedron with legs 0.5
-        self.assertAlmostEqual(corner, 0.5 ** 3 / 6.0, places=9)
-        self.assertAlmostEqual(IM.split_prediction(v, f, [1.0, 1.0, 1.0], [1, 1, 1], "positive")["volume"], 0.0, places=9)
-
-    def test_prediction_of_aligned_box_booleans_is_exact(self):
-        p = Project.create("s", unit="mm")
-        a = p.model.add_box(width=2, depth=2, height=2, name="a")
-        b = p.model.add_box(width=2, depth=2, height=2, center=(1, 0, 0), name="b")
-        for mode, vol in (("union", 12.0), ("subtract", 4.0), ("intersect", 4.0)):
-            r = IM.predict(p, {"id": a, "operation": "boolean", "operand": b, "parameters": {"operation": mode}})
-            self.assertEqual(r["exact"]["volume"], vol, mode)
-
-    def test_non_box_operands_get_bounds_not_a_guess(self):
-        p = Project.create("s", unit="mm")
-        lvl = p.manifest["levels"][0]["id"]
-        a = p.execute("model.add_extrusion", {"level": lvl, "points": EV.L_SHAPE, "depth": 2.0})["result"]["id"]
-        b = p.model.add_box(width=1, depth=1, height=1, center=(0.5, 0.5, 1.0), name="b")
-        r = IM.predict(p, {"id": a, "operation": "boolean", "operand": b, "parameters": {"operation": "subtract"}})
-        self.assertNotIn("exact", r)
-        lo, hi = r["bounds"]["volume"]
-        self.assertTrue(lo <= 10.0 - 1.0 + 1e-9 and hi == 10.0)
-
-    def test_bend_has_no_predictor_and_says_so(self):
-        p = Project.create("s", unit="mm")
-        a = p.model.add_box(width=1, depth=1, height=1, name="a")
-        r = IM.predict(p, {"id": a, "operation": "bend", "parameters": {}})
-        self.assertFalse(r["available"])
-        self.assertIn("numerical", r["reason"])
-
-    def test_learned_prediction_is_reported_unavailable_with_its_probes(self):
-        learned = IM.learned_prediction()
-        self.assertFalse(learned["available"])
-        self.assertIn("not a reproduction of CAD-WAM", learned["reason"])
-        self.assertIn("torch", learned["probes"])
+    def test_prediction(self):
+        with self.subTest("split plane clip matches hand calculation for oblique planes"):
+            p = Project.create("s", unit="mm")
+            oid = p.model.add_box(width=2, depth=2, height=2, name="b")
+            from applications.SPADRA import documentation as D
+            v, f = D.world_mesh(p, oid)
+            pos = IM.split_prediction(v, f, [0, 0, 0], [1, 1, 0], "positive")["volume"]
+            neg = IM.split_prediction(v, f, [0, 0, 0], [1, 1, 0], "negative")["volume"]
+            self.assertAlmostEqual(pos, 4.0, places=7)
+            self.assertAlmostEqual(pos + neg, 8.0, places=7)
+            corner = IM.split_prediction(v, f, [2.5, 0, 0], [1, 1, 1], "positive")["volume"]               # plane x+y+z = 2.5 cuts a corner tetrahedron with legs 0.5
+            self.assertAlmostEqual(corner, 0.5 ** 3 / 6.0, places=9)
+            self.assertAlmostEqual(IM.split_prediction(v, f, [1.0, 1.0, 1.0], [1, 1, 1], "positive")["volume"], 0.0, places=9)
+        with self.subTest("prediction of aligned box booleans is exact"):
+            p = Project.create("s", unit="mm")
+            a = p.model.add_box(width=2, depth=2, height=2, name="a")
+            b = p.model.add_box(width=2, depth=2, height=2, center=(1, 0, 0), name="b")
+            for mode, vol in (("union", 12.0), ("subtract", 4.0), ("intersect", 4.0)):
+                r = IM.predict(p, {"id": a, "operation": "boolean", "operand": b, "parameters": {"operation": mode}})
+                self.assertEqual(r["exact"]["volume"], vol, mode)
+        with self.subTest("non box operands get bounds not a guess"):
+            p = Project.create("s", unit="mm")
+            lvl = p.manifest["levels"][0]["id"]
+            a = p.execute("model.add_extrusion", {"level": lvl, "points": EV.L_SHAPE, "depth": 2.0})["result"]["id"]
+            b = p.model.add_box(width=1, depth=1, height=1, center=(0.5, 0.5, 1.0), name="b")
+            r = IM.predict(p, {"id": a, "operation": "boolean", "operand": b, "parameters": {"operation": "subtract"}})
+            self.assertNotIn("exact", r)
+            lo, hi = r["bounds"]["volume"]
+            self.assertTrue(lo <= 10.0 - 1.0 + 1e-9 and hi == 10.0)
+        with self.subTest("bend has no predictor and says so"):
+            p = Project.create("s", unit="mm")
+            a = p.model.add_box(width=1, depth=1, height=1, name="a")
+            r = IM.predict(p, {"id": a, "operation": "bend", "parameters": {}})
+            self.assertFalse(r["available"])
+            self.assertIn("numerical", r["reason"])
+        with self.subTest("learned prediction is reported unavailable with its probes"):
+            learned = IM.learned_prediction()
+            self.assertFalse(learned["available"])
+            self.assertIn("not a reproduction of CAD-WAM", learned["reason"])
+            self.assertIn("torch", learned["probes"])
 
 
 class Analysis(unittest.TestCase):
@@ -192,27 +188,24 @@ class Evaluation(unittest.TestCase):
         cls.report = EV.evaluate()
         cls.s = cls.report["summary"]
 
-    def test_the_suite_has_at_least_one_hundred_modifier_operations(self):
-        self.assertGreaterEqual(self.s["operations"], 100)
-
-    def test_every_operation_the_kernel_could_run_matches_its_prediction(self):
-        self.assertGreaterEqual(self.s["measured_by_kernel"], 60)
-        self.assertEqual(self.s["predictions_outside"], 0, [r for r in self.report["rows"] if r["status"] == "measured" and not r["within"]][:3])
-
-    def test_every_refusal_is_predicted_empty_or_a_named_kernel_limit(self):
-        """A refusal is either a case the predictor called empty, or one of the kernel's own named failures on a case whose exact answer exists (reported separately)."""
-        self.assertEqual(self.s["refusals_unexplained"], 0, [r for r in self.report["rows"] if r["status"] == "refused" and not r.get("refusal_predicted") and not r.get("kernel_limit")][:3])
-        self.assertEqual(self.s["refused_by_kernel"], self.s["refusals_predicted_empty"] + self.s["refusals_kernel_limit"])
-
-    def test_the_non_convex_mesh_prediction_agrees_with_an_independent_oracle(self):
-        self.assertGreaterEqual(self.s["oracle_checked"], 40)
-        self.assertEqual(self.s["oracle_agree"], self.s["oracle_checked"])
-
-    def test_unavailable_operations_are_counted_not_dropped(self):
-        total = self.s["measured_by_kernel"] + self.s["unavailable_here"] + self.s["refused_by_kernel"]
-        self.assertEqual(total, self.s["operations"])
-        if BACKEND:
-            self.assertEqual(self.s["unavailable_here"], 0)
+    def test_evaluation(self):
+        with self.subTest("the suite has at least one hundred modifier operations"):
+            self.assertGreaterEqual(self.s["operations"], 100)
+        with self.subTest("every operation the kernel could run matches its prediction"):
+            self.assertGreaterEqual(self.s["measured_by_kernel"], 60)
+            self.assertEqual(self.s["predictions_outside"], 0, [r for r in self.report["rows"] if r["status"] == "measured" and not r["within"]][:3])
+        # A refusal is either a case the predictor called empty, or one of the kernel's own named failures on a case whose exact answer exists (reported separately).
+        with self.subTest("every refusal is predicted empty or a named kernel limit"):
+            self.assertEqual(self.s["refusals_unexplained"], 0, [r for r in self.report["rows"] if r["status"] == "refused" and not r.get("refusal_predicted") and not r.get("kernel_limit")][:3])
+            self.assertEqual(self.s["refused_by_kernel"], self.s["refusals_predicted_empty"] + self.s["refusals_kernel_limit"])
+        with self.subTest("the non convex mesh prediction agrees with an independent oracle"):
+            self.assertGreaterEqual(self.s["oracle_checked"], 40)
+            self.assertEqual(self.s["oracle_agree"], self.s["oracle_checked"])
+        with self.subTest("unavailable operations are counted not dropped"):
+            total = self.s["measured_by_kernel"] + self.s["unavailable_here"] + self.s["refused_by_kernel"]
+            self.assertEqual(total, self.s["operations"])
+            if BACKEND:
+                self.assertEqual(self.s["unavailable_here"], 0)
 
 
 class PreviewRoutes(ServerCase):

@@ -376,7 +376,7 @@ def _face_index_by_normal(top: Topology, normal: Sequence[float], pick: str) -> 
 def _select_face(project: Any, oid: str, top: Topology, p: Mapping[str, Any]) -> int:
     """Which face of ``top`` a world-space selector (``at`` [+ ``normal``], or ``normal`` [+ ``pick``]) means; the answer is an index valid only inside this call."""
     t = xf(project, oid)
-    normal = _local_normal(t, p["normal"]) if p.get("normal") is not None else None
+    normal = _local_normal(t, _direction(p["normal"])) if p.get("normal") is not None else None
     if p.get("at") is not None:
         return _face_index_at(top, _local_point(t, _point(p["at"])), normal)
     if normal is not None:
@@ -465,8 +465,8 @@ def bind(project: Any, p: Mapping[str, Any]) -> dict[str, Any]:
     top, fp = topology_of(project, oid)
     reg = registry(project, oid)
     before = set(reg["refs"])
-    tol = float(p.get("tolerance", PICK_TOLERANCE))
-    if not (1e-9 <= tol <= 1.0):
+    tol = p.get("tolerance", PICK_TOLERANCE)
+    if isinstance(tol, bool) or not isinstance(tol, (int, float)) or not (1e-9 <= tol <= 1.0):
         raise BadRequest("tolerance must be between 1e-9 and 1 metre")
     tol_local = tol / _local_scale(xf(project, oid))
     if kind == "face":
@@ -494,6 +494,12 @@ def bind(project: Any, p: Mapping[str, Any]) -> dict[str, Any]:
 
 def _full_fp(project: Any, oid: str, mesh_fp: str) -> str:
     return mesh_fp + "|" + _sgeo_signature(_sgeo_faces(project, oid))
+
+
+def _direction(value: Any) -> tuple[float, float, float]:
+    if not isinstance(value, (list, tuple)) or len(value) != 3 or any(isinstance(c, bool) or not isinstance(c, (int, float)) for c in value) or not any(value):
+        raise BadRequest("A normal is three numbers [x, y, z], not all zero")
+    return float(value[0]), float(value[1]), float(value[2])
 
 
 def _point(v: Any) -> tuple[float, float, float]:

@@ -98,49 +98,54 @@ def snaps(topology):
 
 
 class Topology(unittest.TestCase):
-    def test_box_has_six_faces_twelve_edges_eight_corners(self):
-        top = GT.build_topology(*box())
-        self.assertEqual((len(top.faces), len(top.edges), len(top.corners)), (6, 12, 8))
-        self.assertEqual((top.open_edges, top.nonmanifold_edges, top.degenerate_triangles), (0, 0, 0))
-        self.assertAlmostEqual(sum(f.area for f in top.faces), 2 * (2 * 1 + 2 * 1 + 1 * 1))
-
-    def test_coplanar_subdivision_is_one_geometric_face_but_a_slot_makes_two(self):
-        # geometry alone cannot tell a subdivided coplanar face from one face: that identity has to come from SGEO's lineage (see georef.py)
-        self.assertEqual(len(GT.build_topology(*box(subdivide_front=True)).faces), 6)
-        top = GT.build_topology(*notched())
-        fronts = sorted(round(f.area, 6) for f in top.faces if f.normal[1] < -0.5 and abs(f.offset) < 1e-9)
-        self.assertEqual(fronts, [0.8, 0.8])
-        self.assertEqual((top.open_edges, top.nonmanifold_edges), (0, 0))
+    def test_topology(self):
+        with self.subTest("box has six faces twelve edges eight corners"):
+            top = GT.build_topology(*box())
+            self.assertEqual((len(top.faces), len(top.edges), len(top.corners)), (6, 12, 8))
+            self.assertEqual((top.open_edges, top.nonmanifold_edges, top.degenerate_triangles), (0, 0, 0))
+            self.assertAlmostEqual(sum(f.area for f in top.faces), 2 * (2 * 1 + 2 * 1 + 1 * 1))
+        with self.subTest("coplanar subdivision is one geometric face but a slot makes two"):
+            # geometry alone cannot tell a subdivided coplanar face from one face: that identity has to come from SGEO's lineage (see georef.py)
+            self.assertEqual(len(GT.build_topology(*box(subdivide_front=True)).faces), 6)
+            top = GT.build_topology(*notched())
+            fronts = sorted(round(f.area, 6) for f in top.faces if f.normal[1] < -0.5 and abs(f.offset) < 1e-9)
+            self.assertEqual(fronts, [0.8, 0.8])
+            self.assertEqual((top.open_edges, top.nonmanifold_edges), (0, 0))
+        with self.subTest("degenerate triangles are counted not hidden"):
+            v, f = box()
+            v.append([0.5, 0.0, 0.0])
+            v.append([1.0, 0.0, 0.0])
+            v.append([1.5, 0.0, 0.0])                                         # three collinear points: a zero-area triangle
+            f.append([len(v) - 3, len(v) - 2, len(v) - 1])
+            top = GT.build_topology(v, f)
+            self.assertEqual(top.degenerate_triangles, 1)
+            self.assertEqual(len(top.faces), 6)
+        with self.subTest("open mesh reports open edges"):
+            v, f = box()
+            top = GT.build_topology(v, f[:-1])
+            self.assertGreater(top.open_edges, 0)
+        with self.subTest("non finite and bad indices are refused"):
+            v, f = box()
+            with self.assertRaises(GT.TopologyError):
+                GT.build_topology([[float("nan"), 0, 0]] + v[1:], f)
+            with self.assertRaises(GT.TopologyError):
+                GT.build_topology(v, [[0, 1, 99]])
+            with self.assertRaises(GT.TopologyError):
+                GT.build_topology(v, [])
+        with self.subTest("inclined prism is handled"):
+            # a box sheared in x as z grows: every side is still planar, two of them inclined
+            v, f = box()
+            v = [[x + 0.5 * z, y, z] for x, y, z in v]
+            top = GT.build_topology(v, f)
+            self.assertEqual(len(top.faces), 6)
+            inclined = [fc for fc in top.faces if abs(fc.normal[0]) > 0.1 and abs(fc.normal[2]) > 0.1]
+            self.assertEqual(len(inclined), 2)
 
     def test_two_coplanar_patches_that_only_touch_at_a_corner_are_two_faces(self):
         a = [((0, 0, 0), (1, 0, 0), (1, 1, 0)), ((0, 0, 0), (1, 1, 0), (0, 1, 0))]
         b = [((1, 1, 0), (2, 1, 0), (2, 2, 0)), ((1, 1, 0), (2, 2, 0), (1, 2, 0))]
         v, f = mesh_of([(t, (0, 0, 1)) for t in a + b])
         self.assertEqual(len(GT.build_topology(v, f).faces), 2)
-
-    def test_degenerate_triangles_are_counted_not_hidden(self):
-        v, f = box()
-        v.append([0.5, 0.0, 0.0])
-        v.append([1.0, 0.0, 0.0])
-        v.append([1.5, 0.0, 0.0])                                         # three collinear points: a zero-area triangle
-        f.append([len(v) - 3, len(v) - 2, len(v) - 1])
-        top = GT.build_topology(v, f)
-        self.assertEqual(top.degenerate_triangles, 1)
-        self.assertEqual(len(top.faces), 6)
-
-    def test_open_mesh_reports_open_edges(self):
-        v, f = box()
-        top = GT.build_topology(v, f[:-1])
-        self.assertGreater(top.open_edges, 0)
-
-    def test_non_finite_and_bad_indices_are_refused(self):
-        v, f = box()
-        with self.assertRaises(GT.TopologyError):
-            GT.build_topology([[float("nan"), 0, 0]] + v[1:], f)
-        with self.assertRaises(GT.TopologyError):
-            GT.build_topology(v, [[0, 1, 99]])
-        with self.assertRaises(GT.TopologyError):
-            GT.build_topology(v, [])
 
     def test_deterministic_regardless_of_triangle_order(self):
         v, f = notched()
@@ -149,15 +154,6 @@ class Topology(unittest.TestCase):
         key = lambda top: sorted((tuple(round(c, 6) for c in x.normal), round(x.offset, 6), round(x.area, 6)) for x in top.faces)
         self.assertEqual(key(a), key(b))
         self.assertEqual(len(a.edges), len(b.edges))
-
-    def test_inclined_prism_is_handled(self):
-        # a box sheared in x as z grows: every side is still planar, two of them inclined
-        v, f = box()
-        v = [[x + 0.5 * z, y, z] for x, y, z in v]
-        top = GT.build_topology(v, f)
-        self.assertEqual(len(top.faces), 6)
-        inclined = [fc for fc in top.faces if abs(fc.normal[0]) > 0.1 and abs(fc.normal[2]) > 0.1]
-        self.assertEqual(len(inclined), 2)
 
 
 class Mapping(unittest.TestCase):
@@ -273,30 +269,29 @@ class Mapping(unittest.TestCase):
 
 
 class PlaneAlgebra(unittest.TestCase):
-    def test_edge_line_and_corner_point_of_box_faces(self):
-        top = GT.build_topology(*box())
-        by = {tuple(round(c) for c in f.normal): f for f in top.faces}
-        front, plus_x, plus_z = by[(0, -1, 0)], by[(1, 0, 0)], by[(0, 0, 1)]
-        p, d = GT.plane_intersection_line(front.normal, front.offset, plus_x.normal, plus_x.offset)
-        self.assertAlmostEqual(abs(d[2]), 1.0, places=9)
-        self.assertAlmostEqual(p[0], 2.0, places=9)
-        self.assertAlmostEqual(p[1], 0.0, places=9)
-        corner = GT.three_plane_point([(front.normal, front.offset), (plus_x.normal, plus_x.offset), (plus_z.normal, plus_z.offset)])
-        for a, b in zip(corner, (2.0, 0.0, 1.0)):
-            self.assertAlmostEqual(a, b, places=9)
-
-    def test_parallel_planes_have_no_line_and_dependent_planes_no_point(self):
-        with self.assertRaises(GT.TopologyError):
-            GT.plane_intersection_line((0, 0, 1), 0.0, (0, 0, 1), 1.0)
-        with self.assertRaises(GT.TopologyError):
-            GT.three_plane_point([((1, 0, 0), 0.0), ((0, 1, 0), 0.0), ((1, 1, 0), 0.0)])
-
-    def test_ray_triangle_and_point_distance(self):
-        tri = ((0, 0, 0), (1, 0, 0), (0, 1, 0))
-        self.assertAlmostEqual(GT.ray_triangle((0.2, 0.2, 2.0), (0, 0, -1), tri), 2.0)
-        self.assertIsNone(GT.ray_triangle((2.0, 2.0, 2.0), (0, 0, -1), tri))
-        self.assertAlmostEqual(GT.point_segment_distance((0.5, 1.0, 0.0), (0, 0, 0), (1, 0, 0)), 1.0)
-        self.assertAlmostEqual(GT.point_segment_distance((3.0, 0.0, 0.0), (0, 0, 0), (1, 0, 0)), 2.0)
+    def test_plane_algebra_point(self):
+        with self.subTest("edge line and corner point of box faces"):
+            top = GT.build_topology(*box())
+            by = {tuple(round(c) for c in f.normal): f for f in top.faces}
+            front, plus_x, plus_z = by[(0, -1, 0)], by[(1, 0, 0)], by[(0, 0, 1)]
+            p, d = GT.plane_intersection_line(front.normal, front.offset, plus_x.normal, plus_x.offset)
+            self.assertAlmostEqual(abs(d[2]), 1.0, places=9)
+            self.assertAlmostEqual(p[0], 2.0, places=9)
+            self.assertAlmostEqual(p[1], 0.0, places=9)
+            corner = GT.three_plane_point([(front.normal, front.offset), (plus_x.normal, plus_x.offset), (plus_z.normal, plus_z.offset)])
+            for a, b in zip(corner, (2.0, 0.0, 1.0)):
+                self.assertAlmostEqual(a, b, places=9)
+        with self.subTest("parallel planes have no line and dependent planes no point"):
+            with self.assertRaises(GT.TopologyError):
+                GT.plane_intersection_line((0, 0, 1), 0.0, (0, 0, 1), 1.0)
+            with self.assertRaises(GT.TopologyError):
+                GT.three_plane_point([((1, 0, 0), 0.0), ((0, 1, 0), 0.0), ((1, 1, 0), 0.0)])
+        with self.subTest("ray triangle and point distance"):
+            tri = ((0, 0, 0), (1, 0, 0), (0, 1, 0))
+            self.assertAlmostEqual(GT.ray_triangle((0.2, 0.2, 2.0), (0, 0, -1), tri), 2.0)
+            self.assertIsNone(GT.ray_triangle((2.0, 2.0, 2.0), (0, 0, -1), tri))
+            self.assertAlmostEqual(GT.point_segment_distance((0.5, 1.0, 0.0), (0, 0, 0), (1, 0, 0)), 1.0)
+            self.assertAlmostEqual(GT.point_segment_distance((3.0, 0.0, 0.0), (0, 0, 0), (1, 0, 0)), 2.0)
 
 
 if __name__ == "__main__":

@@ -16,16 +16,50 @@ from applications.tools.errors import BadRequest
 # Beam profiles: every family builds a closed solid whose volume is the section's area times the length, the section properties are the textbook ones
 # for shapes that have them, and the properties, analysis and schedule follow the profile.
 class Tables(unittest.TestCase):
-    def test_every_size_of_every_family_makes_a_valid_section(self):
-        for fam, info in PR.FAMILIES.items():
-            self.assertIn(PR.default_size(fam), info["sizes"], fam)
-            for name, dims in info["sizes"].items():
-                rs = PR.rolled(PR.rings(fam, dims), 0)
-                props = PR.properties(rs)
-                self.assertGreater(props["area_mm2"], 0, name)
-                self.assertGreater(props["ix_mm4"], 0, name)
-                verts, faces = PR.prism(rs, 1000.0)
-                self.assertEqual(self.open_edges(faces), [], name)                                   # watertight: every edge is shared by two faces, opposed
+    def test_tables(self):
+        with self.subTest("every size of every family makes a valid section"):
+            for fam, info in PR.FAMILIES.items():
+                self.assertIn(PR.default_size(fam), info["sizes"], fam)
+                for name, dims in info["sizes"].items():
+                    rs = PR.rolled(PR.rings(fam, dims), 0)
+                    props = PR.properties(rs)
+                    self.assertGreater(props["area_mm2"], 0, name)
+                    self.assertGreater(props["ix_mm4"], 0, name)
+                    verts, faces = PR.prism(rs, 1000.0)
+                    self.assertEqual(self.open_edges(faces), [], name)                                   # watertight: every edge is shared by two faces, opposed
+        with self.subTest("the catalogue names the families the ui offers"):
+            keys = [f["key"] for f in PR.catalogue()["families"]]
+            self.assertEqual(keys, ["HEA", "HEB", "HEM", "INP", "IPE", "UPE", "UNP", "L_equal", "L_unequal", "C", "CHS", "SHS", "RHS"])
+            self.assertIn("not checked against a supplier", PR.NOTE)
+        with self.subTest("known designations carry the tabulated dimensions"):
+            self.assertEqual(PR.FAMILIES["IPE"]["sizes"]["IPE 200"], {"h": 200, "b": 100, "tw": 5.6, "tf": 8.5})
+            self.assertEqual(PR.FAMILIES["HEA"]["sizes"]["HEA 200"], {"h": 190, "b": 200, "tw": 6.5, "tf": 10})
+            self.assertEqual(PR.FAMILIES["HEB"]["sizes"]["HEB 300"], {"h": 300, "b": 300, "tw": 11, "tf": 19})
+            self.assertEqual(PR.FAMILIES["UPE"]["sizes"]["UPE 200"], {"h": 200, "b": 80, "tw": 6, "tf": 11})
+            self.assertEqual(PR.FAMILIES["CHS"]["sizes"]["CHS 88.9x4"], {"d": 88.9, "t": 4})
+            self.assertEqual(PR.FAMILIES["L_unequal"]["sizes"]["L 100x75x8"], {"a": 100, "b": 75, "t": 8})
+        with self.subTest("an angle has its centroid off the middle and rolling turns the section"):
+            p = PR.properties(PR.rings("L_equal", {"a": 100, "b": 100, "t": 10}))
+            self.assertAlmostEqual(p["area_mm2"], 1900)
+            self.assertAlmostEqual(p["centroid_z_mm"], (1000 * -45 + 900 * 5) / 1900, places=6)           # below the middle: the foot is on the bottom
+            a = PR.properties(PR.rolled(PR.rings("RHS", {"h": 200, "b": 100, "t": 6}), 0))
+            b = PR.properties(PR.rolled(PR.rings("RHS", {"h": 200, "b": 100, "t": 6}), 90))
+            self.assertAlmostEqual(a["ix_mm4"], b["iz_mm4"], places=3)                                   # turned on its side, the horizontal axis is the weak one
+            self.assertAlmostEqual(a["iz_mm4"], b["ix_mm4"], places=3)
+            w, d = PR.bounds(PR.rolled(PR.rings("RHS", {"h": 200, "b": 100, "t": 6}), 90))
+            self.assertAlmostEqual(w, 200)
+            self.assertAlmostEqual(d, 100)
+        with self.subTest("bad dimensions are refused"):
+            for fam, bad in (("IPE", {"h": 200, "b": 100, "tw": 5.6, "tf": 120}), ("IPE", {"h": 200, "b": 100, "tw": 0, "tf": 8}), ("L_equal", {"a": 50, "b": 50, "t": 60}),
+                             ("C", {"h": 100, "b": 50, "c": 5, "t": 6}), ("CHS", {"d": 20, "t": 12}), ("SHS", {"a": 20, "t": 11}), ("RHS", {"h": 100, "b": 20, "t": 11}),
+                             ("HEA", {"h": 9000, "b": 100, "tw": 5, "tf": 8})):
+                with self.assertRaises(BadRequest):
+                    PR.validate(fam, bad)
+            with self.assertRaises(BadRequest):
+                PR.dims_of("IPE", "IPE 999")
+            with self.assertRaises(BadRequest):
+                PR.dims_of("IPE", "custom", {"h": 200})
+            self.assertEqual(PR.dims_of("IPE", "custom", {"h": 210, "b": 100, "tw": 6, "tf": 9})["h"], 210)
 
     @staticmethod
     def open_edges(faces):
@@ -34,19 +68,6 @@ class Tables(unittest.TestCase):
             for e in ((a, b), (b, c), (c, a)):
                 seen[e] = seen.get(e, 0) + 1
         return [e for e, n in seen.items() if seen.get((e[1], e[0]), 0) != n]
-
-    def test_the_catalogue_names_the_families_the_ui_offers(self):
-        keys = [f["key"] for f in PR.catalogue()["families"]]
-        self.assertEqual(keys, ["HEA", "HEB", "HEM", "INP", "IPE", "UPE", "UNP", "L_equal", "L_unequal", "C", "CHS", "SHS", "RHS"])
-        self.assertIn("not checked against a supplier", PR.NOTE)
-
-    def test_known_designations_carry_the_tabulated_dimensions(self):
-        self.assertEqual(PR.FAMILIES["IPE"]["sizes"]["IPE 200"], {"h": 200, "b": 100, "tw": 5.6, "tf": 8.5})
-        self.assertEqual(PR.FAMILIES["HEA"]["sizes"]["HEA 200"], {"h": 190, "b": 200, "tw": 6.5, "tf": 10})
-        self.assertEqual(PR.FAMILIES["HEB"]["sizes"]["HEB 300"], {"h": 300, "b": 300, "tw": 11, "tf": 19})
-        self.assertEqual(PR.FAMILIES["UPE"]["sizes"]["UPE 200"], {"h": 200, "b": 80, "tw": 6, "tf": 11})
-        self.assertEqual(PR.FAMILIES["CHS"]["sizes"]["CHS 88.9x4"], {"d": 88.9, "t": 4})
-        self.assertEqual(PR.FAMILIES["L_unequal"]["sizes"]["L 100x75x8"], {"a": 100, "b": 75, "t": 8})
 
     def test_section_properties_are_exact_for_the_outline(self):
         # a solid rectangle b x h: A = bh, I = bh^3/12 ; a hollow square tube: outer less inner
@@ -65,30 +86,6 @@ class Tables(unittest.TestCase):
         inertia = (d["b"] * d["h"] ** 3 - (d["b"] - d["tw"]) * (d["h"] - 2 * d["tf"]) ** 3) / 12
         self.assertAlmostEqual(p["ix_mm4"], inertia, places=3)
         self.assertAlmostEqual(p["area_mm2"], 2 * d["b"] * d["tf"] + d["tw"] * (d["h"] - 2 * d["tf"]))
-
-    def test_an_angle_has_its_centroid_off_the_middle_and_rolling_turns_the_section(self):
-        p = PR.properties(PR.rings("L_equal", {"a": 100, "b": 100, "t": 10}))
-        self.assertAlmostEqual(p["area_mm2"], 1900)
-        self.assertAlmostEqual(p["centroid_z_mm"], (1000 * -45 + 900 * 5) / 1900, places=6)           # below the middle: the foot is on the bottom
-        a = PR.properties(PR.rolled(PR.rings("RHS", {"h": 200, "b": 100, "t": 6}), 0))
-        b = PR.properties(PR.rolled(PR.rings("RHS", {"h": 200, "b": 100, "t": 6}), 90))
-        self.assertAlmostEqual(a["ix_mm4"], b["iz_mm4"], places=3)                                   # turned on its side, the horizontal axis is the weak one
-        self.assertAlmostEqual(a["iz_mm4"], b["ix_mm4"], places=3)
-        w, d = PR.bounds(PR.rolled(PR.rings("RHS", {"h": 200, "b": 100, "t": 6}), 90))
-        self.assertAlmostEqual(w, 200)
-        self.assertAlmostEqual(d, 100)
-
-    def test_bad_dimensions_are_refused(self):
-        for fam, bad in (("IPE", {"h": 200, "b": 100, "tw": 5.6, "tf": 120}), ("IPE", {"h": 200, "b": 100, "tw": 0, "tf": 8}), ("L_equal", {"a": 50, "b": 50, "t": 60}),
-                         ("C", {"h": 100, "b": 50, "c": 5, "t": 6}), ("CHS", {"d": 20, "t": 12}), ("SHS", {"a": 20, "t": 11}), ("RHS", {"h": 100, "b": 20, "t": 11}),
-                         ("HEA", {"h": 9000, "b": 100, "tw": 5, "tf": 8})):
-            with self.assertRaises(BadRequest):
-                PR.validate(fam, bad)
-        with self.assertRaises(BadRequest):
-            PR.dims_of("IPE", "IPE 999")
-        with self.assertRaises(BadRequest):
-            PR.dims_of("IPE", "custom", {"h": 200})
-        self.assertEqual(PR.dims_of("IPE", "custom", {"h": 210, "b": 100, "tw": 6, "tf": 9})["h"], 210)
 
 
 class Beams(unittest.TestCase):

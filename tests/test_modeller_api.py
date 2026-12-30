@@ -5,6 +5,10 @@ import unittest
 
 from . import profiler_env  # noqa: F401  (must come before anything saves an .sgeo; see that module for what it can skip)
 from .harness import ServerCase
+from ..modeller.errors import ModellerError, ModellerNotFound
+from ..modeller.model import Model
+from ..modeller.agent import _apply as apply_steps
+from ..modeller.session import MAX_UNDO, Session
 
 
 class ModellerApi(ServerCase):
@@ -110,6 +114,82 @@ class ModellerApi(ServerCase):
         status, body = self.api.call("POST", "/api/modeller/open", {"path": str(path)})
         self.assertEqual(status, 400)
         self.assertIn("not a readable SGEO file", body["error"]["message"] if "error" in body else str(body))
+
+
+class MalformedArguments(unittest.TestCase):
+    """Whatever arrives, an operation either does what was asked or refuses and leaves the model exactly as it was."""
+
+    def setUp(self):
+        self.S = Session(Model("Malformed", unit="mm"))
+        made = self.S.run("create_primitive", {"kind": "box"})["result"]
+        self.oid, self.bid = made["object"], made["body"]
+
+    def refused(self, op, args, kind=ModellerError):
+        before, revision, undo = self.S.model.digest(), self.S.model.d["revision"], len(self.S.undo)
+        with self.assertRaises(kind) as raised:
+            self.S.run(op, args)
+        self.assertEqual((self.S.model.digest(), self.S.model.d["revision"], len(self.S.undo)), (before, revision, undo))
+        return raised.exception
+
+    def test_a_value_that_cannot_be_saved_never_stays_in_the_model(self):
+        for key in ("visible", "locked", "name", "category", "material", "group"):
+            for bad in (float("nan"), float("inf"), [1], {"a": 1}):
+                with self.subTest(key=key, bad=str(bad)):
+                    self.refused("set_object", {"object": self.oid, key: bad})
+        self.refused("new_object", {"category": float("nan")})                      # found only when the finished model is written down: refused there, and rolled back
+        self.assertTrue(self.S.run("set_object", {"object": self.oid, "name": "Still works", "visible": False, "locked": True, "material": None, "group": None})["changed"])
+        self.S.undo_one()
+
+    def test_a_tick_is_not_a_size_and_a_list_is_not_a_name(self):
+        self.refused("set_transform", {"object": self.oid, "position": [True, True, True]})
+        self.refused("move_objects", {"objects": [self.oid], "delta": [True, 0, 0]})
+        self.refused("set_model", {"tolerance": True})
+        self.refused("set_model", {"tolerance": 10 ** 400})
+        self.refused("new_object", {"name": ["a"]})
+        self.refused("flip_faces", {"body": self.bid, "allow_invalid": "no"})       # a text is not a yes: it would have switched validation off
+        with self.assertRaises(ModellerError):
+            self.S.preview("flip_faces", {"body": self.bid, "allow_invalid": "no"})
+
+    def test_an_id_that_does_not_exist_or_is_no_id_is_not_found(self):
+        for bad in ("nowhere", 7, True, ["a"], {"a": 1}):
+            with self.subTest(bad=str(bad)):
+                self.refused("delete_object", {"object": bad}, ModellerNotFound)
+                self.refused("set_body", {"body": bad, "name": "x"}, ModellerNotFound)
+                with self.assertRaises(ModellerNotFound):
+                    self.S.run("stack", {"body": bad})
+
+    def test_a_question_with_the_wrong_kind_of_value_is_a_bad_request(self):
+        for op, args in (("snap", {"point": True}), ("plane_hit", {"origin": "zz", "direction": [0, 0, 1]}), ("interference", {"clearance": 10 ** 400}), ("check_formula", {"expression": []})):
+            with self.subTest(op):
+                self.refused(op, args)
+
+
+class ProposalsWithALongHistory(unittest.TestCase):
+    """The undo history is capped. A proposal of several steps is one undo, and a refused one leaves no trace, also when that cap is reached."""
+
+    def setUp(self):
+        self.S = Session(Model("History", unit="mm"))
+        self.oid = self.S.run("create_primitive", {"kind": "box"})["result"]["object"]
+        for _ in range(MAX_UNDO + 5):
+            self.S.run("move_objects", {"objects": [self.oid], "delta": [1, 0, 0]})
+        self.assertEqual(len(self.S.undo), MAX_UNDO)
+
+    def move(self, oid):
+        return {"kind": "op", "op": "move_objects", "args": {"objects": [oid], "delta": [5, 0, 0]}, "label": "move"}
+
+    def test_a_refused_proposal_leaves_the_history_as_it_was(self):
+        before, history = self.S.model.digest(), [m.digest() for _, m in self.S.undo]
+        with self.assertRaises(ModellerNotFound):
+            apply_steps(self.S, [self.move(self.oid), self.move("nowhere")], "assistant")
+        self.assertEqual((self.S.model.digest(), [m.digest() for _, m in self.S.undo]), (before, history))
+        self.S.undo_one()
+        self.assertEqual(self.S.model.digest(), history[-1])
+
+    def test_an_accepted_proposal_is_one_undo(self):
+        before = self.S.model.digest()
+        apply_steps(self.S, [self.move(self.oid)] * 3, "assistant")
+        self.assertEqual(self.S.undo_one(), "Assistant: move")
+        self.assertEqual(self.S.model.digest(), before)
 
 
 if __name__ == "__main__":

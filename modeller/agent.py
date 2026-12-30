@@ -72,8 +72,8 @@ def store(S: Session) -> Proposals:
 def _apply(S: Session, steps: list[dict], source: str) -> list[Any]:
     """Run the steps on ``S`` as one transaction: all of them, or the model is exactly as it was. One undo entry results."""
     with S.lock:
-        before, before_state, undo_len = S.model.clone(), S.state, len(S.undo)
-        redo = list(S.redo)
+        before, before_state = S.model.clone(), S.state
+        undo, redo, last = list(S.undo), list(S.redo), S.last          # the history itself, not its length: it is capped, so once it is full its length says nothing
         results: list[Any] = []
         S.source = source
         try:
@@ -86,21 +86,21 @@ def _apply(S: Session, steps: list[dict], source: str) -> list[Any]:
                     out = S.run(st["op"], st.get("args") or {}, source=source)
                     results.append(out.get("result"))
         except Exception:
-            S.model, S.state = before, before_state
-            while len(S.undo) > undo_len:
-                S.undo.pop()
+            S.model, S.state, S.last = before, before_state, last
+            S.undo.clear()
+            S.undo.extend(undo)
             S.redo = redo
             S.dirty = S.model.digest() != S.saved_digest
             raise
         finally:
             S.source = "manual"
-        del_from = undo_len
-        if len(S.undo) > del_from + 1:                      # collapse the intermediate steps: one proposal, one undo
-            kept = list(S.undo)[: del_from]
-            first = list(S.undo)[del_from][1]
+        known = {id(m) for _, m in undo}
+        added = [entry for entry in S.undo if id(entry[1]) not in known]
+        if len(added) > 1:                                  # collapse the intermediate steps: one proposal, one undo
+            kept = [entry for entry in S.undo if id(entry[1]) in known]
             S.undo.clear()
             S.undo.extend(kept)
-            S.undo.append(("Assistant: " + steps[0].get("label", "proposal"), first))
+            S.undo.append(("Assistant: " + steps[0].get("label", "proposal"), before))
         return jsonable(results)
 
 

@@ -109,21 +109,37 @@ class HubStructure(unittest.TestCase):
         own = {name for name in vars(type(HUB)) if not name.startswith("__")}
         self.assertTrue({"load", "require", "available", "reason", "record", "present"}.isdisjoint(own), "SPADRA's hub re-implements what the shared hub already does")
 
-    def test_no_reason_states_what_imports_on_some_other_computer(self):
-        for spec in SPECS:
-            for phrase in ENVIRONMENT_CLAIMS:
-                self.assertNotIn(phrase, spec.why_not, f"{spec.key}: {phrase!r} describes one computer, not the agent")
-        for role in roles():
-            for phrase in ENVIRONMENT_CLAIMS:
-                self.assertNotIn(phrase, role["used_for"], role["role"])
-
-    def test_a_role_gives_its_agents_reason_once_and_does_not_restate_it(self):
-        for role in roles():
-            if role["agent_calls"]:
-                self.assertNotIn("why_not", role, role["role"])
-            else:
-                self.assertEqual(role["why_not"], BY_KEY[role["agent"]].why_not, role["role"])
-                self.assertNotIn(role["why_not"], role["used_for"], role["role"])
+    def test_hub_structure(self):
+        with self.subTest("no reason states what imports on some other computer"):
+            for spec in SPECS:
+                for phrase in ENVIRONMENT_CLAIMS:
+                    self.assertNotIn(phrase, spec.why_not, f"{spec.key}: {phrase!r} describes one computer, not the agent")
+            for role in roles():
+                for phrase in ENVIRONMENT_CLAIMS:
+                    self.assertNotIn(phrase, role["used_for"], role["role"])
+        with self.subTest("a role gives its agents reason once and does not restate it"):
+            for role in roles():
+                if role["agent_calls"]:
+                    self.assertNotIn("why_not", role, role["role"])
+                else:
+                    self.assertEqual(role["why_not"], BY_KEY[role["agent"]].why_not, role["role"])
+                    self.assertNotIn(role["why_not"], role["used_for"], role["role"])
+        with self.subTest("planning names the commit adapters spadra really uses"):
+            self.assertEqual(ADAPTER_MODULE, "src.agents.planning.project_adapter")
+            why = BY_KEY["planning"].why_not
+            for name in ("project_adapter.py", "commit_reconciliation.py", "workflow_runtime.py"):
+                self.assertIn(name, why)
+            commits = (APPLICATIONS / "commits.py").read_text(encoding="utf-8")
+            host = (APPLICATIONS.parent / "tools" / "commit_host.py").read_text(encoding="utf-8")
+            self.assertIn("planning_types", commits)                            # SPADRA's commit path uses the adapters ...
+            self.assertIn("src.agents.planning.commit_reconciliation", host)    # ... and the Outbox it is built on
+            self.assertIn("src.agents.planning.workflow_runtime", host)
+        # Structured native tasks consult the installed policy without repeating execution.
+        with self.subTest("native tasks do not construct an extra factory or enter the retry envelope"):
+            pattern = re.compile(r"(import[^\n]*agent_factory|AgentFactory\s*\(|\bagent\.execute\(|\bsim\.execute\()")
+            for path in sorted(APPLICATIONS.glob("*.py")):
+                self.assertIsNone(pattern.search(path.read_text(encoding="utf-8")), f"{path.name} uses AgentFactory or an agent's execute(): update the Governance Agent's reason")
+            self.assertFalse(BY_KEY["governance"].integrated)
 
     def test_the_torch_claims_are_the_ones_slai_itself_makes(self):
         try:
@@ -134,24 +150,6 @@ class HubStructure(unittest.TestCase):
         for spec in SPECS:
             if "PyTorch" in spec.why_not:
                 self.assertTrue(profiles[spec.key]["torch_required"], f"{spec.key}: SLAI's own table does not say it needs PyTorch")
-
-    def test_planning_names_the_commit_adapters_spadra_really_uses(self):
-        self.assertEqual(ADAPTER_MODULE, "src.agents.planning.project_adapter")
-        why = BY_KEY["planning"].why_not
-        for name in ("project_adapter.py", "commit_reconciliation.py", "workflow_runtime.py"):
-            self.assertIn(name, why)
-        commits = (APPLICATIONS / "commits.py").read_text(encoding="utf-8")
-        host = (APPLICATIONS.parent / "tools" / "commit_host.py").read_text(encoding="utf-8")
-        self.assertIn("planning_types", commits)                            # SPADRA's commit path uses the adapters ...
-        self.assertIn("src.agents.planning.commit_reconciliation", host)    # ... and the Outbox it is built on
-        self.assertIn("src.agents.planning.workflow_runtime", host)
-
-    def test_native_tasks_do_not_construct_an_extra_factory_or_enter_the_retry_envelope(self):
-        """Structured native tasks consult the installed policy without repeating execution."""
-        pattern = re.compile(r"(import[^\n]*agent_factory|AgentFactory\s*\(|\bagent\.execute\(|\bsim\.execute\()")
-        for path in sorted(APPLICATIONS.glob("*.py")):
-            self.assertIsNone(pattern.search(path.read_text(encoding="utf-8")), f"{path.name} uses AgentFactory or an agent's execute(): update the Governance Agent's reason")
-        self.assertFalse(BY_KEY["governance"].integrated)
 
     def test_real_host_gate_can_deny_a_spatial_task_before_delivery(self):
         import tempfile

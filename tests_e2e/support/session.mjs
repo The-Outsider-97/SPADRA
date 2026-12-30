@@ -1,11 +1,12 @@
 // What an end-to-end test needs around its own steps: the real server on a free port, the real built client, a real browser, and the project's API as the page itself calls it.
 import { spawn } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
+import { removeFolder } from "./cleanup.mjs";
 
 const SLAI = process.env.SPADRA_SLAI_ROOT ?? resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "..");
 const PYTHON = process.env.PYTHON ?? (process.platform === "win32" ? "python" : "python3");
@@ -57,6 +58,6 @@ export async function openSession({ width = 1672, height = 941 } = {}) {
     await s.page.getByRole("button", { name: "Create" }).click();
     await s.page.getByRole("treeitem", { name: /^Level 01/ }).first().waitFor();
   };
-  s.close = async () => { await s.browser?.close(); s.server?.kill(); rmSync(dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); };
+  s.close = async () => { await s.browser?.close(); s.server?.kill(); await removeFolder(dataDir); };
   return s;
 }

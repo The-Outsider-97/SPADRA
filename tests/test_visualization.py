@@ -16,13 +16,23 @@ CASES = json.loads((Path(__file__).parent / "visual_cases.json").read_text(encod
 
 
 class SharedTable(unittest.TestCase):
-    def test_defaults(self):
-        self.assertEqual(VZ.normalise(None), CASES["defaults"])
-
-    def test_normalise_cases(self):
-        for case in CASES["normalise"]:
-            with self.subTest(case["name"]):
-                self.assertEqual(VZ.normalise(case["raw"]), case["expect"])
+    def test_shared_table(self):
+        with self.subTest("defaults"):
+            self.assertEqual(VZ.normalise(None), CASES["defaults"])
+        with self.subTest("normalise cases"):
+            for case in CASES["normalise"]:
+                with self.subTest(case["name"]):
+                    self.assertEqual(VZ.normalise(case["raw"]), case["expect"])
+        with self.subTest("shadows on"):
+            for case in CASES["shadows_on"]:
+                with self.subTest(str(case["visual"])):
+                    visual = VZ.normalise(case["visual"])
+                    self.assertEqual(VZ.shadows_on(visual), case["expect"])
+        with self.subTest("sun directions"):
+            for case in CASES["sun"]:
+                with self.subTest(str(case)):
+                    for got, want in zip(VZ.sun_direction(case["azimuth"], case["elevation"]), case["expect"]):
+                        self.assertAlmostEqual(got, want, places=9)
 
     def test_refused_cases(self):
         for case in CASES["refused"]:
@@ -38,61 +48,45 @@ class SharedTable(unittest.TestCase):
                     VZ.updated(base, case["patch"])
                 self.assertEqual(base["edge_boost"], 150.0)
 
-    def test_shadows_on(self):
-        for case in CASES["shadows_on"]:
-            with self.subTest(str(case["visual"])):
-                visual = VZ.normalise(case["visual"])
-                self.assertEqual(VZ.shadows_on(visual), case["expect"])
-
-    def test_sun_directions(self):
-        for case in CASES["sun"]:
-            with self.subTest(str(case)):
-                for got, want in zip(VZ.sun_direction(case["azimuth"], case["elevation"]), case["expect"]):
-                    self.assertAlmostEqual(got, want, places=9)
-
 
 class Module(unittest.TestCase):
-    def test_defaults_are_realistic_with_a_sun_and_no_optional_shadows(self):
-        v = VZ.normalise(None)
-        self.assertEqual(v["mode"], "realistic")
-        self.assertEqual(v["sun"], {"azimuth": 225.0, "elevation": 45.0})
-        self.assertTrue(VZ.shadows_on(v))                             # realistic shadows are automatic
-
-    def test_garbage_falls_back_field_by_field(self):
-        v = VZ.normalise({"mode": "toon", "edge_boost": "x", "sun": {"azimuth": 90, "elevation": 999}})
-        self.assertEqual(v["mode"], "realistic")
-        self.assertEqual(v["edge_boost"], 100.0)
-        self.assertEqual(v["sun"]["azimuth"], 90.0)
-        self.assertEqual(v["sun"]["elevation"], 45.0)
-
-    def test_edge_factor_maps_the_percentage_to_a_thickness_multiplier(self):
-        self.assertEqual(VZ.edge_factor(50), 1.5)
-        self.assertEqual(VZ.edge_factor(100), 2.0)
-        self.assertEqual(VZ.edge_factor(200), 3.0)
-
-    def test_updates_are_strict(self):
-        base = VZ.normalise(None)
-        self.assertEqual(VZ.updated(base, {"mode": "lined"})["mode"], "lined")
-        for bad in ({"mode": "toon"}, {"edge_boost": 20}, {"edge_boost": 250}, {"sun": {"elevation": 0}},
-                    {"sun": {"elevation": 91}}, {"nope": 1}, {"shadows": {"wireframe": True}}, {"shadows": {"realistic": False}}):
-            with self.assertRaises(VZ.VisualError, msg=str(bad)):
-                VZ.updated(base, bad)
-
-    def test_shadows_are_kept_per_mode_when_switching(self):
-        v = VZ.updated(VZ.normalise(None), {"mode": "colored", "shadows": {"colored": True}})
-        v = VZ.updated(v, {"mode": "gray"})
-        v = VZ.updated(v, {"mode": "colored"})
-        self.assertTrue(VZ.shadows_on(v))
-        self.assertFalse(VZ.shadows_on(VZ.updated(v, {"mode": "wireframe"})))
-
-    def test_sun_direction_is_a_unit_vector_pointing_where_the_angles_say(self):
-        x, y, z = VZ.sun_direction(0, 90)
-        self.assertAlmostEqual(z, 1.0)
-        x, y, z = VZ.sun_direction(90, 0.0001)
-        self.assertAlmostEqual(x, 1.0, places=3)                      # east
-        for az in range(0, 360, 45):
-            for el in (1, 30, 90):
-                self.assertAlmostEqual(math.sqrt(sum(c * c for c in VZ.sun_direction(az, el))), 1.0)
+    def test_module(self):
+        with self.subTest("defaults are realistic with a sun and no optional shadows"):
+            v = VZ.normalise(None)
+            self.assertEqual(v["mode"], "realistic")
+            self.assertEqual(v["sun"], {"azimuth": 225.0, "elevation": 45.0})
+            self.assertTrue(VZ.shadows_on(v))                             # realistic shadows are automatic
+        with self.subTest("garbage falls back field by field"):
+            v = VZ.normalise({"mode": "toon", "edge_boost": "x", "sun": {"azimuth": 90, "elevation": 999}})
+            self.assertEqual(v["mode"], "realistic")
+            self.assertEqual(v["edge_boost"], 100.0)
+            self.assertEqual(v["sun"]["azimuth"], 90.0)
+            self.assertEqual(v["sun"]["elevation"], 45.0)
+        with self.subTest("edge factor maps the percentage to a thickness multiplier"):
+            self.assertEqual(VZ.edge_factor(50), 1.5)
+            self.assertEqual(VZ.edge_factor(100), 2.0)
+            self.assertEqual(VZ.edge_factor(200), 3.0)
+        with self.subTest("updates are strict"):
+            base = VZ.normalise(None)
+            self.assertEqual(VZ.updated(base, {"mode": "lined"})["mode"], "lined")
+            for bad in ({"mode": "toon"}, {"edge_boost": 20}, {"edge_boost": 250}, {"sun": {"elevation": 0}},
+                        {"sun": {"elevation": 91}}, {"nope": 1}, {"shadows": {"wireframe": True}}, {"shadows": {"realistic": False}}):
+                with self.assertRaises(VZ.VisualError, msg=str(bad)):
+                    VZ.updated(base, bad)
+        with self.subTest("shadows are kept per mode when switching"):
+            v = VZ.updated(VZ.normalise(None), {"mode": "colored", "shadows": {"colored": True}})
+            v = VZ.updated(v, {"mode": "gray"})
+            v = VZ.updated(v, {"mode": "colored"})
+            self.assertTrue(VZ.shadows_on(v))
+            self.assertFalse(VZ.shadows_on(VZ.updated(v, {"mode": "wireframe"})))
+        with self.subTest("sun direction is a unit vector pointing where the angles say"):
+            x, y, z = VZ.sun_direction(0, 90)
+            self.assertAlmostEqual(z, 1.0)
+            x, y, z = VZ.sun_direction(90, 0.0001)
+            self.assertAlmostEqual(x, 1.0, places=3)                      # east
+            for az in range(0, 360, 45):
+                for el in (1, 30, 90):
+                    self.assertAlmostEqual(math.sqrt(sum(c * c for c in VZ.sun_direction(az, el))), 1.0)
 
 
 class InAProject(unittest.TestCase):

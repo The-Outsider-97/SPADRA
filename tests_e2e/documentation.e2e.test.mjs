@@ -3,13 +3,14 @@
 import { after, before, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createServer } from "node:net";
 import { idle } from "./support/idle.mjs";
 import { chromium } from "playwright";
+import { removeFolder } from "./support/cleanup.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const NESTED_SLAI = resolve(HERE, "..", "..", "..");
@@ -97,7 +98,7 @@ before(async () => {
 after(async () => {
   await browser?.close();
   server?.kill();
-  if (dataDir) rmSync(dataDir, { recursive: true, force: true });
+  if (dataDir) await removeFolder(dataDir);
 });
 
 describe("sections, elevations and schedules in a browser", () => {

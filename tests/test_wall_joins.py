@@ -400,24 +400,24 @@ class Following(Joints):
 
 
 class Mesh(unittest.TestCase):
-    def test_slanted_end_faces_are_planar_and_the_solid_is_closed(self):
-        verts, faces = G.wall_mesh(4.0, 0.2, 3.0, [(-0.5, 0.4, -1.5, 0.6)], ((0.1, -0.1), (-0.3, 0.3)))
-        self.assertTrue(all(len(f) == 3 for f in faces))
-        edges: dict[tuple[int, int], int] = {}
-        for a, b, c in faces:
-            for u, v in ((a, b), (b, c), (c, a)):
-                edges[(u, v)] = edges.get((u, v), 0) + 1
-        self.assertTrue(all(edges.get((v, u)) == n for (u, v), n in edges.items()))      # every edge is used once each way: closed and oriented
-        volume = sum(sum(verts[a][i] * (verts[b][(i + 1) % 3] * verts[c][(i + 2) % 3] - verts[b][(i + 2) % 3] * verts[c][(i + 1) % 3]) for i in range(3)) / 6
-                     for a, b, c in faces)
-        # the +y face runs from -2.1 to 1.7 (3.8 m), the -y face from -1.9 to 2.3 (4.2 m): a mean footprint of 4.0 × 0.2, 3 m high, less the opening
-        self.assertAlmostEqual(volume, 4.0 * 0.2 * 3.0 - 0.9 * 2.1 * 0.2, places=9)
-
-    def test_an_opening_may_not_run_into_a_cut_back_end(self):
-        with self.assertRaises(G.GeometryError):
-            G.wall_mesh(4.0, 0.2, 3.0, [(-2.0, -1.0, -1.5, 0.6)], ((-0.3, -0.3), (0.0, 0.0)))
-        with self.assertRaises(G.GeometryError):
-            G.wall_mesh(0.3, 0.2, 3.0, [], ((-0.2, -0.2), (-0.2, -0.2)))                       # the joints cut the whole wall away
+    def test_mesh_end(self):
+        with self.subTest("slanted end faces are planar and the solid is closed"):
+            verts, faces = G.wall_mesh(4.0, 0.2, 3.0, [(-0.5, 0.4, -1.5, 0.6)], ((0.1, -0.1), (-0.3, 0.3)))
+            self.assertTrue(all(len(f) == 3 for f in faces))
+            edges: dict[tuple[int, int], int] = {}
+            for a, b, c in faces:
+                for u, v in ((a, b), (b, c), (c, a)):
+                    edges[(u, v)] = edges.get((u, v), 0) + 1
+            self.assertTrue(all(edges.get((v, u)) == n for (u, v), n in edges.items()))      # every edge is used once each way: closed and oriented
+            volume = sum(sum(verts[a][i] * (verts[b][(i + 1) % 3] * verts[c][(i + 2) % 3] - verts[b][(i + 2) % 3] * verts[c][(i + 1) % 3]) for i in range(3)) / 6
+                         for a, b, c in faces)
+            # the +y face runs from -2.1 to 1.7 (3.8 m), the -y face from -1.9 to 2.3 (4.2 m): a mean footprint of 4.0 × 0.2, 3 m high, less the opening
+            self.assertAlmostEqual(volume, 4.0 * 0.2 * 3.0 - 0.9 * 2.1 * 0.2, places=9)
+        with self.subTest("an opening may not run into a cut back end"):
+            with self.assertRaises(G.GeometryError):
+                G.wall_mesh(4.0, 0.2, 3.0, [(-2.0, -1.0, -1.5, 0.6)], ((-0.3, -0.3), (0.0, 0.0)))
+            with self.assertRaises(G.GeometryError):
+                G.wall_mesh(0.3, 0.2, 3.0, [], ((-0.2, -0.2), (-0.2, -0.2)))                       # the joints cut the whole wall away
 
 
 if __name__ == "__main__":

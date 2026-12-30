@@ -15,41 +15,38 @@ from .harness import ServerCase
 
 
 class Tables(unittest.TestCase):
-    def test_all_five_tables_are_there_with_the_rows_of_the_spreadsheet(self):
-        counts = sfb.info()["counts"]
-        self.assertEqual(counts, {"0": 554, "1": 1010, "2": 26, "3": 152, "4": 489})
-        self.assertEqual(sfb.info()["version"], "2019-12-23")
-
-    def test_a_code_is_found_with_or_without_brackets_and_in_any_case(self):
-        self.assertEqual(sfb.lookup(1, "(21.1)")["en"], "External walls, non-load bearing")
-        self.assertEqual(sfb.lookup(1, "21.1")["code"], "(21.1)")
-        self.assertEqual(sfb.lookup(1, "(21.1) buitenwanden; niet constructief")["code"], "(21.1)")
-        self.assertEqual(sfb.lookup(2, "f")["code"], "F")
-        self.assertEqual(sfb.lookup(3, "E1")["code"], "e1")
-        self.assertIsNone(sfb.lookup(1, "99.99"))
-        self.assertIsNone(sfb.lookup(2, "(21.1)"))                  # a code belongs to its own table
-
-    def test_search_finds_by_number_and_by_word_in_either_language(self):
-        self.assertEqual(sfb.search("21.1", 1)[0]["code"], "(21.1)")
-        self.assertTrue(all(r["code"].startswith("(21.1") for r in sfb.search("21.1", 1, 5)))
-        self.assertIn("(22.2)", [r["code"] for r in sfb.search("binnenwanden constructief", 1)])
-        self.assertIn("(22.2)", [r["code"] for r in sfb.search("internal walls load", 1)])
-        self.assertEqual(sfb.search("creche", 0)[0]["code"], "446")           # accents do not matter
-        self.assertEqual(len(sfb.search("", None, 7)), 7)
-        with self.assertRaises(BadRequest):
-            sfb.search("x", 9)
-
-    def test_texts_the_spreadsheet_saved_through_the_dos_code_page_are_restored(self):
-        everything = " ".join(r[2] + r[3] for r in json.loads(sfb.DATA.read_text(encoding="utf-8"))["rows"])
-        self.assertNotIn("├", everything)
-        self.assertIn("crèches", sfb.lookup(0, "446")["nl"])
-
-    def test_every_suggested_code_exists(self):
-        for category, codes in sfb.SUGGESTED.items():
-            for code in codes:
-                self.assertIsNotNone(sfb.lookup(1, code), (category, code))
-            self.assertEqual([s["code"] for s in sfb.suggestions(category)], list(codes))
-        self.assertEqual(sfb.suggestions("grid"), [])
+    def test_tables(self):
+        with self.subTest("all five tables are there with the rows of the spreadsheet"):
+            counts = sfb.info()["counts"]
+            self.assertEqual(counts, {"0": 554, "1": 1010, "2": 26, "3": 152, "4": 489})
+            self.assertEqual(sfb.info()["version"], "2019-12-23")
+        with self.subTest("a code is found with or without brackets and in any case"):
+            self.assertEqual(sfb.lookup(1, "(21.1)")["en"], "External walls, non-load bearing")
+            self.assertEqual(sfb.lookup(1, "21.1")["code"], "(21.1)")
+            self.assertEqual(sfb.lookup(1, "(21.1) buitenwanden; niet constructief")["code"], "(21.1)")
+            self.assertEqual(sfb.lookup(2, "f")["code"], "F")
+            self.assertEqual(sfb.lookup(3, "E1")["code"], "e1")
+            self.assertIsNone(sfb.lookup(1, "99.99"))
+            self.assertIsNone(sfb.lookup(2, "(21.1)"))                  # a code belongs to its own table
+        with self.subTest("search finds by number and by word in either language"):
+            self.assertEqual(sfb.search("21.1", 1)[0]["code"], "(21.1)")
+            self.assertTrue(all(r["code"].startswith("(21.1") for r in sfb.search("21.1", 1, 5)))
+            self.assertIn("(22.2)", [r["code"] for r in sfb.search("binnenwanden constructief", 1)])
+            self.assertIn("(22.2)", [r["code"] for r in sfb.search("internal walls load", 1)])
+            self.assertEqual(sfb.search("creche", 0)[0]["code"], "446")           # accents do not matter
+            self.assertEqual(len(sfb.search("", None, 7)), 7)
+            with self.assertRaises(BadRequest):
+                sfb.search("x", 9)
+        with self.subTest("texts the spreadsheet saved through the dos code page are restored"):
+            everything = " ".join(r[2] + r[3] for r in json.loads(sfb.DATA.read_text(encoding="utf-8"))["rows"])
+            self.assertNotIn("├", everything)
+            self.assertIn("crèches", sfb.lookup(0, "446")["nl"])
+        with self.subTest("every suggested code exists"):
+            for category, codes in sfb.SUGGESTED.items():
+                for code in codes:
+                    self.assertIsNotNone(sfb.lookup(1, code), (category, code))
+                self.assertEqual([s["code"] for s in sfb.suggestions(category)], list(codes))
+            self.assertEqual(sfb.suggestions("grid"), [])
 
 
 class OnElements(unittest.TestCase):

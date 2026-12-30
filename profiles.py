@@ -319,7 +319,7 @@ def catalogue() -> dict[str, Any]:
 
 
 def check_family(family: Any) -> str:
-    if family not in FAMILIES:
+    if not isinstance(family, str) or family not in FAMILIES:
         raise BadRequest(f"profile must be 'rect' or one of {', '.join(FAMILIES)}")
     return str(family)
 

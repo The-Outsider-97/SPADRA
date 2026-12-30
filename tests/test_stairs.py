@@ -14,38 +14,36 @@ from applications.tools.errors import BadRequest
 # Stair design in SPADRA (P1-03): the riser interval, deterministic choice, flights and landings made from the ordinary stair element, infeasible
 # requests refused with the reason, and a headroom check against the real triangles above the stair.
 class Design(unittest.TestCase):
-    def test_interval_is_ceil_and_floor(self):
-        self.assertEqual(SR.riser_interval(3.2, SR.RULES), (16, 32))
-        self.assertEqual(SR.riser_interval(3.0, {**SR.RULES, "riser_min": 0.17, "riser_max": 0.18}), (17, 17))
-
-    def test_every_candidate_keeps_its_riser_inside_the_limits_and_the_choice_is_deterministic(self):
-        d = SR.design(3.2)
-        self.assertEqual(d["status"], "feasible")
-        for c in d["candidates"]:
-            if c["feasible"]:
-                self.assertTrue(SR.RULES["riser_min"] - 1e-9 <= c["riser"] <= SR.RULES["riser_max"] + 1e-9)
-                self.assertAlmostEqual(c["riser"] * c["risers"], 3.2)
-        self.assertEqual(SR.design(3.2)["chosen"], d["chosen"])
-        self.assertEqual(d["chosen"]["risers"], 18)                           # the first count whose 2R+T hits the middle of the comfort band
-        self.assertEqual(d["chosen"]["flights"], [9, 9])                      # more than 16 risers: two equal flights and a landing
-        self.assertAlmostEqual(d["chosen"]["comfort"], 0.625)
-
-    def test_infeasible_says_which_limit_makes_it_so(self):
-        d = SR.design(0.5, rules={**SR.RULES, "riser_min": 0.17, "riser_max": 0.18})
-        self.assertEqual(d["status"], "infeasible")
-        self.assertIsNone(d["chosen"])
-        self.assertIn("No whole number of risers", d["reasons"][0])
-        d = SR.design(3.2, available=2.0)                                      # too little room for the treads
-        self.assertEqual(d["status"], "infeasible")
-        self.assertTrue(d["failing_checks"])
-
-    def test_bad_rules_are_refused(self):
-        with self.assertRaises(BadRequest):
-            SR.rules_from({"riser_min": 250, "riser_max": 200})
-        with self.assertRaises(BadRequest):
-            SR.rules_from({"nonsense": 1})
-        with self.assertRaises(BadRequest):
-            SR.design(0.01)
+    def test_design(self):
+        with self.subTest("interval is ceil and floor"):
+            self.assertEqual(SR.riser_interval(3.2, SR.RULES), (16, 32))
+            self.assertEqual(SR.riser_interval(3.0, {**SR.RULES, "riser_min": 0.17, "riser_max": 0.18}), (17, 17))
+        with self.subTest("every candidate keeps its riser inside the limits and the choice is deterministic"):
+            d = SR.design(3.2)
+            self.assertEqual(d["status"], "feasible")
+            for c in d["candidates"]:
+                if c["feasible"]:
+                    self.assertTrue(SR.RULES["riser_min"] - 1e-9 <= c["riser"] <= SR.RULES["riser_max"] + 1e-9)
+                    self.assertAlmostEqual(c["riser"] * c["risers"], 3.2)
+            self.assertEqual(SR.design(3.2)["chosen"], d["chosen"])
+            self.assertEqual(d["chosen"]["risers"], 18)                           # the first count whose 2R+T hits the middle of the comfort band
+            self.assertEqual(d["chosen"]["flights"], [9, 9])                      # more than 16 risers: two equal flights and a landing
+            self.assertAlmostEqual(d["chosen"]["comfort"], 0.625)
+        with self.subTest("infeasible says which limit makes it so"):
+            d = SR.design(0.5, rules={**SR.RULES, "riser_min": 0.17, "riser_max": 0.18})
+            self.assertEqual(d["status"], "infeasible")
+            self.assertIsNone(d["chosen"])
+            self.assertIn("No whole number of risers", d["reasons"][0])
+            d = SR.design(3.2, available=2.0)                                      # too little room for the treads
+            self.assertEqual(d["status"], "infeasible")
+            self.assertTrue(d["failing_checks"])
+        with self.subTest("bad rules are refused"):
+            with self.assertRaises(BadRequest):
+                SR.rules_from({"riser_min": 250, "riser_max": 200})
+            with self.assertRaises(BadRequest):
+                SR.rules_from({"nonsense": 1})
+            with self.assertRaises(BadRequest):
+                SR.design(0.01)
 
 
 class InTheModel(unittest.TestCase):
@@ -279,22 +277,21 @@ class Refusals(Base):
 
 
 class DesignStairTurning(unittest.TestCase):
-    def test_straight_design_is_unchanged(self):
-        d = SR.design(3.2)
-        self.assertEqual((d["chosen"]["risers"], d["chosen"]["flights"], d["chosen"]["landings"]), (18, [9, 9], 1))
-        self.assertEqual(d["chosen"]["layout"], "straight")
-
-    def test_turning_layouts_have_two_flights_and_one_landing(self):
-        for layout in ("L", "U"):
-            d = SR.design(3.2, layout=layout, available=4.5, width=1.0)
-            self.assertEqual(d["status"], "feasible")
-            self.assertEqual((len(d["chosen"]["flights"]), d["chosen"]["landings"], d["chosen"]["layout"]), (2, 1, layout))
-            self.assertEqual(sum(d["chosen"]["flights"]), d["chosen"]["risers"])
-
-    def test_the_odd_riser_goes_to_the_first_flight(self):
-        self.assertEqual(SR._turning_split(21), [11, 10])
-        self.assertEqual(SR._turning_split(22), [11, 11])
-        self.assertEqual(SR._turning_split(3), [3])
+    def test_design_stair_turning(self):
+        with self.subTest("straight design is unchanged"):
+            d = SR.design(3.2)
+            self.assertEqual((d["chosen"]["risers"], d["chosen"]["flights"], d["chosen"]["landings"]), (18, [9, 9], 1))
+            self.assertEqual(d["chosen"]["layout"], "straight")
+        with self.subTest("turning layouts have two flights and one landing"):
+            for layout in ("L", "U"):
+                d = SR.design(3.2, layout=layout, available=4.5, width=1.0)
+                self.assertEqual(d["status"], "feasible")
+                self.assertEqual((len(d["chosen"]["flights"]), d["chosen"]["landings"], d["chosen"]["layout"]), (2, 1, layout))
+                self.assertEqual(sum(d["chosen"]["flights"]), d["chosen"]["risers"])
+        with self.subTest("the odd riser goes to the first flight"):
+            self.assertEqual(SR._turning_split(21), [11, 10])
+            self.assertEqual(SR._turning_split(22), [11, 11])
+            self.assertEqual(SR._turning_split(3), [3])
 
 
 if __name__ == "__main__":

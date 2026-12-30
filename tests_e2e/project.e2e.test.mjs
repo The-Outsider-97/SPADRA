@@ -3,13 +3,14 @@
 import { after, before, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createServer } from "node:net";
 import { idle } from "./support/idle.mjs";
 import { chromium } from "playwright";
+import { removeFolder } from "./support/cleanup.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = process.env.SPADRA_E2E_ROOT ?? resolve(HERE, "..", "..", "..");
@@ -67,7 +68,7 @@ before(async () => {
   await api("/project/new", { method: "POST", body: JSON.stringify({ name: "Untitled project", unit: "mm" }) }); await page.reload(); await settle();
   level = (await api("/project/tree")).levels[0].id;
 });
-after(async () => { await browser?.close(); server?.kill(); if (dataDir) rmSync(dataDir, { recursive: true, force: true }); });
+after(async () => { await browser?.close(); server?.kill(); if (dataDir) await removeFolder(dataDir); });
 
 describe("project properties, backups and recovery", () => {
   it("shows an unsaved project honestly: no path, no files, no backups, and recovery is disabled", async () => {

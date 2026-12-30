@@ -594,7 +594,7 @@ def _remember(project: Any, rec: dict[str, Any]) -> dict[str, Any]:
 def plan(project: Any, p: Mapping[str, Any]) -> dict[str, Any]:
     """Validate a previewed run against the project and turn its outputs into the ordinary commands that would apply them, plus the provenance record.
     Changes nothing. ``apply`` runs this inside one command; the assistant turns it into a proposal a person approves."""
-    rec = _runs(project).get(p.get("run"))
+    rec = _runs(project).get(p.get("run")) if isinstance(p.get("run"), str) else None
     if rec is None:
         raise NotFound("There is no such run; run the script again to preview it")
     if rec["status"] != "ok":

@@ -405,7 +405,7 @@ def analyze(source: dict, *, unit: str = "mm", model_unit: str = "mm", tolerance
                 c["regions"].append({"points": int(len(idx)), "t0": float(t.min()), "t1": float(t.max()), "idx": idx})
                 c["all"] = np.concatenate([c["all"], idx])
                 c["support"] += int(len(idx))
-                planes.remove(p)
+                planes = [q for q in planes if q is not p]                             # by identity: a plane holds arrays, and comparing those has no yes or no
                 diags.append(issue("recon.tangent_strip", "reconstruct.features", "plane", "a face of the part", f"{len(idx)} points on a plane tangent to a cylinder of radius {c['radius']:.4g}",
                                    "Merged into the cylinder: its points lie on the cylinder surface within the tolerance", severity="info"))
     for i, p in enumerate(planes):

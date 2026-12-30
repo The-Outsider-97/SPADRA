@@ -48,19 +48,42 @@ class ObjAdapter(unittest.TestCase):
         self.assertEqual(info["triangulated"], 1)
         self.assertEqual(info["skipped"], {"texture coordinates": 1, "vertex normals": 1, "material assignments": 1})
 
-    def test_faces_before_any_name_form_an_unnamed_first_object(self):
-        groups, info = import_obj(b"v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n")
-        self.assertEqual(groups[0][0], "")
-        self.assertTrue(info["unnamed"])
-
-    def test_malformed_files_are_refused_with_a_reason(self):
-        bad = {b"": "invalid OBJ", b"v 0 0\nf 1 1 1\n": "three coordinates", b"v a b c\n": "not a number", b"v 0 0 0\nf 1 2 3\n": "does not exist", b"v 0 0 0\nv 1 0 0\nv 0 1 0\nf 0 1 2\n": "does not exist",
-               b"v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2\n": "at least three", b"v 0 0 0\n": "no faces", b"v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 x 3\n": "not an integer",
-               b"\xff\xfe": "UTF-8", b"v 1e999 0 0\nv 0 0 0\nv 0 1 0\nf 1 2 3\n": "finite"}
-        for raw, why in bad.items():
-            with self.assertRaises((ValidationError, UnsupportedFeatureError), msg=raw) as c:
-                import_obj(raw)
-            self.assertIn(why, str(c.exception), raw)
+    def test_obj_adapter(self):
+        with self.subTest("faces before any name form an unnamed first object"):
+            groups, info = import_obj(b"v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n")
+            self.assertEqual(groups[0][0], "")
+            self.assertTrue(info["unnamed"])
+        with self.subTest("malformed files are refused with a reason"):
+            bad = {b"": "invalid OBJ", b"v 0 0\nf 1 1 1\n": "three coordinates", b"v a b c\n": "not a number", b"v 0 0 0\nf 1 2 3\n": "does not exist", b"v 0 0 0\nv 1 0 0\nv 0 1 0\nf 0 1 2\n": "does not exist",
+                   b"v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2\n": "at least three", b"v 0 0 0\n": "no faces", b"v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 x 3\n": "not an integer",
+                   b"\xff\xfe": "UTF-8", b"v 1e999 0 0\nv 0 0 0\nv 0 1 0\nf 1 2 3\n": "finite"}
+            for raw, why in bad.items():
+                with self.assertRaises((ValidationError, UnsupportedFeatureError), msg=raw) as c:
+                    import_obj(raw)
+                self.assertIn(why, str(c.exception), raw)
+        with self.subTest("only triangle meshes can be written"):
+            with self.assertRaises(UnsupportedFeatureError):
+                export_obj([("box", {"kind": "box", "size": [1, 1, 1], "center": [0, 0, 0]})])
+            with self.assertRaises(UnsupportedFeatureError):
+                export_obj([])
+        with self.subTest("document level conversion reports what it drops"):
+            doc = SGEODocument.new("t", unit="m")
+            a = doc.add_box(width=1, depth=2, height=3, name="Box")
+            doc.add_group("Group")
+            doc.attach_semantics(a, {"note": "x"}, namespace="spadra")
+            data, report = doc.to_obj()
+            r = report.as_dict()
+            self.assertEqual(r["adapter"], "wavefront-obj")
+            self.assertIn("semantic metadata", r["dropped"])
+            self.assertIn("scene hierarchy (objects are listed flat)", r["dropped"])
+            back, _ = SGEODocument.from_obj(data, unit="m")
+            self.assertAlmostEqual(back.volume(back.query_ids()[0], unit="m"), 6.0, places=9)
+        with self.subTest("a selection exports only what was chosen"):
+            doc = SGEODocument.new("t", unit="m")
+            a = doc.add_box(width=1, depth=1, height=1, name="A")
+            doc.add_box(width=1, depth=1, height=1, name="B")
+            data, _ = doc.to_obj([a])
+            self.assertEqual(data.decode().count("\no "), 1)
 
     def test_free_form_geometry_is_refused_not_skipped(self):
         with self.assertRaises(UnsupportedFeatureError):
@@ -69,32 +92,6 @@ class ObjAdapter(unittest.TestCase):
     def test_degenerate_triangles_are_dropped_and_counted(self):
         groups, info = import_obj(b"v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\nf 1 1 2\n")
         self.assertEqual((len(groups[0][1]["faces"]), info["skipped"]), (1, {"degenerate triangles": 1}))
-
-    def test_only_triangle_meshes_can_be_written(self):
-        with self.assertRaises(UnsupportedFeatureError):
-            export_obj([("box", {"kind": "box", "size": [1, 1, 1], "center": [0, 0, 0]})])
-        with self.assertRaises(UnsupportedFeatureError):
-            export_obj([])
-
-    def test_document_level_conversion_reports_what_it_drops(self):
-        doc = SGEODocument.new("t", unit="m")
-        a = doc.add_box(width=1, depth=2, height=3, name="Box")
-        doc.add_group("Group")
-        doc.attach_semantics(a, {"note": "x"}, namespace="spadra")
-        data, report = doc.to_obj()
-        r = report.as_dict()
-        self.assertEqual(r["adapter"], "wavefront-obj")
-        self.assertIn("semantic metadata", r["dropped"])
-        self.assertIn("scene hierarchy (objects are listed flat)", r["dropped"])
-        back, _ = SGEODocument.from_obj(data, unit="m")
-        self.assertAlmostEqual(back.volume(back.query_ids()[0], unit="m"), 6.0, places=9)
-
-    def test_a_selection_exports_only_what_was_chosen(self):
-        doc = SGEODocument.new("t", unit="m")
-        a = doc.add_box(width=1, depth=1, height=1, name="A")
-        doc.add_box(width=1, depth=1, height=1, name="B")
-        data, _ = doc.to_obj([a])
-        self.assertEqual(data.decode().count("\no "), 1)
 
 
 class Sniffing(unittest.TestCase):
@@ -126,62 +123,58 @@ class Sniffing(unittest.TestCase):
 
 
 class Inspection(unittest.TestCase):
-    def test_an_stl_says_what_it_holds_and_that_its_unit_is_an_assumption(self):
-        out = IO.inspect_file("model", "stl", cube_stl(1000.0), name="cube.stl", unit="mm")
-        self.assertTrue(out["valid"])
-        self.assertEqual(out["unit"], {"value": "mm", "declared": False})
-        self.assertEqual((out["counts"]["objects"], out["counts"]["mesh_triangles"], out["counts"]["mesh_vertices"]), (1, 12, 8))
-        self.assertEqual(out["extent"]["size"], [1000.0, 1000.0, 1000.0])
-        self.assertAlmostEqual(out["extent"]["metres"], 1.0, places=6)
-        self.assertTrue(any("do not state a unit" in i["message"] for i in out["issues"]))
-        self.assertEqual(out["report"]["status"], "partial")                     # STL drops names and units
-
-    def test_a_suspicious_size_is_flagged_as_a_probable_wrong_unit(self):
-        out = IO.inspect_file("model", "stl", cube_stl(1000.0), name="big.stl", unit="m")                # a 1000 m cube
-        self.assertTrue(out["valid"])
-        out = IO.inspect_file("model", "stl", cube_stl(1e9), name="big.stl", unit="m")
-        self.assertTrue(any("unit may be wrong" in i["message"] for i in out["issues"]))
-        tiny = IO.inspect_file("model", "stl", cube_stl(0.001), name="tiny.stl", unit="mm")
-        self.assertTrue(any("unit may be wrong" in i["message"] for i in tiny["issues"]))
-
-    def test_a_damaged_file_is_invalid_with_a_reason_and_nothing_raised(self):
-        p = Project.create("G")
-        p.execute("model.add_wall", {"start": [0, 0], "end": [3000, 0], "level": p.manifest["levels"][0]["id"]})
-        raw = p.model.to_glb()[0]
-        out = IO.inspect_file("model", "glb", raw[: len(raw) // 2], name="cut.glb")
-        self.assertFalse(out["valid"])
-        self.assertTrue(out["issues"][0]["message"])
-        flipped = bytearray(p.model.dumps())
-        flipped[len(flipped) // 2] ^= 0xFF
-        self.assertFalse(IO.inspect_file("model", "sgeo", bytes(flipped), name="x.sgeo")["valid"])
-
-    def test_a_native_file_reports_version_unit_and_where_it_came_from(self):
-        p = Project.create("N")
-        p.execute("model.add_wall", {"start": [0, 0], "end": [3000, 0], "level": p.manifest["levels"][0]["id"]})
-        data, _ = IO.export_model(p, "sgeo")
-        out = IO.inspect_file("model", "sgeo", data, name="n.sgeo")
-        self.assertTrue(out["valid"])
-        self.assertEqual((out["unit"]["declared"], out["metadata"]["spadra_project"]), (True, True))
-        self.assertTrue(out["version"])
-        self.assertEqual(out["report"]["status"], "complete")
-
-    def test_a_drawing_reports_entities_layers_and_units(self):
-        p = Project.create("D")
-        plan = next(v["id"] for v in p.manifest["views"] if v["kind"] == "plan")
-        p.execute("draw.line", {"drawing": plan, "start": [0, 0], "end": [1000, 0]})
-        p.execute("draw.circle", {"drawing": plan, "center": [500, 500], "radius": 250})
-        out = IO.inspect_file("drawing", "sdrw", p.drawing(plan).dumps(), name="plan.sdrw")
-        self.assertTrue(out["valid"])
-        self.assertEqual((out["counts"]["entities"], out["counts"]["kinds"], out["unit"]), (2, {"line": 1, "circle": 1}, {"value": "mm", "declared": True}))
-        svg = IO.inspect_file("drawing", "svg", p.drawing(plan).to_svg()[0].encode(), name="plan.svg")
-        self.assertTrue(svg["valid"])
-
-    def test_the_size_limit_is_enforced_before_parsing(self):
-        out = IO.inspect_file("model", "glb", b"glTF" + bytes(IO.MAX_IMPORT_BYTES), name="huge.glb")
-        self.assertFalse(out["valid"])
-        self.assertIn("larger than", out["issues"][0]["message"])
-        with self.assertRaises(LimitExceeded):
-            IO.decode("A" * (IO.MAX_IMPORT_BYTES * 2))
+    def test_inspection(self):
+        with self.subTest("an stl says what it holds and that its unit is an assumption"):
+            out = IO.inspect_file("model", "stl", cube_stl(1000.0), name="cube.stl", unit="mm")
+            self.assertTrue(out["valid"])
+            self.assertEqual(out["unit"], {"value": "mm", "declared": False})
+            self.assertEqual((out["counts"]["objects"], out["counts"]["mesh_triangles"], out["counts"]["mesh_vertices"]), (1, 12, 8))
+            self.assertEqual(out["extent"]["size"], [1000.0, 1000.0, 1000.0])
+            self.assertAlmostEqual(out["extent"]["metres"], 1.0, places=6)
+            self.assertTrue(any("do not state a unit" in i["message"] for i in out["issues"]))
+            self.assertEqual(out["report"]["status"], "partial")                     # STL drops names and units
+        with self.subTest("a suspicious size is flagged as a probable wrong unit"):
+            out = IO.inspect_file("model", "stl", cube_stl(1000.0), name="big.stl", unit="m")                # a 1000 m cube
+            self.assertTrue(out["valid"])
+            out = IO.inspect_file("model", "stl", cube_stl(1e9), name="big.stl", unit="m")
+            self.assertTrue(any("unit may be wrong" in i["message"] for i in out["issues"]))
+            tiny = IO.inspect_file("model", "stl", cube_stl(0.001), name="tiny.stl", unit="mm")
+            self.assertTrue(any("unit may be wrong" in i["message"] for i in tiny["issues"]))
+        with self.subTest("a damaged file is invalid with a reason and nothing raised"):
+            p = Project.create("G")
+            p.execute("model.add_wall", {"start": [0, 0], "end": [3000, 0], "level": p.manifest["levels"][0]["id"]})
+            raw = p.model.to_glb()[0]
+            out = IO.inspect_file("model", "glb", raw[: len(raw) // 2], name="cut.glb")
+            self.assertFalse(out["valid"])
+            self.assertTrue(out["issues"][0]["message"])
+            flipped = bytearray(p.model.dumps())
+            flipped[len(flipped) // 2] ^= 0xFF
+            self.assertFalse(IO.inspect_file("model", "sgeo", bytes(flipped), name="x.sgeo")["valid"])
+        with self.subTest("a native file reports version unit and where it came from"):
+            p = Project.create("N")
+            p.execute("model.add_wall", {"start": [0, 0], "end": [3000, 0], "level": p.manifest["levels"][0]["id"]})
+            data, _ = IO.export_model(p, "sgeo")
+            out = IO.inspect_file("model", "sgeo", data, name="n.sgeo")
+            self.assertTrue(out["valid"])
+            self.assertEqual((out["unit"]["declared"], out["metadata"]["spadra_project"]), (True, True))
+            self.assertTrue(out["version"])
+            self.assertEqual(out["report"]["status"], "complete")
+        with self.subTest("a drawing reports entities layers and units"):
+            p = Project.create("D")
+            plan = next(v["id"] for v in p.manifest["views"] if v["kind"] == "plan")
+            p.execute("draw.line", {"drawing": plan, "start": [0, 0], "end": [1000, 0]})
+            p.execute("draw.circle", {"drawing": plan, "center": [500, 500], "radius": 250})
+            out = IO.inspect_file("drawing", "sdrw", p.drawing(plan).dumps(), name="plan.sdrw")
+            self.assertTrue(out["valid"])
+            self.assertEqual((out["counts"]["entities"], out["counts"]["kinds"], out["unit"]), (2, {"line": 1, "circle": 1}, {"value": "mm", "declared": True}))
+            svg = IO.inspect_file("drawing", "svg", p.drawing(plan).to_svg()[0].encode(), name="plan.svg")
+            self.assertTrue(svg["valid"])
+        with self.subTest("the size limit is enforced before parsing"):
+            out = IO.inspect_file("model", "glb", b"glTF" + bytes(IO.MAX_IMPORT_BYTES), name="huge.glb")
+            self.assertFalse(out["valid"])
+            self.assertIn("larger than", out["issues"][0]["message"])
+            with self.assertRaises(LimitExceeded):
+                IO.decode("A" * (IO.MAX_IMPORT_BYTES * 2))
 
     def test_a_missing_library_is_reported_as_missing_not_as_a_bad_file(self):
         if importlib.util.find_spec("ifcopenshell"):

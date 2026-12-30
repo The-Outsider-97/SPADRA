@@ -4,13 +4,14 @@
 import { after, before, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createServer } from "node:net";
 import { idle } from "./support/idle.mjs";
 import { chromium } from "playwright";
+import { removeFolder } from "./support/cleanup.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SLAI = resolve(HERE, "..", "..", "..");
@@ -95,7 +96,7 @@ before(async () => {
 after(async () => {
   await browser?.close();
   server?.kill();
-  if (dataDir) rmSync(dataDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  if (dataDir) await removeFolder(dataDir);
 });
 
 describe("associative dimensions in a browser", () => {

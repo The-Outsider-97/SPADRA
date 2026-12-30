@@ -329,66 +329,60 @@ def build(name, **v):
 
 
 class Generators(unittest.TestCase):
-    def test_facade_panels_are_separate_closed_solids_within_the_limit(self):
-        S = build("facade")
-        d = S.run("diagnostics", {})["result"]["bodies"]
-        b = next(iter(d))
-        self.assertEqual(d[b]["class"], "closed_solid")
-        self.assertEqual(d[b]["components"], 20 * 24)                    # one closed shell per panel
-        rep = S.run("panel_report", {"body": b})["result"]
-        self.assertEqual(rep["count"], 480)
-        self.assertLessEqual(rep["longest_edge"], 1500 * (1 + 1e-9))
-        self.assertEqual(rep["exceeding"], {"max_panel": [], "max_warp": []})
-
-    def test_the_twist_makes_the_facade_doubly_curved_and_the_arch_alone_does_not(self):
-        flat = build("facade", twist=0).run("panel_report", {"body": "b2"})["result"]
-        self.assertLess(flat["max_warp"], 1e-6)                          # an arch is developable: flat panels fit it exactly
-        twisted = build("facade", twist=30).run("panel_report", {"body": "b2"})["result"]
-        self.assertGreater(twisted["max_warp"], 1.0)                     # a real, measured warp in millimetres
-
-    def test_panel_volume_matches_area_times_thickness_for_flat_panels(self):
-        S = build("facade", twist=0, bendacross=0, gap=1, panelthickness=80, columns=10, rows=12, maxpanel=5000)
-        d = S.run("diagnostics", {})["result"]["bodies"]["b2"]
-        self.assertAlmostEqual(d["volume"], (2400 - 1) * (1000 - 1) * 80 * 120, delta=1e-6 * 24000 * 12000 * 80)
-
-    def test_a_panel_over_the_limit_refuses_the_edit_and_says_which(self):
-        S = build("facade")
-        rev = S.model.d["revision"]
-        with self.assertRaises(ModellerError) as cm:
+    def test_generators(self):
+        with self.subTest("facade panels are separate closed solids within the limit"):
+            S = build("facade")
+            d = S.run("diagnostics", {})["result"]["bodies"]
+            b = next(iter(d))
+            self.assertEqual(d[b]["class"], "closed_solid")
+            self.assertEqual(d[b]["components"], 20 * 24)                    # one closed shell per panel
+            rep = S.run("panel_report", {"body": b})["result"]
+            self.assertEqual(rep["count"], 480)
+            self.assertLessEqual(rep["longest_edge"], 1500 * (1 + 1e-9))
+            self.assertEqual(rep["exceeding"], {"max_panel": [], "max_warp": []})
+        with self.subTest("the twist makes the facade doubly curved and the arch alone does not"):
+            flat = build("facade", twist=0).run("panel_report", {"body": "b2"})["result"]
+            self.assertLess(flat["max_warp"], 1e-6)                          # an arch is developable: flat panels fit it exactly
+            twisted = build("facade", twist=30).run("panel_report", {"body": "b2"})["result"]
+            self.assertGreater(twisted["max_warp"], 1.0)                     # a real, measured warp in millimetres
+        with self.subTest("panel volume matches area times thickness for flat panels"):
+            S = build("facade", twist=0, bendacross=0, gap=1, panelthickness=80, columns=10, rows=12, maxpanel=5000)
+            d = S.run("diagnostics", {})["result"]["bodies"]["b2"]
+            self.assertAlmostEqual(d["volume"], (2400 - 1) * (1000 - 1) * 80 * 120, delta=1e-6 * 24000 * 12000 * 80)
+        with self.subTest("a panel over the limit refuses the edit and says which"):
+            S = build("facade")
+            rev = S.model.d["revision"]
+            with self.assertRaises(ModellerError) as cm:
+                S.run("set_param", {"key": "Columns", "value": 10})
+            self.assertIn("longer than 1500", str(cm.exception))
+            self.assertEqual(S.model.d["revision"], rev)                    # nothing was half applied
+            self.assertEqual(S.model.d["params"]["Columns"]["value"], 20)
+        with self.subTest("enforce off reports instead of refusing"):
+            S = build("facade")
+            mid = next(m for m, x in S.model.d["modifiers"].items() if x["kind"] == "panelize")
+            S.run("edit_modifier", {"modifier": mid, "args": {"enforce": False}})
             S.run("set_param", {"key": "Columns", "value": 10})
-        self.assertIn("longer than 1500", str(cm.exception))
-        self.assertEqual(S.model.d["revision"], rev)                    # nothing was half applied
-        self.assertEqual(S.model.d["params"]["Columns"]["value"], 20)
-
-    def test_enforce_off_reports_instead_of_refusing(self):
-        S = build("facade")
-        mid = next(m for m, x in S.model.d["modifiers"].items() if x["kind"] == "panelize")
-        S.run("edit_modifier", {"modifier": mid, "args": {"enforce": False}})
-        S.run("set_param", {"key": "Columns", "value": 10})
-        rep = S.run("panel_report", {"body": "b2"})["result"]
-        self.assertGreater(len(rep["exceeding"]["max_panel"]), 0)
-        self.assertGreater(rep["longest_edge"], 1500)
-
-    def test_space_frame_counts_members_and_is_valid(self):
-        S = build("space_frame")
-        d = S.run("diagnostics", {})["result"]["bodies"]["b2"]
-        self.assertTrue(d["ok"], d["issues"])
-        self.assertEqual(d["self_intersections"], 0)
-        nodes, edges = (9 + 1) * (6 + 1), 9 * 7 + 10 * 6
-        self.assertEqual(d["components"], nodes + edges)
-        self.assertEqual(d["class"], "closed_solid")
-
-    def test_space_frame_refuses_members_too_short_for_their_nodes(self):
-        S = build("space_frame")
-        with self.assertRaises(ModellerError) as cm:
-            S.run("set_param", {"key": "Node", "value": 600})
-        self.assertIn("overlap", str(cm.exception))
-
-    def test_shell_is_a_closed_solid_of_the_requested_thickness(self):
-        S = build("shell", rise=0, twist=0, thickness=200)
-        d = S.run("diagnostics", {})["result"]["bodies"]["b2"]
-        self.assertEqual(d["class"], "closed_solid")
-        self.assertAlmostEqual(d["volume"], 12000 * 8000 * 200, delta=12000 * 8000 * 200 * 1e-6)
+            rep = S.run("panel_report", {"body": "b2"})["result"]
+            self.assertGreater(len(rep["exceeding"]["max_panel"]), 0)
+            self.assertGreater(rep["longest_edge"], 1500)
+        with self.subTest("space frame counts members and is valid"):
+            S = build("space_frame")
+            d = S.run("diagnostics", {})["result"]["bodies"]["b2"]
+            self.assertTrue(d["ok"], d["issues"])
+            self.assertEqual(d["self_intersections"], 0)
+            nodes, edges = (9 + 1) * (6 + 1), 9 * 7 + 10 * 6
+            self.assertEqual(d["components"], nodes + edges)
+            self.assertEqual(d["class"], "closed_solid")
+        with self.subTest("space frame refuses members too short for their nodes"):
+            S = build("space_frame")
+            with self.assertRaises(ModellerError) as cm:
+                S.run("set_param", {"key": "Node", "value": 600})
+            self.assertIn("overlap", str(cm.exception))
+        with self.subTest("shell is a closed solid of the requested thickness"):
+            S = build("shell", rise=0, twist=0, thickness=200)
+            d = S.run("diagnostics", {})["result"]["bodies"]["b2"]
+            self.assertEqual(d["class"], "closed_solid")
+            self.assertAlmostEqual(d["volume"], 12000 * 8000 * 200, delta=12000 * 8000 * 200 * 1e-6)
 
     def test_parameters_regenerate_the_whole_facade(self):
         S = build("facade")
@@ -484,54 +478,48 @@ class SunflowerTests(unittest.TestCase):
                 return p["value"]
         raise KeyError(name)
 
-    def test_total_height_is_the_height_parameter(self):
-        for h, S in self.plants.items():
-            self.assertAlmostEqual(SF.height_of(S), h, delta=h * 1e-4, msg="height at Height=%g" % h)
-
-    def test_every_part_is_a_closed_solid(self):
-        for h, S in self.plants.items():
-            for bid in S.model.d["bodies"]:
-                self.assertEqual(S.run("measure", {"body": bid})["result"]["class"], "closed_solid", "%s at %g" % (S.model.d["bodies"][bid]["name"], h))
-
-    def test_taller_plants_are_thicker_with_more_petals_and_a_bigger_head(self):
-        s5, s10, s20 = (self.plants[h] for h in (500.0, 1000.0, 2000.0))
-        for name in ("StemR", "DiscR", "PetalL", "LeafL"):
-            self.assertLess(self.value(s5, name), self.value(s10, name))
-            self.assertLess(self.value(s10, name), self.value(s20, name))
-        self.assertLess(self.value(s5, "PetalsPerRow"), self.value(s10, "PetalsPerRow"))
-        self.assertLess(self.value(s10, "PetalsPerRow"), self.value(s20, "PetalsPerRow"))
-        self.assertLess(self.value(s5, "LeafPairs"), self.value(s20, "LeafPairs"))
-
-    def test_changing_height_on_an_existing_model_rescales_it(self):
-        S = SF.build(1000.0)
-        key = next(k for k, p in S.model.d["params"].items() if p["name"] == "Height")
-        S.run("set_param", {"key": key, "value": 1500.0})
-        self.assertAlmostEqual(SF.height_of(S), 1500.0, delta=0.15)
-
-    def test_every_piece_is_attached_nothing_floats(self):
-        for h, S in self.plants.items():
-            floating = [(r["part"], r["vertices"]) for r in SF.attachment_report(S) if not r["attached"]]
-            self.assertEqual(floating, [], "floating pieces at Height=%g" % h)
-
-    def test_every_leaf_is_present(self):
-        # a stack of two arrays used to lose copies; 2 leaves per pair, one pair per LeafPairs
-        for S in self.plants.values():
-            body = next(bid for bid, b in S.model.d["bodies"].items() if b["name"] == "Leaves")
-            self.assertEqual(len(S.state.bodies[body].mesh.v), 2 * int(self.value(S, "LeafPairs")) * 238)
-
-    def test_template_builds_in_every_unit(self):
-        # metres and feet used to fail: the crossing test compared an area with the tolerance, so it read near misses as hits the larger the unit was
-        from ..modeller import templates as T
-        from ..modeller.session import Session
-        self.assertIn("sunflower", T.TEMPLATES)
-        for unit, per_metre in (("m", 1.0), ("ft", 1 / 0.3048)):
-            S = Session(T.build("sunflower", "Sunflower", unit))
-            self.assertAlmostEqual(SF.height_of(S), per_metre, delta=0.001 * per_metre, msg=unit)
-
-    def test_petal_count_is_a_multiple_of_four(self):
-        # the highest petal tip then always lies on the bend plane, which is what keeps the height exact at every size
-        for S in self.plants.values():
-            self.assertEqual(int(self.value(S, "PetalsPerRow")) % 4, 0)
+    def test_sunflower(self):
+        with self.subTest("total height is the height parameter"):
+            for h, S in self.plants.items():
+                self.assertAlmostEqual(SF.height_of(S), h, delta=h * 1e-4, msg="height at Height=%g" % h)
+        with self.subTest("every part is a closed solid"):
+            for h, S in self.plants.items():
+                for bid in S.model.d["bodies"]:
+                    self.assertEqual(S.run("measure", {"body": bid})["result"]["class"], "closed_solid", "%s at %g" % (S.model.d["bodies"][bid]["name"], h))
+        with self.subTest("taller plants are thicker with more petals and a bigger head"):
+            s5, s10, s20 = (self.plants[h] for h in (500.0, 1000.0, 2000.0))
+            for name in ("StemR", "DiscR", "PetalL", "LeafL"):
+                self.assertLess(self.value(s5, name), self.value(s10, name))
+                self.assertLess(self.value(s10, name), self.value(s20, name))
+            self.assertLess(self.value(s5, "PetalsPerRow"), self.value(s10, "PetalsPerRow"))
+            self.assertLess(self.value(s10, "PetalsPerRow"), self.value(s20, "PetalsPerRow"))
+            self.assertLess(self.value(s5, "LeafPairs"), self.value(s20, "LeafPairs"))
+        with self.subTest("changing height on an existing model rescales it"):
+            S = SF.build(1000.0)
+            key = next(k for k, p in S.model.d["params"].items() if p["name"] == "Height")
+            S.run("set_param", {"key": key, "value": 1500.0})
+            self.assertAlmostEqual(SF.height_of(S), 1500.0, delta=0.15)
+        with self.subTest("every piece is attached nothing floats"):
+            for h, S in self.plants.items():
+                floating = [(r["part"], r["vertices"]) for r in SF.attachment_report(S) if not r["attached"]]
+                self.assertEqual(floating, [], "floating pieces at Height=%g" % h)
+        with self.subTest("every leaf is present"):
+            # a stack of two arrays used to lose copies; 2 leaves per pair, one pair per LeafPairs
+            for S in self.plants.values():
+                body = next(bid for bid, b in S.model.d["bodies"].items() if b["name"] == "Leaves")
+                self.assertEqual(len(S.state.bodies[body].mesh.v), 2 * int(self.value(S, "LeafPairs")) * 238)
+        with self.subTest("template builds in every unit"):
+            # metres and feet used to fail: the crossing test compared an area with the tolerance, so it read near misses as hits the larger the unit was
+            from ..modeller import templates as T
+            from ..modeller.session import Session
+            self.assertIn("sunflower", T.TEMPLATES)
+            for unit, per_metre in (("m", 1.0), ("ft", 1 / 0.3048)):
+                S = Session(T.build("sunflower", "Sunflower", unit))
+                self.assertAlmostEqual(SF.height_of(S), per_metre, delta=0.001 * per_metre, msg=unit)
+        with self.subTest("petal count is a multiple of four"):
+            # the highest petal tip then always lies on the bend plane, which is what keeps the height exact at every size
+            for S in self.plants.values():
+                self.assertEqual(int(self.value(S, "PetalsPerRow")) % 4, 0)
 
 
 if __name__ == "__main__":

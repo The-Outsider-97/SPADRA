@@ -36,9 +36,10 @@ SETTINGS_FIELDS: dict[str, Field] = {
     "max_scene_vertices": Field(400_000, 1_000, 20_000_000),
     "recent_projects": Field(12, 0, 100),
     "backups_kept": Field(5, 1, 50),
+    "recovery_copy_seconds": Field(60, 0, 3600),
     "plan": Field(DEFAULT_PLAN, kind=str),
 }
-LIMITED = tuple(k for k in SETTINGS_FIELDS if k not in ("port", "plan"))        # the settings a plan may lower
+LIMITED = tuple(k for k in SETTINGS_FIELDS if k not in ("port", "plan", "recovery_copy_seconds"))        # the settings a plan may lower
 _PLAN_NAME = re.compile(r"^[a-z][a-z0-9_-]{0,31}$")
 
 

@@ -10,34 +10,33 @@ from src.utils.sgeo import SGEODocument
 
 
 class ReferenceDatumTests(unittest.TestCase):
-    def test_rotation_and_native_round_trip(self):
-        project = SimpleNamespace(model=SGEODocument.new("Reference"))
-        created = reference_lines.update(project, {"start": [0, 0, 0], "end": [1000, 0, 0]}, .001)
-        oid = created["id"]
-        result = reference_lines.update(project, {"length": 2000, "angle": 90}, .001, oid)
-        self.assertEqual([p["id"] for p in result["planes"]], [p["id"] for p in created["planes"]])
-        self.assertAlmostEqual(result["planes"][-1]["origin"][1], 2)
-        with TemporaryDirectory() as root:
-            path = Path(root) / "model.sgeo"
-            project.model.save(path)
-            with SGEODocument.open(path) as model:
-                self.assertAlmostEqual(elements.m(model.get(oid)["metadata"], "end")[1], 2)
-                self.assertIsNone(model.get(oid).get("geometry"))
-
-    def test_invalid_edit_is_atomic(self):
-        project = SimpleNamespace(model=SGEODocument.new("Reference"))
-        oid = reference_lines.update(project, {"start": [0, 0], "end": [1, 0]}, 1)["id"]
-        before = project.model.revision
-        with self.assertRaises(BadRequest):
-            reference_lines.update(project, {"end": [0, 0]}, 1, oid)
-        self.assertEqual(before, project.model.revision)
-
-    def test_browse_package_directly(self):
-        with TemporaryDirectory() as root:
-            folder = Path(root) / "Étage 2.spadra"
-            folder.mkdir()
-            (Path(root) / "file.txt").touch()
-            self.assertEqual(list_folders(Path(root))["folders"], [{"name": folder.name, "path": str(folder)}])
+    def test_reference_datum(self):
+        with self.subTest("rotation and native round trip"):
+            project = SimpleNamespace(model=SGEODocument.new("Reference"))
+            created = reference_lines.update(project, {"start": [0, 0, 0], "end": [1000, 0, 0]}, .001)
+            oid = created["id"]
+            result = reference_lines.update(project, {"length": 2000, "angle": 90}, .001, oid)
+            self.assertEqual([p["id"] for p in result["planes"]], [p["id"] for p in created["planes"]])
+            self.assertAlmostEqual(result["planes"][-1]["origin"][1], 2)
+            with TemporaryDirectory() as root:
+                path = Path(root) / "model.sgeo"
+                project.model.save(path)
+                with SGEODocument.open(path) as model:
+                    self.assertAlmostEqual(elements.m(model.get(oid)["metadata"], "end")[1], 2)
+                    self.assertIsNone(model.get(oid).get("geometry"))
+        with self.subTest("invalid edit is atomic"):
+            project = SimpleNamespace(model=SGEODocument.new("Reference"))
+            oid = reference_lines.update(project, {"start": [0, 0], "end": [1, 0]}, 1)["id"]
+            before = project.model.revision
+            with self.assertRaises(BadRequest):
+                reference_lines.update(project, {"end": [0, 0]}, 1, oid)
+            self.assertEqual(before, project.model.revision)
+        with self.subTest("browse package directly"):
+            with TemporaryDirectory() as root:
+                folder = Path(root) / "Étage 2.spadra"
+                folder.mkdir()
+                (Path(root) / "file.txt").touch()
+                self.assertEqual(list_folders(Path(root))["folders"], [{"name": folder.name, "path": str(folder)}])
 
 
 class HostedReferenceTests(unittest.TestCase):
@@ -113,28 +112,28 @@ class HostedReferenceTests(unittest.TestCase):
             project.save(root)
             self.assertEqual(Project.open(root).scene_data()["references"][0]["points"], points())
 
-    def test_recursive_reference_deletion_is_one_undo(self):
-        from applications.SPADRA.project import Project
-        project = Project.create("Hosted lines")
-        host = project.execute("model.add_reference_line", {"start": [0, 0], "length": 1200})["result"]["id"]
-        child = project.execute("model.place_on_reference", {"host": host, "plane": "longitudinal",
-                                "start": [0, 0], "end": [200, 0]})["result"]["id"]
-        project.execute("model.delete", {"id": host, "include_reference_dependents": True})
-        self.assertFalse(elements.alive(project, child))
-        project.undo()
-        self.assertTrue(elements.alive(project, host))
-        self.assertEqual(project.manifest["reference_hosts"][child]["host"], host)
-
-    def test_hosted_reference_move_persists_in_plane_and_follows_parent(self):
-        from applications.SPADRA.project import Project
-        project = Project.create("Hosted move")
-        host = project.execute("model.add_reference_line", {"start": [0, 0], "length": 1000})["result"]["id"]
-        child = project.execute("model.place_on_reference", {"host": host, "plane": "longitudinal",
-                                "start": [0, 0], "end": [200, 0]})["result"]["id"]
-        project.execute("model.move", {"id": child, "dy": 1})
-        project.execute("model.move", {"ids": [child, host], "dx": 2})
-        start = lambda: elements.m(elements.meta_of(project, child), "start")
-        self.assertEqual(start(), [2, 1, 0])
-        with self.assertRaises(BadRequest):
-            project.execute("model.move", {"id": child, "dz": .5})
-        self.assertEqual(start(), [2, 1, 0])
+    def test_hosted_reference(self):
+        with self.subTest("recursive reference deletion is one undo"):
+            from applications.SPADRA.project import Project
+            project = Project.create("Hosted lines")
+            host = project.execute("model.add_reference_line", {"start": [0, 0], "length": 1200})["result"]["id"]
+            child = project.execute("model.place_on_reference", {"host": host, "plane": "longitudinal",
+                                    "start": [0, 0], "end": [200, 0]})["result"]["id"]
+            project.execute("model.delete", {"id": host, "include_reference_dependents": True})
+            self.assertFalse(elements.alive(project, child))
+            project.undo()
+            self.assertTrue(elements.alive(project, host))
+            self.assertEqual(project.manifest["reference_hosts"][child]["host"], host)
+        with self.subTest("hosted reference move persists in plane and follows parent"):
+            from applications.SPADRA.project import Project
+            project = Project.create("Hosted move")
+            host = project.execute("model.add_reference_line", {"start": [0, 0], "length": 1000})["result"]["id"]
+            child = project.execute("model.place_on_reference", {"host": host, "plane": "longitudinal",
+                                    "start": [0, 0], "end": [200, 0]})["result"]["id"]
+            project.execute("model.move", {"id": child, "dy": 1})
+            project.execute("model.move", {"ids": [child, host], "dx": 2})
+            start = lambda: elements.m(elements.meta_of(project, child), "start")
+            self.assertEqual(start(), [2, 1, 0])
+            with self.assertRaises(BadRequest):
+                project.execute("model.move", {"id": child, "dz": .5})
+            self.assertEqual(start(), [2, 1, 0])

@@ -42,85 +42,79 @@ def plate() -> tuple[Session, str, str]:
 class Steps(unittest.TestCase):
     ORDER = ["specification", "operations", "solid", "mesh", "boundaries", "simulation", "provenance"]
 
-    def test_a_good_part_passes_the_geometry_steps_and_is_still_not_simulated(self):
-        S, a, b = plate()
-        r, s = ready(S, a, unit="mm", element_size=4, material={"youngs_modulus_gpa": 210, "poissons_ratio": 0.3},
-                     boundaries=[{"name": "clamp", "kind": "support", "faces": ["f-x:0:0"]}, {"name": "pin", "kind": "load", "faces": [b + ":side"]}])
-        self.assertEqual([x["stage"] for x in r["stages"]], self.ORDER)
-        self.assertEqual([s[k]["state"] for k in self.ORDER], ["passed", "passed", "passed", "passed", "passed", "not_assessed", "passed"])
-        self.assertTrue(r["mesh_ready"] and r["analysis_defined"])
-        self.assertIsNone(r["structural_verdict"])
-        self.assertEqual(s["simulation"]["solver"], {"available": False, "reached": False, "engine": None})
-        self.assertEqual(s["boundaries"]["assignments"][1]["faces"], 16, "a round surface is named once, not chord by chord")
+    def test_steps(self):
+        with self.subTest("a good part passes the geometry steps and is still not simulated"):
+            S, a, b = plate()
+            r, s = ready(S, a, unit="mm", element_size=4, material={"youngs_modulus_gpa": 210, "poissons_ratio": 0.3},
+                         boundaries=[{"name": "clamp", "kind": "support", "faces": ["f-x:0:0"]}, {"name": "pin", "kind": "load", "faces": [b + ":side"]}])
+            self.assertEqual([x["stage"] for x in r["stages"]], self.ORDER)
+            self.assertEqual([s[k]["state"] for k in self.ORDER], ["passed", "passed", "passed", "passed", "passed", "not_assessed", "passed"])
+            self.assertTrue(r["mesh_ready"] and r["analysis_defined"])
+            self.assertIsNone(r["structural_verdict"])
+            self.assertEqual(s["simulation"]["solver"], {"available": False, "reached": False, "engine": None})
+            self.assertEqual(s["boundaries"]["assignments"][1]["faces"], 16, "a round surface is named once, not chord by chord")
+        with self.subTest("no answer holds a safety factor a stress or a verdict"):
+            S, a, _ = plate()
+            said = json.dumps(ready(S, a)[0]).lower()
+            for word in ("safety_factor", "safety factor", "stress", "utilisation", "utilization", '"safe"'):
+                self.assertNotIn(word, said)
+        with self.subTest("checking changes nothing"):
+            S, a, _ = plate()
+            d, rev = S.model.digest(), S.model.d["revision"]
+            ready(S, a, element_size=1)
+            S.run("interference", {})
+            S.run("labelled_mesh", {"body": a})
+            self.assertEqual((S.model.digest(), S.model.d["revision"]), (d, rev))
+        with self.subTest("a wrong specification fails there and does not hide the geometry"):
+            S, a, _ = plate()
+            for spec in ({"element_size": 0}, {"element_size": -3}, {"element_size": float("nan")}, {"element_size": "small"}, {"element_size": True}, {"unit": "m"}, {"colour": "red"}, {"material": "steel"},
+                         {"material": {"youngs_modulus_gpa": -1, "poissons_ratio": 0.3}}, {"material": {"youngs_modulus_gpa": 210, "poissons_ratio": 0.5}}, {"material": {"youngs_modulus_gpa": 210}}):
+                with self.subTest(spec=spec):
+                    r, s = ready(S, a, **spec)
+                    self.assertEqual(s["specification"]["state"], "failed")
+                    self.assertEqual(s["solid"]["state"], "passed")
+                    self.assertFalse(r["mesh_ready"] or r["analysis_defined"])
+        with self.subTest("an open surface stops at the solid and the steps after it wait"):
+            S = session()
+            a = S.run("create_mesh", {"vertices": [[0, 0, 0], [10, 0, 0], [10, 10, 0], [0, 10, 0]], "faces": [[0, 1, 2, 3]]})["result"]["body"]
+            r, s = ready(S, a)
+            self.assertEqual((s["solid"]["state"], s["mesh"]["state"]), ("failed", "blocked"))
+            self.assertFalse(r["mesh_ready"])
+        with self.subTest("needle edges and loose pieces are remarks with numbers"):
+            S = session()
+            wedge = S.run("create_mesh", {"vertices": [[0, 0, 0], [100, 0, 0], [100, 0, 2], [0, 50, 0], [100, 50, 0], [100, 50, 2]], "faces": [[0, 1, 2], [3, 5, 4], [0, 3, 4, 1], [1, 4, 5, 2], [0, 2, 5, 3]]})["result"]["body"]
+            _, s = ready(S, wedge)
+            self.assertEqual(s["mesh"]["state"], "warning")
+            self.assertAlmostEqual(s["mesh"]["sharpest_material_angle"], math.degrees(math.atan(0.02)), places=4)
+            a = make(S, "box", (0, 200, 0), width=10, depth=10, height=10)
+            boolean(S, a, make(S, "box", (50, 200, 0), width=10, depth=10, height=10), "union")
+            _, s = ready(S, a)
+            self.assertEqual((s["mesh"]["pieces"], s["mesh"]["cavities"], s["mesh"]["state"]), (2, 0, "warning"))
+        with self.subTest("a cavity is a cavity and not a second piece"):
+            S = session()
+            a = make(S, "box", width=30, depth=30, height=30)
+            boolean(S, a, make(S, "box", (0, 0, 10), width=10, depth=10, height=10))
+            _, s = ready(S, a)
+            self.assertEqual((s["mesh"]["pieces"], s["mesh"]["cavities"], s["mesh"]["state"]), (1, 1, "passed"))
+        with self.subTest("elements coarser than the part s edges are pointed out"):
+            S, a, _ = plate()
+            self.assertEqual(ready(S, a, element_size=2)[1]["mesh"]["state"], "passed")
+            coarse = ready(S, a, element_size=45)[1]["mesh"]
+            self.assertEqual(coarse["state"], "warning")
+            self.assertIn("shorter than the element size", coarse["message"])
 
-    def test_no_answer_holds_a_safety_factor_a_stress_or_a_verdict(self):
-        S, a, _ = plate()
-        said = json.dumps(ready(S, a)[0]).lower()
-        for word in ("safety_factor", "safety factor", "stress", "utilisation", "utilization", '"safe"'):
-            self.assertNotIn(word, said)
-
-    def test_checking_changes_nothing(self):
-        S, a, _ = plate()
-        d, rev = S.model.digest(), S.model.d["revision"]
-        ready(S, a, element_size=1)
-        S.run("interference", {})
-        S.run("labelled_mesh", {"body": a})
-        self.assertEqual((S.model.digest(), S.model.d["revision"]), (d, rev))
-
-    def test_a_wrong_specification_fails_there_and_does_not_hide_the_geometry(self):
-        S, a, _ = plate()
-        for spec in ({"element_size": 0}, {"element_size": -3}, {"element_size": float("nan")}, {"element_size": "small"}, {"element_size": True}, {"unit": "m"}, {"colour": "red"}, {"material": "steel"},
-                     {"material": {"youngs_modulus_gpa": -1, "poissons_ratio": 0.3}}, {"material": {"youngs_modulus_gpa": 210, "poissons_ratio": 0.5}}, {"material": {"youngs_modulus_gpa": 210}}):
-            with self.subTest(spec=spec):
-                r, s = ready(S, a, **spec)
-                self.assertEqual(s["specification"]["state"], "failed")
-                self.assertEqual(s["solid"]["state"], "passed")
-                self.assertFalse(r["mesh_ready"] or r["analysis_defined"])
-
-    def test_an_open_surface_stops_at_the_solid_and_the_steps_after_it_wait(self):
-        S = session()
-        a = S.run("create_mesh", {"vertices": [[0, 0, 0], [10, 0, 0], [10, 10, 0], [0, 10, 0]], "faces": [[0, 1, 2, 3]]})["result"]["body"]
-        r, s = ready(S, a)
-        self.assertEqual((s["solid"]["state"], s["mesh"]["state"]), ("failed", "blocked"))
-        self.assertFalse(r["mesh_ready"])
-
-    def test_needle_edges_and_loose_pieces_are_remarks_with_numbers(self):
-        S = session()
-        wedge = S.run("create_mesh", {"vertices": [[0, 0, 0], [100, 0, 0], [100, 0, 2], [0, 50, 0], [100, 50, 0], [100, 50, 2]], "faces": [[0, 1, 2], [3, 5, 4], [0, 3, 4, 1], [1, 4, 5, 2], [0, 2, 5, 3]]})["result"]["body"]
-        _, s = ready(S, wedge)
-        self.assertEqual(s["mesh"]["state"], "warning")
-        self.assertAlmostEqual(s["mesh"]["sharpest_material_angle"], math.degrees(math.atan(0.02)), places=4)
-        a = make(S, "box", (0, 200, 0), width=10, depth=10, height=10)
-        boolean(S, a, make(S, "box", (50, 200, 0), width=10, depth=10, height=10), "union")
-        _, s = ready(S, a)
-        self.assertEqual((s["mesh"]["pieces"], s["mesh"]["cavities"], s["mesh"]["state"]), (2, 0, "warning"))
-
-    def test_a_cavity_is_a_cavity_and_not_a_second_piece(self):
-        S = session()
-        a = make(S, "box", width=30, depth=30, height=30)
-        boolean(S, a, make(S, "box", (0, 0, 10), width=10, depth=10, height=10))
-        _, s = ready(S, a)
-        self.assertEqual((s["mesh"]["pieces"], s["mesh"]["cavities"], s["mesh"]["state"]), (1, 1, "passed"))
-
-    def test_elements_coarser_than_the_part_s_edges_are_pointed_out(self):
-        S, a, _ = plate()
-        self.assertEqual(ready(S, a, element_size=2)[1]["mesh"]["state"], "passed")
-        coarse = ready(S, a, element_size=45)[1]["mesh"]
-        self.assertEqual(coarse["state"], "warning")
-        self.assertIn("shorter than the element size", coarse["message"])
-
-    def test_a_switched_off_step_is_mentioned(self):
-        S, a, _ = plate()
-        m = S.model.body(a)["stack"][0]
-        S.run("edit_modifier", {"modifier": m, "enabled": False})
-        self.assertEqual(ready(S, a)[1]["operations"]["state"], "warning")
-
-    def test_the_same_part_has_the_same_mesh_fingerprint_and_a_changed_part_another(self):
-        S, a, _ = plate()
-        one, two = (ready(S, a)[1]["provenance"]["mesh_sha256"] for _ in range(2))
-        S.run("set_dimension", {"body": a, "name": "width", "value": 101})
-        self.assertEqual(one, two)
-        self.assertNotEqual(ready(S, a)[1]["provenance"]["mesh_sha256"], one)
+    def test_steps_2(self):
+        with self.subTest("a switched off step is mentioned"):
+            S, a, _ = plate()
+            m = S.model.body(a)["stack"][0]
+            S.run("edit_modifier", {"modifier": m, "enabled": False})
+            self.assertEqual(ready(S, a)[1]["operations"]["state"], "warning")
+        with self.subTest("the same part has the same mesh fingerprint and a changed part another"):
+            S, a, _ = plate()
+            one, two = (ready(S, a)[1]["provenance"]["mesh_sha256"] for _ in range(2))
+            S.run("set_dimension", {"body": a, "name": "width", "value": 101})
+            self.assertEqual(one, two)
+            self.assertNotEqual(ready(S, a)[1]["provenance"]["mesh_sha256"], one)
 
 
 class Boundaries(unittest.TestCase):
@@ -129,27 +123,27 @@ class Boundaries(unittest.TestCase):
             S, a, _ = plate()
         return ready(S, a, boundaries=boundaries)[1]["boundaries"]
 
-    def test_missing_double_and_malformed_assignments_fail_with_the_reason(self):
-        ok = {"name": "clamp", "kind": "support", "faces": ["f-x:0:0"]}
-        for extra, why in (({"name": "pull", "kind": "load", "faces": ["f+q:0:0"]}, "do not exist"), ({"name": "pull", "kind": "load", "faces": ["f-x:0:0"]}, "both claim"), ({"name": "pull", "kind": "wind", "faces": ["f+x:0:0"]}, "support or load"),
-                           ({"name": "pull", "kind": "load", "faces": []}, "needs"), ({"name": "pull", "kind": "load", "faces": [7]}, "do not exist"), ("pull", "needs"), ({"name": "pull", "kind": "load", "faces": [{"reference": "r99"}]}, "do not exist")):
-            with self.subTest(extra=extra):
-                s = self.state([ok, extra])
-                self.assertEqual(s["state"], "failed")
-                self.assertIn(why, s["message"])
-        self.assertEqual(self.state("everywhere")["state"], "failed")
-        self.assertEqual(self.state([ok])["state"], "warning", "a support without a load is not an analysis")
-        self.assertEqual(self.state(None)["state"], "not_requested")
-
-    def test_a_support_on_a_reference_follows_the_face_and_fails_when_the_face_is_gone(self):
-        S, a, _ = plate()
-        r = S.run("make_reference", {"body": a, "kind": "face", "element": "f+z:0:0"})["result"]["reference"]
-        both = [{"name": "top", "kind": "support", "faces": [{"reference": r}]}, {"name": "pull", "kind": "load", "faces": ["f+x:0:0"]}]
-        self.assertEqual(self.state(both, S, a)["state"], "passed")
-        S.run("set_dimension", {"body": a, "name": "height", "value": 25})
-        self.assertEqual(self.state(both, S, a)["state"], "passed")
-        boolean(S, a, make(S, "box", (0, 0, 15), width=300, depth=300, height=50))
-        self.assertEqual(self.state(both, S, a)["state"], "failed")
+    def test_boundaries(self):
+        with self.subTest("missing double and malformed assignments fail with the reason"):
+            ok = {"name": "clamp", "kind": "support", "faces": ["f-x:0:0"]}
+            for extra, why in (({"name": "pull", "kind": "load", "faces": ["f+q:0:0"]}, "do not exist"), ({"name": "pull", "kind": "load", "faces": ["f-x:0:0"]}, "both claim"), ({"name": "pull", "kind": "wind", "faces": ["f+x:0:0"]}, "support or load"),
+                               ({"name": "pull", "kind": "load", "faces": []}, "needs"), ({"name": "pull", "kind": "load", "faces": [7]}, "do not exist"), ("pull", "needs"), ({"name": "pull", "kind": "load", "faces": [{"reference": "r99"}]}, "do not exist")):
+                with self.subTest(extra=extra):
+                    s = self.state([ok, extra])
+                    self.assertEqual(s["state"], "failed")
+                    self.assertIn(why, s["message"])
+            self.assertEqual(self.state("everywhere")["state"], "failed")
+            self.assertEqual(self.state([ok])["state"], "warning", "a support without a load is not an analysis")
+            self.assertEqual(self.state(None)["state"], "not_requested")
+        with self.subTest("a support on a reference follows the face and fails when the face is gone"):
+            S, a, _ = plate()
+            r = S.run("make_reference", {"body": a, "kind": "face", "element": "f+z:0:0"})["result"]["reference"]
+            both = [{"name": "top", "kind": "support", "faces": [{"reference": r}]}, {"name": "pull", "kind": "load", "faces": ["f+x:0:0"]}]
+            self.assertEqual(self.state(both, S, a)["state"], "passed")
+            S.run("set_dimension", {"body": a, "name": "height", "value": 25})
+            self.assertEqual(self.state(both, S, a)["state"], "passed")
+            boolean(S, a, make(S, "box", (0, 0, 15), width=300, depth=300, height=50))
+            self.assertEqual(self.state(both, S, a)["state"], "failed")
 
 
 class Clashes(unittest.TestCase):
@@ -169,25 +163,30 @@ class Clashes(unittest.TestCase):
                 self.assertAlmostEqual(p["distance"], gap, places=9)
                 self.assertEqual(r["clear"], state == "touching")
 
-    def test_a_pin_in_its_hole_and_a_box_in_a_box_are_told_apart(self):
-        S = session()
-        a = make(S, "box", width=100, depth=60, height=20)
-        boolean(S, a, make(S, "cylinder", (20, 0, -5), radius=6, height=40, segments=32))
-        S.run("set_object", {"object": S.model.d["bodies"][list(S.model.d["bodies"])[1]]["object"], "visible": False})
-        make(S, "cylinder", (20, 0, -5), radius=5, height=40, segments=32)
-        r = S.run("interference", {"clearance": 0.5})["result"]
-        self.assertTrue(r["clear"], r["pairs"])                             # the boxes overlap; the solids do not
-        make(S, "box", (-20, 0, 5), width=4, depth=4, height=4)               # wholly inside: no surfaces cross
-        r = S.run("interference", {})["result"]
-        self.assertEqual([p["state"] for p in r["pairs"]], ["overlap"])
-        self.assertAlmostEqual(r["pairs"][0]["shared_volume"], 64.0, places=6)
-
-    def test_an_open_surface_can_cross_but_has_no_shared_volume(self):
-        S = session()
-        make(S, "box", width=10, depth=10, height=10)
-        S.run("create_mesh", {"vertices": [[-20, -20, 5], [20, -20, 5], [20, 20, 5], [-20, 20, 5]], "faces": [[0, 1, 2, 3]]})
-        p = S.run("interference", {})["result"]["pairs"][0]
-        self.assertEqual((p["state"], p["shared_volume"]), ("crossing", None))
+    def test_clashes(self):
+        with self.subTest("a pin in its hole and a box in a box are told apart"):
+            S = session()
+            a = make(S, "box", width=100, depth=60, height=20)
+            boolean(S, a, make(S, "cylinder", (20, 0, -5), radius=6, height=40, segments=32))
+            S.run("set_object", {"object": S.model.d["bodies"][list(S.model.d["bodies"])[1]]["object"], "visible": False})
+            make(S, "cylinder", (20, 0, -5), radius=5, height=40, segments=32)
+            r = S.run("interference", {"clearance": 0.5})["result"]
+            self.assertTrue(r["clear"], r["pairs"])                             # the boxes overlap; the solids do not
+            make(S, "box", (-20, 0, 5), width=4, depth=4, height=4)               # wholly inside: no surfaces cross
+            r = S.run("interference", {})["result"]
+            self.assertEqual([p["state"] for p in r["pairs"]], ["overlap"])
+            self.assertAlmostEqual(r["pairs"][0]["shared_volume"], 64.0, places=6)
+        with self.subTest("an open surface can cross but has no shared volume"):
+            S = session()
+            make(S, "box", width=10, depth=10, height=10)
+            S.run("create_mesh", {"vertices": [[-20, -20, 5], [20, -20, 5], [20, 20, 5], [-20, 20, 5]], "faces": [[0, 1, 2, 3]]})
+            p = S.run("interference", {})["result"]["pairs"][0]
+            self.assertEqual((p["state"], p["shared_volume"]), ("crossing", None))
+        with self.subTest("bad requests are refused"):
+            S, a, b = plate()
+            for args in ({"clearance": -1}, {"clearance": "wide"}, {"clearance": float("inf")}, {"clearance": True}, {"bodies": [a]}, {"bodies": "all"}, {"bodies": [a, "b99"]}, {"bodies": [a, a]}):
+                with self.subTest(args=args), self.assertRaises((ModellerError, ModellerNotFound)):
+                    S.run("interference", args)
 
     def test_random_boxes_agree_with_the_exact_answer(self):
         rng = random.Random(3)
@@ -208,12 +207,6 @@ class Clashes(unittest.TestCase):
         self.assertEqual(set(got), set(want))
         for k, v in want.items():
             self.assertAlmostEqual(got[k], v, delta=1e-6 * max(1.0, v))
-
-    def test_bad_requests_are_refused(self):
-        S, a, b = plate()
-        for args in ({"clearance": -1}, {"clearance": "wide"}, {"clearance": float("inf")}, {"clearance": True}, {"bodies": [a]}, {"bodies": "all"}, {"bodies": [a, "b99"]}, {"bodies": [a, a]}):
-            with self.subTest(args=args), self.assertRaises((ModellerError, ModellerNotFound)):
-                S.run("interference", args)
 
     def test_what_cannot_be_measured_is_listed_and_never_clear(self):
         from unittest import mock
@@ -242,21 +235,21 @@ class LabelledMesh(unittest.TestCase):
         for got, f in zip(area, L["faces"]):
             self.assertAlmostEqual(got, f["area"], places=6)
 
-    def test_sharp_edges_are_those_of_the_shape(self):
-        S = session()
-        a = make(S, "box", width=100, depth=60, height=20)
-        self.assertEqual(len(S.run("labelled_mesh", {"body": a})["result"]["sharp_edges"]), 12)
-        c = make(S, "cylinder", (200, 0, 0), radius=10, height=30, segments=48)
-        self.assertEqual(len(S.run("labelled_mesh", {"body": c})["result"]["sharp_edges"]), 96, "the two rims, not the 48 chords between")
-        for angle in (0, 180, "x", True):
-            with self.assertRaises(ModellerError):
-                S.run("labelled_mesh", {"body": a, "angle": angle})
-
-    def test_it_is_where_the_object_stands(self):
-        S = session()
-        a = make(S, "box", (1000, 0, 0), width=10, depth=10, height=10)
-        xs = [v[0] for v in S.run("labelled_mesh", {"body": a})["result"]["vertices"]]
-        self.assertEqual((min(xs), max(xs)), (995.0, 1005.0))
+    def test_labelled_mesh(self):
+        with self.subTest("sharp edges are those of the shape"):
+            S = session()
+            a = make(S, "box", width=100, depth=60, height=20)
+            self.assertEqual(len(S.run("labelled_mesh", {"body": a})["result"]["sharp_edges"]), 12)
+            c = make(S, "cylinder", (200, 0, 0), radius=10, height=30, segments=48)
+            self.assertEqual(len(S.run("labelled_mesh", {"body": c})["result"]["sharp_edges"]), 96, "the two rims, not the 48 chords between")
+            for angle in (0, 180, "x", True):
+                with self.assertRaises(ModellerError):
+                    S.run("labelled_mesh", {"body": a, "angle": angle})
+        with self.subTest("it is where the object stands"):
+            S = session()
+            a = make(S, "box", (1000, 0, 0), width=10, depth=10, height=10)
+            xs = [v[0] for v in S.run("labelled_mesh", {"body": a})["result"]["vertices"]]
+            self.assertEqual((min(xs), max(xs)), (995.0, 1005.0))
 
 
 class Http(ServerCase):

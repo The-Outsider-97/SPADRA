@@ -75,15 +75,28 @@ class _Nodes:
         return len(self.pts) - 1
 
 
-def _cut_points(i: int, walls: Sequence[tuple[str, Pt, Pt, float]]) -> list[float]:
+Box = tuple[float, float, float, float]
+
+
+def _boxes(walls: Sequence[tuple[str, Pt, Pt, float]], *, material: bool = False) -> list[Box]:
+    """The rectangle around each wall's axis, a few join tolerances larger, and with ``material`` also half its thickness larger. Two walls can only have something to do with each other
+    where these reach; comparing rectangles first is what keeps adding one wall to a large plan quick. It never decides anything: every pair that remains is still measured."""
+    out = []
+    for _, a, b, thick in walls:
+        g = 4 * TOL + (thick / 2 if material else 0.0)
+        out.append((min(a[0], b[0]) - g, min(a[1], b[1]) - g, max(a[0], b[0]) + g, max(a[1], b[1]) + g))
+    return out
+
+
+def _cut_points(i: int, walls: Sequence[tuple[str, Pt, Pt, float]], boxes: Sequence[Box]) -> list[float]:
     """Distances along wall i at which it is cut: its ends, where others cross it, and where another's end touches it."""
     _, a, b, _ = walls[i]
+    left, low, right, high = boxes[i]
     length = math.dist(a, b)
     u = ((b[0] - a[0]) / length, (b[1] - a[1]) / length)
     cuts = [0.0, length]
-    for j, (_, c, d, _) in enumerate(walls):
-        if j == i:
-            continue
+    for j in [j for j, (x0, y0, x1, y1) in enumerate(boxes) if x0 <= right and x1 >= left and y0 <= high and y1 >= low and j != i]:
+        _, c, d, _ = walls[j]
         for q in (c, d):                                                     # another wall's end on this wall
             t = (q[0] - a[0]) * u[0] + (q[1] - a[1]) * u[1]
             if abs(-(q[0] - a[0]) * u[1] + (q[1] - a[1]) * u[0]) <= TOL and -TOL <= t <= length + TOL:
@@ -108,6 +121,7 @@ def _topological_axes(walls: Sequence[tuple[str, Pt, Pt, float]]) -> list[tuple[
     the authored wall endpoints, 3D geometry, or structural join policy.
     """
     connected = []
+    boxes = _boxes(walls, material=True)
     for i, (oid, a, b, thick) in enumerate(walls):
         length = math.dist(a, b)
         if length <= 1e-6:
@@ -117,9 +131,9 @@ def _topological_axes(walls: Sequence[tuple[str, Pt, Pt, float]]) -> list[tuple[
         ends = []
         for end in (a, b):
             options: list[tuple[float, str, Pt]] = []
-            for j, (hid, h0, h1, host_thickness) in enumerate(walls):
-                if i == j:
-                    continue
+            x, y = end
+            for j in [j for j, (x0, y0, x1, y1) in enumerate(boxes) if x0 <= x <= x1 and y0 <= y <= y1 and j != i]:
+                hid, h0, h1, host_thickness = walls[j]
                 host_length = math.dist(h0, h1)
                 if host_length <= 1e-6:
                     continue
@@ -149,12 +163,13 @@ def _faces(walls: Sequence[tuple[str, Pt, Pt, float]], *, blocked: set[frozenset
     nodes = _Nodes(blocked)
     thickness: dict[tuple[int, int], float] = {}
     owners: dict[tuple[int, int], set[str]] = {}
+    boxes = _boxes(walls)
     for i, (wid, a, b, t) in enumerate(walls):
         length = math.dist(a, b)
         u = ((b[0] - a[0]) / length, (b[1] - a[1]) / length)
         ids = [nodes.get((a[0] + u[0] * s, a[1] + u[1] * s),
                          f"{wid}:start" if abs(s) <= TOL else f"{wid}:end" if abs(s - length) <= TOL else None)
-               for s in _cut_points(i, walls)]
+               for s in _cut_points(i, walls, boxes)]
         for p, q in zip(ids, ids[1:]):
             if p != q:
                 key = (min(p, q), max(p, q))

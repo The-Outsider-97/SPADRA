@@ -5,6 +5,13 @@ import { h, labelled, s } from "../../../tools/web/src/dom.js";
 import { openDialog, saveBlob, toast } from "../../../tools/web/src/ui.js";
 import { confirmDialog } from "../../../tools/web/src/ui.js";
 import { FeatureView } from "./feature_view.js";
+/** A model evaluates a bounded number of sizes and formulas. The features beyond it are built with plain numbers, and the person has to know which, because those do not follow the part when it is resized. */
+export function fixedNote(fixed) {
+    if (!fixed?.length)
+        return "";
+    const named = fixed.slice(0, 5).join(", ") + (fixed.length > 5 ? ` and ${fixed.length - 5} more` : "");
+    return ` This part has more sizes than one model can link: ${named} ${fixed.length === 1 ? "keeps its" : "keep their"} own fixed size and will not follow when you resize the part.`;
+}
 /** A state is told by its words and its outline pattern, not by colour alone. */
 export function stateStyle(state) {
     switch (state) {
@@ -374,7 +381,7 @@ export async function recoverFeaturesDialog(store, from) {
                 analysed = report.validation;
                 await refresh();
                 if (mesh)
-                    status.textContent = `Candidate ${state}.`;
+                    status.textContent = `Candidate ${state}.${fixedNote(mesh.fixed)}`;
             }
             else {
                 status.textContent = `No candidate.${report.unsupported[0] ? ` ${report.unsupported[0].reason}` : ""}`;
@@ -413,7 +420,7 @@ export async function recoverFeaturesDialog(store, from) {
                 toast(`This candidate is in ${c.unit} but the model is in ${m.unit}. Analyse again with this model selected.`, { kind: "error" });
                 return;
             }
-            await store.api.post("/reconstruct/features/accept", { ...body_(), session: m.id, expected_revision: m.revision, candidate: c, ...(from ? { name: `${from.name} (recovered)`.slice(0, 60) } : {}),
+            const added = await store.api.post("/reconstruct/features/accept", { ...body_(), session: m.id, expected_revision: m.revision, candidate: c, ...(from ? { name: `${from.name} (recovered)`.slice(0, 60) } : {}),
                 ...(c.ambiguous?.length ? { acknowledge_ambiguity: true } : {}), ...(fails ? { accept_failed_validation: true } : {}) });
             lastAccepted = m.id;
             if (report.candidate)
@@ -422,7 +429,7 @@ export async function recoverFeaturesDialog(store, from) {
             await loadSessions();
             if (from?.session === m.id)
                 from.changed?.();
-            status.textContent = `Added to ${m.name} as one undoable step.${from?.session === m.id ? " The original is hidden, not deleted." : ""}`;
+            status.textContent = `Added to ${m.name} as one undoable step.${from?.session === m.id ? " The original is hidden, not deleted." : ""}${fixedNote(added.result.fixed)}`;
             show();
             toast("Recovered part added to the Modeller model.", { kind: "ok", action: { label: "Undo", run: () => { void undo(); } } });
         }

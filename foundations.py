@@ -749,8 +749,10 @@ def add_foundation(project: Any, p: Mapping[str, Any], to_m: float) -> str:
     """Make a foundation. ``kind`` is one of ``KINDS``. Points are in drawing units, sizes in millimetres, ``top`` in metres above the level (when it
     is left out and the foundation stands on a wall or column, the base of that support)."""
     kind = p.get("kind")
-    if kind not in KINDS:
+    if not isinstance(kind, str) or kind not in KINDS:
         raise BadRequest(f"kind must be one of {', '.join(KINDS)}")
+    if not isinstance(p.get("support") or [], (list, tuple)):
+        raise BadRequest("support must be a list of walls or columns")
     support = [text(s, "support", 80) for s in (p.get("support") or [])] if kind in ("poer", "strook", "funderingsbalk") else []
     if p.get("support") and kind in AREAS:
         raise BadRequest("A raft or slab does not stand on a single wall or column")
@@ -840,7 +842,10 @@ def add_foundation(project: Any, p: Mapping[str, Any], to_m: float) -> str:
 
 def add_under(project: Any, p: Mapping[str, Any], to_m: float) -> list[str]:
     """One foundation for each of ``supports`` (walls get strips, columns get pads) with the same sizes. All or none (the command rolls back)."""
-    ids = [text(s, "support", 80) for s in (p.get("supports") or [])]
+    listed = p.get("supports") or []
+    if not isinstance(listed, (list, tuple)):
+        raise BadRequest("supports must be a list of 1 to 500 walls and columns")
+    ids = [text(s, "support", 80) for s in listed]
     if not ids or len(ids) > 500:
         raise BadRequest("supports must be a list of 1 to 500 walls and columns")
     out = []

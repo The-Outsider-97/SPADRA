@@ -4,13 +4,14 @@
 import { after, before, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createServer } from "node:net";
 import { idle } from "./support/idle.mjs";
 import { chromium } from "playwright";
+import { removeFolder } from "./support/cleanup.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = process.env.SPADRA_E2E_ROOT ?? resolve(HERE, "..", "..", "..");
@@ -79,7 +80,7 @@ before(async () => {
   await page.reload(); await settle();
   await page.getByRole("treeitem", { name: "Level 01", exact: true }).first().click(); await settle();
 });
-after(async () => { await browser?.close(); server?.kill(); if (dataDir) rmSync(dataDir, { recursive: true, force: true }); });
+after(async () => { await browser?.close(); server?.kill(); if (dataDir) await removeFolder(dataDir); });
 
 describe("rooms and columns", () => {
   it("draws a room on the plan from clicked corners with Enter, and labels it with its name, number and area", async () => {

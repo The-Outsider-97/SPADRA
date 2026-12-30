@@ -26,54 +26,52 @@ def area(S):
 
 
 class Drawing(unittest.TestCase):
-    def test_rectangle_circle_polygon_slot_areas(self):
-        S = S_new()
-        S.run("rectangle", {"p1": [0, 0], "p2": [40, 30]})
-        self.assertAlmostEqual(area(S), 1200, 6)
-        T = S_new()
-        T.run("circle", {"center": [0, 0], "radius": 10})
-        self.assertAlmostEqual(area(T), math.pi * 100, 3)
-        P = S_new()
-        P.run("polygon", {"center": [0, 0], "radius": 10, "sides": 6})
-        self.assertAlmostEqual(area(P), 3 * math.sqrt(3) / 2 * 100, 3)
-        L = S_new()
-        L.run("slot", {"p1": [0, 0], "p2": [40, 0], "width": 10})
-        self.assertAlmostEqual(area(L), 40 * 10 + math.pi * 25, 1)
-
-    def test_arc_workflows_agree(self):
-        a = S_new()
-        e1 = a.run("arc_center_ends", {"center": [0, 0], "start": [10, 0], "end": [0, 10]})["result"]["edge"]
-        b = S_new()
-        e2 = b.run("arc_start_end_radius", {"start": [10, 0], "end": [0, 10], "radius": 10})["result"]["edge"]
-        c = S_new()
-        e3 = c.run("arc_three_point", {"start": [10, 0], "mid": [10 * math.cos(math.pi / 4), 10 * math.sin(math.pi / 4)], "end": [0, 10]})["result"]["edge"]
-        for S, e in ((a, e1), (b, e2), (c, e3)):
-            self.assertAlmostEqual(S.sk.edge_length(e), 10 * math.pi / 2, 3)
-
-    def test_fillet_and_chamfer_replace_the_corner(self):
-        S = S_new()
-        e = S.run("polyline", {"points": [[0, 0], [50, 0], [50, 50]]})["result"]["edges"]
-        r = S.run("fillet", {"edges": e, "radius": 10})["result"]
-        self.assertTrue(r)
-        b = S.sk.bounds()
-        self.assertAlmostEqual(b[2], 50, 6)
-        T = S_new()
-        e = T.run("polyline", {"points": [[0, 0], [50, 0], [50, 50]]})["result"]["edges"]
-        T.run("chamfer", {"edges": e, "d1": 10, "d2": 10})
-        total = sum(T.sk.edge_length(i) for i, ed in T.sk.d["edges"].items() if not ed.get("construction"))
-        self.assertAlmostEqual(total, 40 + 40 + 10 * math.sqrt(2), 6)
-
-    def test_three_spline_workflows_make_a_curve_through_the_points(self):
-        pts = [[0, 0], [10, 10], [20, 0], [30, 10]]
-        for mode in ("math", "max", "revit"):
+    def test_drawing(self):
+        with self.subTest("rectangle circle polygon slot areas"):
             S = S_new()
-            try:
-                e = S.run("spline", {"mode": mode, "points": pts})["result"]["edge"]
-            except ProfilerError as exc:
-                self.fail("%s: %s" % (mode, exc))
-            poly = S.sk.edge_polyline(e)
-            self.assertGreater(len(poly), 8, mode)
-            self.assertGreater(S.sk.edge_length(e), 30, mode)
+            S.run("rectangle", {"p1": [0, 0], "p2": [40, 30]})
+            self.assertAlmostEqual(area(S), 1200, 6)
+            T = S_new()
+            T.run("circle", {"center": [0, 0], "radius": 10})
+            self.assertAlmostEqual(area(T), math.pi * 100, 3)
+            P = S_new()
+            P.run("polygon", {"center": [0, 0], "radius": 10, "sides": 6})
+            self.assertAlmostEqual(area(P), 3 * math.sqrt(3) / 2 * 100, 3)
+            L = S_new()
+            L.run("slot", {"p1": [0, 0], "p2": [40, 0], "width": 10})
+            self.assertAlmostEqual(area(L), 40 * 10 + math.pi * 25, 1)
+        with self.subTest("arc workflows agree"):
+            a = S_new()
+            e1 = a.run("arc_center_ends", {"center": [0, 0], "start": [10, 0], "end": [0, 10]})["result"]["edge"]
+            b = S_new()
+            e2 = b.run("arc_start_end_radius", {"start": [10, 0], "end": [0, 10], "radius": 10})["result"]["edge"]
+            c = S_new()
+            e3 = c.run("arc_three_point", {"start": [10, 0], "mid": [10 * math.cos(math.pi / 4), 10 * math.sin(math.pi / 4)], "end": [0, 10]})["result"]["edge"]
+            for S, e in ((a, e1), (b, e2), (c, e3)):
+                self.assertAlmostEqual(S.sk.edge_length(e), 10 * math.pi / 2, 3)
+        with self.subTest("fillet and chamfer replace the corner"):
+            S = S_new()
+            e = S.run("polyline", {"points": [[0, 0], [50, 0], [50, 50]]})["result"]["edges"]
+            r = S.run("fillet", {"edges": e, "radius": 10})["result"]
+            self.assertTrue(r)
+            b = S.sk.bounds()
+            self.assertAlmostEqual(b[2], 50, 6)
+            T = S_new()
+            e = T.run("polyline", {"points": [[0, 0], [50, 0], [50, 50]]})["result"]["edges"]
+            T.run("chamfer", {"edges": e, "d1": 10, "d2": 10})
+            total = sum(T.sk.edge_length(i) for i, ed in T.sk.d["edges"].items() if not ed.get("construction"))
+            self.assertAlmostEqual(total, 40 + 40 + 10 * math.sqrt(2), 6)
+        with self.subTest("three spline workflows make a curve through the points"):
+            pts = [[0, 0], [10, 10], [20, 0], [30, 10]]
+            for mode in ("math", "max", "revit"):
+                S = S_new()
+                try:
+                    e = S.run("spline", {"mode": mode, "points": pts})["result"]["edge"]
+                except ProfilerError as exc:
+                    self.fail("%s: %s" % (mode, exc))
+                poly = S.sk.edge_polyline(e)
+                self.assertGreater(len(poly), 8, mode)
+                self.assertGreater(S.sk.edge_length(e), 30, mode)
 
 
 class FilletChamferOnArcs(unittest.TestCase):
@@ -108,19 +106,34 @@ class FilletChamferOnArcs(unittest.TestCase):
         self.assertGreater(S.sk.edge_length(arc), 0)
         self.assertEqual(sum(1 for e in S.sk.d["edges"].values() if e.get("construction")), 2)   # associative legs keep the virtual corner
 
-    def test_arc_fillet_radius_follows_the_dimension_and_undo(self):
-        S, line, arc = self.line_and_arc()
-        before = S.sk.digest()
-        r = S.run("fillet", {"edges": [line, arc], "radius": 5})["result"]
-        S.run("dimension_value", {"dimension": r["radius_dimension"], "value": 8})
-        cen, rad = S.sk.center_radius(r["arc"])
-        self.assertAlmostEqual(rad, 8, 5)
-        self.assertAlmostEqual(self.dist_line(cen, (0, 0), (30, 0)), 8, 5)
-        self.assertAlmostEqual(G.dist(cen, (-20, 0)), 28, 5)
-        self.assertAlmostEqual(S.sk.center_radius(arc)[1], 20, 5)
-        S.undo_last()
-        S.undo_last()
-        self.assertEqual(S.sk.digest(), before)
+    def test_fillet_chamfer_on_arcs(self):
+        with self.subTest("arc fillet radius follows the dimension and undo"):
+            S, line, arc = self.line_and_arc()
+            before = S.sk.digest()
+            r = S.run("fillet", {"edges": [line, arc], "radius": 5})["result"]
+            S.run("dimension_value", {"dimension": r["radius_dimension"], "value": 8})
+            cen, rad = S.sk.center_radius(r["arc"])
+            self.assertAlmostEqual(rad, 8, 5)
+            self.assertAlmostEqual(self.dist_line(cen, (0, 0), (30, 0)), 8, 5)
+            self.assertAlmostEqual(G.dist(cen, (-20, 0)), 28, 5)
+            self.assertAlmostEqual(S.sk.center_radius(arc)[1], 20, 5)
+            S.undo_last()
+            S.undo_last()
+            self.assertEqual(S.sk.digest(), before)
+        with self.subTest("chamfer on a line and an arc uses straight line setbacks"):
+            S, line, arc = self.line_and_arc()
+            r = S.run("chamfer", {"edges": [line, arc], "d1": 3, "d2": 4})["result"]
+            e = S.sk.edge(r["edge"])
+            p1, p2 = S.sk.pos(e["v"][0]), S.sk.pos(e["v"][1])
+            ends = sorted([(G.dist(p1, (0, 0)), p1), (G.dist(p2, (0, 0)), p2)], key=lambda t: t[0])
+            self.assertAlmostEqual(ends[0][0], 3, 6)
+            self.assertAlmostEqual(ends[1][0], 4, 6)
+            on_line = [p for _, p in ends if abs(p[1]) < 1e-6]
+            on_arc = [p for _, p in ends if abs(G.dist(p, (-20, 0)) - 20) < 1e-6]
+            self.assertEqual((len(on_line), len(on_arc)), (1, 1))
+            S.run("dimension_value", {"dimension": r["setback_dimensions"][0], "value": 6})     # the associative set-back still re-solves
+            p1 = S.sk.pos(S.sk.edge(r["edge"])["v"][0])
+            self.assertAlmostEqual(G.dist(p1, (0, 0)), 6, 5)
 
     def test_fillet_between_two_arcs(self):
         S = S_new()
@@ -159,21 +172,6 @@ class FilletChamferOnArcs(unittest.TestCase):
         S.run("dimension_value", {"dimension": r["radius_dimension"], "value": 7})
         cen, rad = S.sk.center_radius(r["arc"])
         self.assertAlmostEqual(G.dist(cen, (20, 0)), 13, 5)
-
-    def test_chamfer_on_a_line_and_an_arc_uses_straight_line_setbacks(self):
-        S, line, arc = self.line_and_arc()
-        r = S.run("chamfer", {"edges": [line, arc], "d1": 3, "d2": 4})["result"]
-        e = S.sk.edge(r["edge"])
-        p1, p2 = S.sk.pos(e["v"][0]), S.sk.pos(e["v"][1])
-        ends = sorted([(G.dist(p1, (0, 0)), p1), (G.dist(p2, (0, 0)), p2)], key=lambda t: t[0])
-        self.assertAlmostEqual(ends[0][0], 3, 6)
-        self.assertAlmostEqual(ends[1][0], 4, 6)
-        on_line = [p for _, p in ends if abs(p[1]) < 1e-6]
-        on_arc = [p for _, p in ends if abs(G.dist(p, (-20, 0)) - 20) < 1e-6]
-        self.assertEqual((len(on_line), len(on_arc)), (1, 1))
-        S.run("dimension_value", {"dimension": r["setback_dimensions"][0], "value": 6})     # the associative set-back still re-solves
-        p1 = S.sk.pos(S.sk.edge(r["edge"])["v"][0])
-        self.assertAlmostEqual(G.dist(p1, (0, 0)), 6, 5)
 
     def test_unfittable_and_unsupported_cases_are_refused_without_changing_anything(self):
         S, line, arc = self.line_and_arc()
@@ -254,14 +252,44 @@ class Modifications(unittest.TestCase):
         T.run("mirror", {"ids": f, "a": [20, 0], "b": [20, 10], "copy": True})
         self.assertAlmostEqual(T.sk.bounds()[2], 40, 6)                                    # 0..10 mirrored about x = 20 lands on 30..40
 
-    def test_array_rect_and_polar(self):
-        S, e = self.square()
-        S.run("array", {"ids": e, "kind": "rect", "spec": {"count_x": 3, "count_y": 2, "dx": 20, "dy": 20}})
-        self.assertAlmostEqual(area(S), 6 * 100, 4)
-        T, f = self.square()
-        T.run("move", {"ids": f, "dx": 30, "dy": 0})
-        T.run("array", {"ids": f, "kind": "polar", "spec": {"count": 4, "center": [0, 0], "angle": 360}})
-        self.assertEqual(len([r for r in regions(T)]), 4)
+    def test_modifications(self):
+        with self.subTest("array rect and polar"):
+            S, e = self.square()
+            S.run("array", {"ids": e, "kind": "rect", "spec": {"count_x": 3, "count_y": 2, "dx": 20, "dy": 20}})
+            self.assertAlmostEqual(area(S), 6 * 100, 4)
+            T, f = self.square()
+            T.run("move", {"ids": f, "dx": 30, "dy": 0})
+            T.run("array", {"ids": f, "kind": "polar", "spec": {"count": 4, "center": [0, 0], "angle": 360}})
+            self.assertEqual(len([r for r in regions(T)]), 4)
+        with self.subTest("offset distance is exact"):
+            S = S_new()
+            e = S.run("rectangle", {"p1": [0, 0], "p2": [100, 60]})["result"]["edges"]
+            S.run("offset", {"edges": e, "distance": 10, "side": "left", "parametric": False})
+            areas = sorted(r["area"] for r in regions(S))
+            self.assertTrue(any(abs(a - 80 * 40) < 1e-6 or abs(a - 120 * 80) < 1e-6 for a in areas), areas)
+        with self.subTest("join connect weld attach are distinct"):
+            S = S_new()
+            a = S.run("line", {"a": [0, 0], "b": [10, 0]})["result"]["edge"]
+            b = S.run("line", {"a": [10.001, 0], "b": [20, 0]})["result"]["edge"]
+            S.run("weld", {"tol": 0.01})                                                         # weld merges near points
+            self.assertEqual(len({v for e in (a, b) for v in S.sk.edge_ends(e)}), 3)
+            T = S_new()
+            p = T.run("line", {"a": [0, 0], "b": [10, 0]})["result"]["edge"]
+            q = T.run("line", {"a": [30, 0], "b": [40, 0]})["result"]["edge"]
+            v1, v2 = T.sk.edge_ends(p)[1], T.sk.edge_ends(q)[0]
+            n = len(T.sk.d["edges"])
+            T.run("connect", {"vertices": [v1, v2]})                                             # connect adds a new line, moves nothing
+            self.assertEqual(len(T.sk.d["edges"]), n + 1)
+            self.assertEqual(T.sk.pos(v2), (30, 0))
+        with self.subTest("groups and components"):
+            S = S_new()
+            e = S.run("rectangle", {"p1": [0, 0], "p2": [10, 10]})["result"]["edges"]
+            g = S.run("group", {"ids": e, "kind": "rigid"})["result"]["group"]
+            S.run("move", {"ids": e, "dx": 3, "dy": 0})
+            S.run("ungroup", {"group": g})
+            c = S.run("make_component", {"ids": e, "name": "Box"})["result"]["component"]
+            S.run("instantiate_component", {"component": c, "at": [50, 0]})
+            self.assertAlmostEqual(area(S), 200, 4)
 
     def test_trim_extend_split_are_different_operations(self):
         S = S_new()
@@ -284,13 +312,6 @@ class Modifications(unittest.TestCase):
         U.run("extend", {"edge": a, "near": [30, 0], "boundaries": [b]})                    # extend lengthens up to the boundary
         self.assertAlmostEqual(max(U.sk.edge_length(i) for i in U.sk.d["edges"] if i != b), 50, 6)
 
-    def test_offset_distance_is_exact(self):
-        S = S_new()
-        e = S.run("rectangle", {"p1": [0, 0], "p2": [100, 60]})["result"]["edges"]
-        S.run("offset", {"edges": e, "distance": 10, "side": "left", "parametric": False})
-        areas = sorted(r["area"] for r in regions(S))
-        self.assertTrue(any(abs(a - 80 * 40) < 1e-6 or abs(a - 120 * 80) < 1e-6 for a in areas), areas)
-
     def test_region_booleans(self):
         def pair():
             S = S_new()
@@ -302,129 +323,98 @@ class Modifications(unittest.TestCase):
             S.run("region_boolean", {"operation": op, "a": a, "b": b, "replace": True})
             self.assertAlmostEqual(area(S), want, 4, op)
 
-    def test_join_connect_weld_attach_are_distinct(self):
-        S = S_new()
-        a = S.run("line", {"a": [0, 0], "b": [10, 0]})["result"]["edge"]
-        b = S.run("line", {"a": [10.001, 0], "b": [20, 0]})["result"]["edge"]
-        S.run("weld", {"tol": 0.01})                                                         # weld merges near points
-        self.assertEqual(len({v for e in (a, b) for v in S.sk.edge_ends(e)}), 3)
-        T = S_new()
-        p = T.run("line", {"a": [0, 0], "b": [10, 0]})["result"]["edge"]
-        q = T.run("line", {"a": [30, 0], "b": [40, 0]})["result"]["edge"]
-        v1, v2 = T.sk.edge_ends(p)[1], T.sk.edge_ends(q)[0]
-        n = len(T.sk.d["edges"])
-        T.run("connect", {"vertices": [v1, v2]})                                             # connect adds a new line, moves nothing
-        self.assertEqual(len(T.sk.d["edges"]), n + 1)
-        self.assertEqual(T.sk.pos(v2), (30, 0))
-
-    def test_groups_and_components(self):
-        S = S_new()
-        e = S.run("rectangle", {"p1": [0, 0], "p2": [10, 10]})["result"]["edges"]
-        g = S.run("group", {"ids": e, "kind": "rigid"})["result"]["group"]
-        S.run("move", {"ids": e, "dx": 3, "dy": 0})
-        S.run("ungroup", {"group": g})
-        c = S.run("make_component", {"ids": e, "name": "Box"})["result"]["component"]
-        S.run("instantiate_component", {"component": c, "at": [50, 0]})
-        self.assertAlmostEqual(area(S), 200, 4)
-
 
 class SolverDiagnostics(unittest.TestCase):
-    def test_under_full_and_conflicting_status(self):
-        S = S_new()
-        e = S.run("line", {"a": [0, 0], "b": [10, 0]})["result"]["edge"]
-        self.assertEqual(S.sk.diagnostics()["status"], "under")
-        S.run("pin", {"vertex": S.sk.edge_ends(e)[0]})
-        S.run("constrain", {"kind": "horizontal", "refs": [e]})
-        S.run("dimension", {"type": "length", "refs": [e], "mode": "driving", "value": 10})
-        self.assertEqual(S.sk.diagnostics()["status"], "full")
-        with self.assertRaises((ProfilerConflict, ProfilerError)):
-            S.run("dimension", {"type": "length", "refs": [e], "mode": "driving", "value": 25})
-
-    def test_conflict_leaves_last_valid_geometry_and_every_constraint(self):
-        S = S_new()
-        e = S.run("line", {"a": [0, 0], "b": [10, 0]})["result"]["edge"]
-        S.run("pin", {"vertex": S.sk.edge_ends(e)[0]})
-        S.run("constrain", {"kind": "horizontal", "refs": [e]})
-        d = S.run("dimension", {"type": "length", "refs": [e], "mode": "driving", "value": 10})["result"]["dimension"]
-        before, count = S.sk.digest(), len(S.sk.d["constraints"])
-        with self.assertRaises((ProfilerConflict, ProfilerError)):
-            S.run("constrain", {"kind": "vertical", "refs": [e]})
-        self.assertEqual(S.sk.digest(), before)
-        self.assertEqual(len(S.sk.d["constraints"]), count)
-        self.assertIn(d, S.sk.d["dimensions"])
-
-    def test_redundant_constraint_is_reported_not_deleted(self):
-        S = S_new()
-        e = S.run("rectangle", {"p1": [0, 0], "p2": [10, 10]})["result"]["edges"]
-        n = len(S.sk.d["constraints"])
-        S.run("constrain", {"kind": "perpendicular", "refs": [e[0], e[1]]})
-        self.assertEqual(len(S.sk.d["constraints"]), n + 1)
-        found = [i for i in validate.check(S.sk)["issues"] if i["code"] == "redundant_constraint"]
-        self.assertTrue(found)
-
-    def test_constraints_hold_when_dragging(self):
-        S = S_new()
-        e = S.run("rectangle", {"p1": [0, 0], "p2": [40, 20]})["result"]["edges"]
-        v = S.sk.edge_ends(e[1])[1]
-        S.run("drag_vertex", {"vertex": v, "to": [60, 30]})
-        b = S.sk.bounds()
-        self.assertAlmostEqual(area(S), (b[2] - b[0]) * (b[3] - b[1]), 4)                   # still a rectangle
-
-    def test_tangent_and_equal_and_symmetric(self):
-        S = S_new()
-        c = S.run("circle", {"center": [0, 0], "radius": 10})["result"]["edge"]
-        ln = S.run("line", {"a": [-20, 12], "b": [20, 11]})["result"]["edge"]
-        S.run("constrain", {"kind": "tangent", "refs": [ln, c]})
-        (cx, cy), r = S.sk.center_radius(c)
-        a, b = (S.sk.pos(v) for v in S.sk.edge_ends(ln))
-        dist = abs((b[1] - a[1]) * cx - (b[0] - a[0]) * cy + b[0] * a[1] - b[1] * a[0]) / math.hypot(b[0] - a[0], b[1] - a[1])
-        self.assertAlmostEqual(dist, r, 5)
+    def test_solver_diagnostics(self):
+        with self.subTest("under full and conflicting status"):
+            S = S_new()
+            e = S.run("line", {"a": [0, 0], "b": [10, 0]})["result"]["edge"]
+            self.assertEqual(S.sk.diagnostics()["status"], "under")
+            S.run("pin", {"vertex": S.sk.edge_ends(e)[0]})
+            S.run("constrain", {"kind": "horizontal", "refs": [e]})
+            S.run("dimension", {"type": "length", "refs": [e], "mode": "driving", "value": 10})
+            self.assertEqual(S.sk.diagnostics()["status"], "full")
+            with self.assertRaises((ProfilerConflict, ProfilerError)):
+                S.run("dimension", {"type": "length", "refs": [e], "mode": "driving", "value": 25})
+        with self.subTest("conflict leaves last valid geometry and every constraint"):
+            S = S_new()
+            e = S.run("line", {"a": [0, 0], "b": [10, 0]})["result"]["edge"]
+            S.run("pin", {"vertex": S.sk.edge_ends(e)[0]})
+            S.run("constrain", {"kind": "horizontal", "refs": [e]})
+            d = S.run("dimension", {"type": "length", "refs": [e], "mode": "driving", "value": 10})["result"]["dimension"]
+            before, count = S.sk.digest(), len(S.sk.d["constraints"])
+            with self.assertRaises((ProfilerConflict, ProfilerError)):
+                S.run("constrain", {"kind": "vertical", "refs": [e]})
+            self.assertEqual(S.sk.digest(), before)
+            self.assertEqual(len(S.sk.d["constraints"]), count)
+            self.assertIn(d, S.sk.d["dimensions"])
+        with self.subTest("redundant constraint is reported not deleted"):
+            S = S_new()
+            e = S.run("rectangle", {"p1": [0, 0], "p2": [10, 10]})["result"]["edges"]
+            n = len(S.sk.d["constraints"])
+            S.run("constrain", {"kind": "perpendicular", "refs": [e[0], e[1]]})
+            self.assertEqual(len(S.sk.d["constraints"]), n + 1)
+            found = [i for i in validate.check(S.sk)["issues"] if i["code"] == "redundant_constraint"]
+            self.assertTrue(found)
+        with self.subTest("constraints hold when dragging"):
+            S = S_new()
+            e = S.run("rectangle", {"p1": [0, 0], "p2": [40, 20]})["result"]["edges"]
+            v = S.sk.edge_ends(e[1])[1]
+            S.run("drag_vertex", {"vertex": v, "to": [60, 30]})
+            b = S.sk.bounds()
+            self.assertAlmostEqual(area(S), (b[2] - b[0]) * (b[3] - b[1]), 4)                   # still a rectangle
+        with self.subTest("tangent and equal and symmetric"):
+            S = S_new()
+            c = S.run("circle", {"center": [0, 0], "radius": 10})["result"]["edge"]
+            ln = S.run("line", {"a": [-20, 12], "b": [20, 11]})["result"]["edge"]
+            S.run("constrain", {"kind": "tangent", "refs": [ln, c]})
+            (cx, cy), r = S.sk.center_radius(c)
+            a, b = (S.sk.pos(v) for v in S.sk.edge_ends(ln))
+            dist = abs((b[1] - a[1]) * cx - (b[0] - a[0]) * cy + b[0] * a[1] - b[1] * a[0]) / math.hypot(b[0] - a[0], b[1] - a[1])
+            self.assertAlmostEqual(dist, r, 5)
 
 
 class Checks(unittest.TestCase):
     def codes(self, S, purpose="drafting"):
         return {i["code"] for i in validate.check(S.sk, purpose)["issues"]}
 
-    def test_open_contour_is_unsuitable_for_extrusion_with_a_gap_location(self):
-        S = S_new()
-        S.run("polyline", {"points": [[0, 0], [10, 0], [10, 10], [0, 10]]})
-        res = validate.check(S.sk, "extrude")
-        self.assertFalse(res["suitable"])
-        self.assertTrue(res["issues"])
-
-    def test_closed_rectangle_is_suitable_for_everything_but_sweep_path_and_opening_notes(self):
-        S = S_new()
-        S.run("rectangle", {"p1": [0, 0], "p2": [10, 10]})
-        for p in ("drafting", "extrude", "void", "sweep_section", "opening"):
-            self.assertTrue(validate.check(S.sk, p)["suitable"], p)
-
-    def test_self_intersection_duplicates_and_degenerate(self):
-        S = S_new()
-        S.run("polyline", {"points": [[0, 0], [10, 10], [10, 0], [0, 10]], "closed": True})
-        self.assertIn("edges_cross", self.codes(S, "extrude"))
-        T = S_new()
-        T.run("line", {"a": [0, 0], "b": [10, 0]})
-        T.run("line", {"a": [0, 0], "b": [10, 0]})
-        self.assertIn("duplicate_edge", self.codes(T))
-
-    def test_repair_is_previewed_then_applied_and_undoable(self):
-        S = S_new()
-        S.run("line", {"a": [0, 0], "b": [10, 0]})
-        S.run("line", {"a": [0, 0], "b": [10, 0]})
-        n = len(S.sk.d["edges"])
-        prev = S.run("repair_preview", {"action": "remove_duplicates"})
-        self.assertEqual(len(S.sk.d["edges"]), n)                                           # a preview changes nothing
-        S.run("repair", {"action": "remove_duplicates"})
-        self.assertEqual(len(S.sk.d["edges"]), n - 1)
-        S.undo_last()
-        self.assertEqual(len(S.sk.d["edges"]), n)
-
-    def test_revolve_needs_a_profile_that_does_not_cross_the_axis(self):
-        S = S_new()
-        S.run("rectangle", {"p1": [-5, 0], "p2": [5, 10]})
-        res = validate.check(S.sk, "revolve", axis={"point": [0, 0], "angle": 90})
-        self.assertIn("crosses_axis", {i["code"] for i in res["issues"]})
-        self.assertFalse(res["suitable"])
+    def test_checks(self):
+        with self.subTest("open contour is unsuitable for extrusion with a gap location"):
+            S = S_new()
+            S.run("polyline", {"points": [[0, 0], [10, 0], [10, 10], [0, 10]]})
+            res = validate.check(S.sk, "extrude")
+            self.assertFalse(res["suitable"])
+            self.assertTrue(res["issues"])
+        with self.subTest("closed rectangle is suitable for everything but sweep path and opening notes"):
+            S = S_new()
+            S.run("rectangle", {"p1": [0, 0], "p2": [10, 10]})
+            for p in ("drafting", "extrude", "void", "sweep_section", "opening"):
+                self.assertTrue(validate.check(S.sk, p)["suitable"], p)
+        with self.subTest("self intersection duplicates and degenerate"):
+            S = S_new()
+            S.run("polyline", {"points": [[0, 0], [10, 10], [10, 0], [0, 10]], "closed": True})
+            self.assertIn("edges_cross", self.codes(S, "extrude"))
+            T = S_new()
+            T.run("line", {"a": [0, 0], "b": [10, 0]})
+            T.run("line", {"a": [0, 0], "b": [10, 0]})
+            self.assertIn("duplicate_edge", self.codes(T))
+        with self.subTest("repair is previewed then applied and undoable"):
+            S = S_new()
+            S.run("line", {"a": [0, 0], "b": [10, 0]})
+            S.run("line", {"a": [0, 0], "b": [10, 0]})
+            n = len(S.sk.d["edges"])
+            prev = S.run("repair_preview", {"action": "remove_duplicates"})
+            self.assertEqual(len(S.sk.d["edges"]), n)                                           # a preview changes nothing
+            S.run("repair", {"action": "remove_duplicates"})
+            self.assertEqual(len(S.sk.d["edges"]), n - 1)
+            S.undo_last()
+            self.assertEqual(len(S.sk.d["edges"]), n)
+        with self.subTest("revolve needs a profile that does not cross the axis"):
+            S = S_new()
+            S.run("rectangle", {"p1": [-5, 0], "p2": [5, 10]})
+            res = validate.check(S.sk, "revolve", axis={"point": [0, 0], "angle": 90})
+            self.assertIn("crosses_axis", {i["code"] for i in res["issues"]})
+            self.assertFalse(res["suitable"])
 
 
 class Persistence(unittest.TestCase):
@@ -753,25 +743,25 @@ class CurveExport(unittest.TestCase):
 
 
 class Annotation(unittest.TestCase):
-    def test_default_colour_is_F6F6F6_and_distinct_from_selection(self):
-        S = S_new()
-        e = S.run("line", {"a": [0, 0], "b": [1, 0]})["result"]["edge"]
-        self.assertEqual(S.sk.edge(e).get("color") or "#F6F6F6", "#F6F6F6")
-        render = S.run("render")["result"] if "result" in S.run("render") else S.run("render")
-        text = str(render).upper()
-        self.assertIn("#F6F6F6", text)
-
-    def test_comment_thread_lifecycle(self):
-        S = S_new()
-        out = S.run("comment_add", {"text": "first", "xy": [1, 1]})["result"]
-        cid = out.get("comment") or out.get("id")
-        S.run("comment_reply", {"comment": cid, "text": "reply"})
-        S.run("comment_edit", {"comment": cid, "text": "edited"})
-        S.run("comment_resolve", {"comment": cid, "resolved": True})
-        c = S.sk.d["comments"][cid]
-        self.assertEqual((c["text"], len(c["replies"]), c["resolved"]), ("edited", 1, True))
-        S.run("comment_delete", {"comment": cid})
-        self.assertNotIn(cid, S.sk.d["comments"])
+    def test_annotation(self):
+        with self.subTest("default colour is F6F6F6 and distinct from selection"):
+            S = S_new()
+            e = S.run("line", {"a": [0, 0], "b": [1, 0]})["result"]["edge"]
+            self.assertEqual(S.sk.edge(e).get("color") or "#F6F6F6", "#F6F6F6")
+            render = S.run("render")["result"] if "result" in S.run("render") else S.run("render")
+            text = str(render).upper()
+            self.assertIn("#F6F6F6", text)
+        with self.subTest("comment thread lifecycle"):
+            S = S_new()
+            out = S.run("comment_add", {"text": "first", "xy": [1, 1]})["result"]
+            cid = out.get("comment") or out.get("id")
+            S.run("comment_reply", {"comment": cid, "text": "reply"})
+            S.run("comment_edit", {"comment": cid, "text": "edited"})
+            S.run("comment_resolve", {"comment": cid, "resolved": True})
+            c = S.sk.d["comments"][cid]
+            self.assertEqual((c["text"], len(c["replies"]), c["resolved"]), ("edited", 1, True))
+            S.run("comment_delete", {"comment": cid})
+            self.assertNotIn(cid, S.sk.d["comments"])
 
 
 class MeshTopology(unittest.TestCase):
@@ -785,25 +775,25 @@ class MeshTopology(unittest.TestCase):
                 edges[(u, v)] += 1
         return all(n == 1 and edges.get((v, u)) == 1 for (u, v), n in edges.items())
 
-    def test_closed_for_full_and_partial_turns_with_and_without_holes(self):
-        from ..profiler.transfer import revolve_mesh, _mesh_signed_volume
-        outer = [(10, 0), (30, 0), (30, 40), (10, 40)]
-        hole = [(15, 10), (25, 10), (25, 30), (15, 30)]
-        for angle in (360, 120):
-            for holes in ((), (hole,)):
-                mesh = revolve_mesh(outer, angle, 48, (0, 0), 0.0, 0.001, holes)
-                self.assertTrue(self.closed(mesh), (angle, len(holes)))
-                self.assertGreater(abs(_mesh_signed_volume(mesh)), 0)
-
-    def test_triangulation_with_holes_covers_exactly_the_profile(self):
-        from ..profiler import tri
-        outer = [(0, 0), (40, 0), (40, 20), (0, 20), ]
-        holes = [[(5, 5), (15, 5), (15, 15), (5, 15)], [(25, 5), (35, 5), (35, 15), (25, 15)]]
-        pts = outer + holes[0] + holes[1]
-        t = tri.triangulate(outer, holes)
-        area = sum((pts[b][0] - pts[a][0]) * (pts[c][1] - pts[a][1]) - (pts[c][0] - pts[a][0]) * (pts[b][1] - pts[a][1]) for a, b, c in t) / 2
-        self.assertAlmostEqual(area, 800 - 100 - 100, 9)
-        self.assertTrue(all((pts[b][0] - pts[a][0]) * (pts[c][1] - pts[a][1]) - (pts[c][0] - pts[a][0]) * (pts[b][1] - pts[a][1]) >= -1e-12 for a, b, c in t))
+    def test_mesh_topology_holes(self):
+        with self.subTest("closed for full and partial turns with and without holes"):
+            from ..profiler.transfer import revolve_mesh, _mesh_signed_volume
+            outer = [(10, 0), (30, 0), (30, 40), (10, 40)]
+            hole = [(15, 10), (25, 10), (25, 30), (15, 30)]
+            for angle in (360, 120):
+                for holes in ((), (hole,)):
+                    mesh = revolve_mesh(outer, angle, 48, (0, 0), 0.0, 0.001, holes)
+                    self.assertTrue(self.closed(mesh), (angle, len(holes)))
+                    self.assertGreater(abs(_mesh_signed_volume(mesh)), 0)
+        with self.subTest("triangulation with holes covers exactly the profile"):
+            from ..profiler import tri
+            outer = [(0, 0), (40, 0), (40, 20), (0, 20), ]
+            holes = [[(5, 5), (15, 5), (15, 15), (5, 15)], [(25, 5), (35, 5), (35, 15), (25, 15)]]
+            pts = outer + holes[0] + holes[1]
+            t = tri.triangulate(outer, holes)
+            area = sum((pts[b][0] - pts[a][0]) * (pts[c][1] - pts[a][1]) - (pts[c][0] - pts[a][0]) * (pts[b][1] - pts[a][1]) for a, b, c in t) / 2
+            self.assertAlmostEqual(area, 800 - 100 - 100, 9)
+            self.assertTrue(all((pts[b][0] - pts[a][0]) * (pts[c][1] - pts[a][1]) - (pts[c][0] - pts[a][0]) * (pts[b][1] - pts[a][1]) >= -1e-12 for a, b, c in t))
 
 
 class OneClickDimension(unittest.TestCase):
@@ -814,56 +804,53 @@ class OneClickDimension(unittest.TestCase):
         e = S.run("polyline", {"points": [[0, 0], [100, 0], [100, 50], [0, 50]], "closed": True, "constrain": True})["result"]["edges"]
         return S, e
 
-    def test_one_line_is_its_length_and_it_drives(self):
-        S, e = self.box()
-        r = S.run("dimension_auto", {"refs": [e[0]]})["result"]
-        self.assertEqual((r["type"], r["mode"]), ("length", "driving"))
-        self.assertAlmostEqual(r["measure"]["value"], 100, 6)
-
-    def test_two_parallel_lines_give_the_distance_between_them(self):
-        S, e = self.box()
-        r = S.run("dimension_auto", {"refs": [e[0], e[2]]})["result"]
-        self.assertEqual(r["type"], "perpendicular")
-        self.assertAlmostEqual(r["measure"]["value"], 50, 6)
-
-    def test_a_size_that_is_already_fixed_is_only_measured(self):
-        S, e = self.box()
-        S.run("dimension_auto", {"refs": [e[0]]})
-        r = S.run("dimension_auto", {"refs": [e[0]]})["result"]
-        self.assertEqual(r["mode"], "reference")
-        self.assertTrue(r["note"])
-
-    def test_a_circle_is_its_radius(self):
-        S = S_new()
-        c = S.run("circle", {"center": [0, 0], "radius": 5})["result"]["edge"]
-        r = S.run("dimension_auto", {"refs": [c]})["result"]
-        self.assertEqual(r["type"], "radius")
-
-    def test_one_lone_point_asks_for_a_second_object(self):
-        S, _ = self.box()
-        v = next(iter(S.sk.d["vertices"]))
-        with self.assertRaises(ProfilerError):
-            S.run("dimension_auto", {"refs": [v]})
+    def test_one_click_dimension(self):
+        with self.subTest("one line is its length and it drives"):
+            S, e = self.box()
+            r = S.run("dimension_auto", {"refs": [e[0]]})["result"]
+            self.assertEqual((r["type"], r["mode"]), ("length", "driving"))
+            self.assertAlmostEqual(r["measure"]["value"], 100, 6)
+        with self.subTest("two parallel lines give the distance between them"):
+            S, e = self.box()
+            r = S.run("dimension_auto", {"refs": [e[0], e[2]]})["result"]
+            self.assertEqual(r["type"], "perpendicular")
+            self.assertAlmostEqual(r["measure"]["value"], 50, 6)
+        with self.subTest("a size that is already fixed is only measured"):
+            S, e = self.box()
+            S.run("dimension_auto", {"refs": [e[0]]})
+            r = S.run("dimension_auto", {"refs": [e[0]]})["result"]
+            self.assertEqual(r["mode"], "reference")
+            self.assertTrue(r["note"])
+        with self.subTest("a circle is its radius"):
+            S = S_new()
+            c = S.run("circle", {"center": [0, 0], "radius": 5})["result"]["edge"]
+            r = S.run("dimension_auto", {"refs": [c]})["result"]
+            self.assertEqual(r["type"], "radius")
+        with self.subTest("one lone point asks for a second object"):
+            S, _ = self.box()
+            v = next(iter(S.sk.d["vertices"]))
+            with self.assertRaises(ProfilerError):
+                S.run("dimension_auto", {"refs": [v]})
 
 
 class CornerByPoint(unittest.TestCase):
     """Fillet and chamfer take the corner point alone."""
 
-    def test_fillet_and_chamfer_by_corner_point(self):
-        S = S_new()
-        S.run("polyline", {"points": [[0, 0], [100, 0], [100, 50], [0, 50]], "closed": True, "constrain": True})
-        corner = next(v for v in S.sk.d["vertices"] if tuple(round(c, 6) for c in S.sk.pos(v)) == (100.0, 0.0))
-        S.run("fillet", {"vertex": corner, "radius": 5})
-        corner2 = next(v for v in S.sk.d["vertices"] if tuple(round(c, 6) for c in S.sk.pos(v)) == (100.0, 50.0))
-        S.run("chamfer", {"vertex": corner2, "d1": 6})
-        self.assertEqual(len(S.sk.d["vertices"]) > 4, True)
-
-    def test_a_point_that_is_not_a_corner_is_refused(self):
-        S = S_new()
-        S.run("polyline", {"points": [[0, 0], [100, 0], [100, 50]]})
-        end = next(v for v in S.sk.d["vertices"] if tuple(round(c, 6) for c in S.sk.pos(v)) == (0.0, 0.0))
-        with self.assertRaises(ProfilerError):
-            S.run("fillet", {"vertex": end, "radius": 5})
+    def test_corner_by_point(self):
+        with self.subTest("fillet and chamfer by corner point"):
+            S = S_new()
+            S.run("polyline", {"points": [[0, 0], [100, 0], [100, 50], [0, 50]], "closed": True, "constrain": True})
+            corner = next(v for v in S.sk.d["vertices"] if tuple(round(c, 6) for c in S.sk.pos(v)) == (100.0, 0.0))
+            S.run("fillet", {"vertex": corner, "radius": 5})
+            corner2 = next(v for v in S.sk.d["vertices"] if tuple(round(c, 6) for c in S.sk.pos(v)) == (100.0, 50.0))
+            S.run("chamfer", {"vertex": corner2, "d1": 6})
+            self.assertEqual(len(S.sk.d["vertices"]) > 4, True)
+        with self.subTest("a point that is not a corner is refused"):
+            S = S_new()
+            S.run("polyline", {"points": [[0, 0], [100, 0], [100, 50]]})
+            end = next(v for v in S.sk.d["vertices"] if tuple(round(c, 6) for c in S.sk.pos(v)) == (0.0, 0.0))
+            with self.assertRaises(ProfilerError):
+                S.run("fillet", {"vertex": end, "radius": 5})
 
 
 class LineColourHandOff(unittest.TestCase):
@@ -894,16 +881,15 @@ class SelectionFilters(unittest.TestCase):
         S.run("rectangle", {"p1": [0, 0], "p2": [40, 30]})
         return S.run("select_window", {"rect": [-5, -5, 50, 40], "mode": "window", "filters": filters})["result"]
 
-    def test_filters_as_a_list_of_names(self):
-        r = self.window(["edges", "vertices", "dimensions", "comments", "texts"])
-        self.assertEqual(len(r["edges"]), 4)
-
-    def test_edges_switched_off_selects_no_edges(self):
-        self.assertEqual(self.window(["vertices", "texts"])["edges"], [])
-
-    def test_filters_as_a_dict_and_none_still_work(self):
-        self.assertEqual(len(self.window({"types": ["line"]})["edges"]), 4)
-        self.assertEqual(len(self.window(None)["edges"]), 4)
+    def test_selection_filters(self):
+        with self.subTest("filters as a list of names"):
+            r = self.window(["edges", "vertices", "dimensions", "comments", "texts"])
+            self.assertEqual(len(r["edges"]), 4)
+        with self.subTest("edges switched off selects no edges"):
+            self.assertEqual(self.window(["vertices", "texts"])["edges"], [])
+        with self.subTest("filters as a dict and none still work"):
+            self.assertEqual(len(self.window({"types": ["line"]})["edges"]), 4)
+            self.assertEqual(len(self.window(None)["edges"]), 4)
 
 
 class RenameRefused(unittest.TestCase):
@@ -932,51 +918,48 @@ class FilletedOutline(unittest.TestCase):
     def real_edges(self, S):
         return [e for e in S.sk.d["edges"] if not S.sk.edge(e).get("construction")]
 
-    def test_polyline_with_constrain_is_horizontal_and_vertical(self):
-        S = self.build()
-        kinds = sorted(c["kind"] for c in S.sk.d["constraints"])
-        self.assertEqual(kinds, ["horizontal", "horizontal", "vertical", "vertical"])
-
-    def test_a_click_on_a_fillet_corner_picks_the_real_edge_not_its_construction_copy(self):
-        S = self.build()
-        lines = self.real_edges(S)
-        S.run("fillet", {"edges": [lines[0], lines[1]], "radius": 5})
-        hit = S.run("pick", {"point": [20, 0], "radius": 1})["result"]["first"]
-        self.assertFalse(S.sk.edge(hit["id"]).get("construction"))
-
-    def test_fillet_refuses_a_construction_line(self):
-        S = self.build()
-        lines = self.real_edges(S)
-        S.run("fillet", {"edges": [lines[0], lines[1]], "radius": 5})
-        leg = next(e for e in S.sk.d["edges"] if S.sk.edge(e).get("construction"))
-        other = next(e for e in lines if e != leg and set(S.sk.edge(e)["v"]) & set(S.sk.edge(leg)["v"]))
-        with self.assertRaises(ProfilerError):
-            S.run("fillet", {"edges": [leg, other], "radius": 5})
-
-    def test_four_filleted_corners_leave_no_redundant_constraints_and_a_clean_check(self):
-        S = self.build()
-        for _ in range(4):
-            real = self.real_edges(S)
-            lines = [e for e in real if S.sk.edge(e)["type"] == "line"]
-            pair = next((a, b) for a in lines for b in lines if a != b and len(set(S.sk.edge(a)["v"]) & set(S.sk.edge(b)["v"])) == 1)
-            S.run("fillet", {"edges": list(pair), "radius": 5})
-        rep = S.run("check", {"purpose": "extrude"})["result"]
-        codes = [i["code"] for i in rep["issues"]]
-        self.assertNotIn("redundant_constraint", codes)
-        self.assertNotIn("t_junction", codes)
-        self.assertNotIn("open_contour", codes)
-        self.assertTrue(rep["suitable"])
-
-    def test_sweep_path_flattening_keeps_a_rounded_corners_length(self):
-        from ..profiler import transfer
-        S = S_new()
-        S.run("polyline", {"points": [[0, 0], [1000, 0], [1000, 1500]], "constrain": True})
-        e = list(S.sk.d["edges"])
-        S.run("fillet", {"edges": e, "radius": 500})
-        real = [x for x in S.sk.d["edges"] if not S.sk.edge(x).get("construction")]
-        pts = transfer.path_geometry(S.sk, real)["points"]
-        length = sum(math.dist(pts[i], pts[i + 1]) for i in range(len(pts) - 1))
-        self.assertAlmostEqual(length, 1000 + 1500 - 2 * 500 + math.pi * 500 / 2 * 1, delta=0.1 + 0.0)
+    def test_filleted_outline(self):
+        with self.subTest("polyline with constrain is horizontal and vertical"):
+            S = self.build()
+            kinds = sorted(c["kind"] for c in S.sk.d["constraints"])
+            self.assertEqual(kinds, ["horizontal", "horizontal", "vertical", "vertical"])
+        with self.subTest("a click on a fillet corner picks the real edge not its construction copy"):
+            S = self.build()
+            lines = self.real_edges(S)
+            S.run("fillet", {"edges": [lines[0], lines[1]], "radius": 5})
+            hit = S.run("pick", {"point": [20, 0], "radius": 1})["result"]["first"]
+            self.assertFalse(S.sk.edge(hit["id"]).get("construction"))
+        with self.subTest("fillet refuses a construction line"):
+            S = self.build()
+            lines = self.real_edges(S)
+            S.run("fillet", {"edges": [lines[0], lines[1]], "radius": 5})
+            leg = next(e for e in S.sk.d["edges"] if S.sk.edge(e).get("construction"))
+            other = next(e for e in lines if e != leg and set(S.sk.edge(e)["v"]) & set(S.sk.edge(leg)["v"]))
+            with self.assertRaises(ProfilerError):
+                S.run("fillet", {"edges": [leg, other], "radius": 5})
+        with self.subTest("four filleted corners leave no redundant constraints and a clean check"):
+            S = self.build()
+            for _ in range(4):
+                real = self.real_edges(S)
+                lines = [e for e in real if S.sk.edge(e)["type"] == "line"]
+                pair = next((a, b) for a in lines for b in lines if a != b and len(set(S.sk.edge(a)["v"]) & set(S.sk.edge(b)["v"])) == 1)
+                S.run("fillet", {"edges": list(pair), "radius": 5})
+            rep = S.run("check", {"purpose": "extrude"})["result"]
+            codes = [i["code"] for i in rep["issues"]]
+            self.assertNotIn("redundant_constraint", codes)
+            self.assertNotIn("t_junction", codes)
+            self.assertNotIn("open_contour", codes)
+            self.assertTrue(rep["suitable"])
+        with self.subTest("sweep path flattening keeps a rounded corners length"):
+            from ..profiler import transfer
+            S = S_new()
+            S.run("polyline", {"points": [[0, 0], [1000, 0], [1000, 1500]], "constrain": True})
+            e = list(S.sk.d["edges"])
+            S.run("fillet", {"edges": e, "radius": 500})
+            real = [x for x in S.sk.d["edges"] if not S.sk.edge(x).get("construction")]
+            pts = transfer.path_geometry(S.sk, real)["points"]
+            length = sum(math.dist(pts[i], pts[i + 1]) for i in range(len(pts) - 1))
+            self.assertAlmostEqual(length, 1000 + 1500 - 2 * 500 + math.pi * 500 / 2 * 1, delta=0.1 + 0.0)
 
 
 class ParametricDimensions(unittest.TestCase):
@@ -988,40 +971,37 @@ class ParametricDimensions(unittest.TestCase):
         S.run("param_add", {"name": "w", "type": "length", "value": 100})
         return S, edges
 
-    def test_a_bare_number_next_to_a_length_means_the_profile_unit(self):
-        S, _ = self.box()
-        S.run("param_add", {"name": "wsb", "type": "length", "expression": "w - 40"})
-        self.assertAlmostEqual(S.sk.d["params"]["wsb"]["value"], 60, 9)
-        S.run("param_set", {"name": "w", "value": 130})
-        self.assertAlmostEqual(S.sk.d["params"]["wsb"]["value"], 90, 9)
-
-    def test_a_factor_stays_a_factor(self):
-        S, _ = self.box()
-        S.run("param_add", {"name": "half", "type": "length", "expression": "w / 2 + 5"})
-        self.assertAlmostEqual(S.sk.d["params"]["half"]["value"], 55, 9)
-
-    def test_a_dimension_can_follow_a_formula_and_the_parameter_moves_it(self):
-        S, e = self.box()
-        d = S.run("dimension", {"type": "length", "refs": [e[0]], "mode": "driving", "value": 100})["result"]["dimension"]
-        S.run("dimension_value", {"dimension": d, "expr": "w - 20"})
-        self.assertEqual(S.sk.d["dimensions"][d]["mode"], "formula")
-        S.run("param_set", {"name": "w", "value": 150})
-        b = S.sk.bounds()
-        self.assertAlmostEqual(b[2] - b[0], 130, 6)
-
-    def test_a_formula_that_cannot_be_evaluated_changes_nothing(self):
-        S, e = self.box()
-        d = S.run("dimension", {"type": "length", "refs": [e[0]], "mode": "driving", "value": 100})["result"]["dimension"]
-        with self.assertRaises(ProfilerError):
-            S.run("dimension_value", {"dimension": d, "expr": "nope + 1"})
-        self.assertEqual(S.sk.d["dimensions"][d]["mode"], "driving")
-        self.assertIsNone(S.sk.d["dimensions"][d]["expr"])
-
-    def test_a_chain_can_be_horizontal_between_points_at_different_heights(self):
-        S = S_new()
-        S.run("polyline", {"points": [[0, 0], [20, 5], [50, 8]]})
-        vs = [v for v in S.sk.d["vertices"]]
-        pts = sorted(vs, key=lambda v: S.sk.pos(v)[0])
-        cid = S.run("chain", {"vertices": pts, "along": "horizontal"})["result"]["chain"]
-        self.assertEqual([round(x, 6) for x in S.run("chain", {"vertices": pts, "along": "horizontal"})["result"]["segments"]], [20.0, 30.0])
-        self.assertTrue(cid)
+    def test_parametric_dimensions(self):
+        with self.subTest("a bare number next to a length means the profile unit"):
+            S, _ = self.box()
+            S.run("param_add", {"name": "wsb", "type": "length", "expression": "w - 40"})
+            self.assertAlmostEqual(S.sk.d["params"]["wsb"]["value"], 60, 9)
+            S.run("param_set", {"name": "w", "value": 130})
+            self.assertAlmostEqual(S.sk.d["params"]["wsb"]["value"], 90, 9)
+        with self.subTest("a factor stays a factor"):
+            S, _ = self.box()
+            S.run("param_add", {"name": "half", "type": "length", "expression": "w / 2 + 5"})
+            self.assertAlmostEqual(S.sk.d["params"]["half"]["value"], 55, 9)
+        with self.subTest("a dimension can follow a formula and the parameter moves it"):
+            S, e = self.box()
+            d = S.run("dimension", {"type": "length", "refs": [e[0]], "mode": "driving", "value": 100})["result"]["dimension"]
+            S.run("dimension_value", {"dimension": d, "expr": "w - 20"})
+            self.assertEqual(S.sk.d["dimensions"][d]["mode"], "formula")
+            S.run("param_set", {"name": "w", "value": 150})
+            b = S.sk.bounds()
+            self.assertAlmostEqual(b[2] - b[0], 130, 6)
+        with self.subTest("a formula that cannot be evaluated changes nothing"):
+            S, e = self.box()
+            d = S.run("dimension", {"type": "length", "refs": [e[0]], "mode": "driving", "value": 100})["result"]["dimension"]
+            with self.assertRaises(ProfilerError):
+                S.run("dimension_value", {"dimension": d, "expr": "nope + 1"})
+            self.assertEqual(S.sk.d["dimensions"][d]["mode"], "driving")
+            self.assertIsNone(S.sk.d["dimensions"][d]["expr"])
+        with self.subTest("a chain can be horizontal between points at different heights"):
+            S = S_new()
+            S.run("polyline", {"points": [[0, 0], [20, 5], [50, 8]]})
+            vs = [v for v in S.sk.d["vertices"]]
+            pts = sorted(vs, key=lambda v: S.sk.pos(v)[0])
+            cid = S.run("chain", {"vertices": pts, "along": "horizontal"})["result"]["chain"]
+            self.assertEqual([round(x, 6) for x in S.run("chain", {"vertices": pts, "along": "horizontal"})["result"]["segments"]], [20.0, 30.0])
+            self.assertTrue(cid)

@@ -178,16 +178,16 @@ class Pictures(unittest.TestCase):
             want = (90, 90, 90) if options.get("mode") else (200, 40, 40)
             self.assertTrue(all(abs(int(a) - b) < 8 for a, b in zip(sorted(middle), sorted(want))), middle)
 
-    def test_a_jpeg_in_greyscale_output_is_grey(self):
-        pdf, _ = export(self.place(self.jpeg(), "jpeg"), mode="greyscale")
-        r, g, b = (int(v) for v in image(pdf)[int(30 * 3 * MM), int(40 * 3 * MM)])
-        self.assertTrue(max(r, g, b) - min(r, g, b) <= 1 and 60 < r < 120, (r, g, b))
-
-    def test_a_damaged_or_unsupported_jpeg_is_refused_by_name(self):
-        good = self.jpeg()
-        for bad in (good[:-2], good[:30], b"\xff\xd8\xff\xd9", b"not a jpeg", self.jpeg(mode="CMYK", colour=(0, 0, 0, 0))):
-            with self.assertRaises((W.PdfError, S.SvgUnsupported)):
-                export(self.place(bad, "jpeg"))
+    def test_pictures_jpeg(self):
+        with self.subTest("a jpeg in greyscale output is grey"):
+            pdf, _ = export(self.place(self.jpeg(), "jpeg"), mode="greyscale")
+            r, g, b = (int(v) for v in image(pdf)[int(30 * 3 * MM), int(40 * 3 * MM)])
+            self.assertTrue(max(r, g, b) - min(r, g, b) <= 1 and 60 < r < 120, (r, g, b))
+        with self.subTest("a damaged or unsupported jpeg is refused by name"):
+            good = self.jpeg()
+            for bad in (good[:-2], good[:30], b"\xff\xd8\xff\xd9", b"not a jpeg", self.jpeg(mode="CMYK", colour=(0, 0, 0, 0))):
+                with self.assertRaises((W.PdfError, S.SvgUnsupported)):
+                    export(self.place(bad, "jpeg"))
 
     def test_two_pictures_that_begin_alike_are_two_pictures(self):
         import zlib

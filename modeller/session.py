@@ -18,6 +18,8 @@ from typing import Any, Callable
 
 from src.utils.spatial_formats.common.ids import new_id
 
+from ...tools.errors import AppError
+
 from . import geom as G
 from . import params as PM
 from . import solver as SV
@@ -48,6 +50,14 @@ def _weight(m: Model) -> int:
         if mesh:
             w += len(mesh["v"]) + len(mesh["f"])
     return w
+
+
+def _allow_invalid(args: dict) -> bool:
+    """Whether the caller accepts a result that fails validation. Only a plain yes counts."""
+    v = args.get("allow_invalid")
+    if v is not None and not isinstance(v, bool):
+        raise ModellerError("allow_invalid is true or false", details={"parameter": "allow_invalid", "actual": type(v).__name__})
+    return bool(v)
 
 
 class Evaluated:
@@ -140,23 +150,30 @@ class Session:
                 raise ModellerConflict("the model changed since this was prepared (revision %d, now %d): review it again" % (expected_revision, self.model.d["revision"]),
                                        details={"expected": expected_revision, "actual": self.model.d["revision"]})
             if not mutates:
-                return {"result": jsonable(fn(self.model, args, self))}
+                try:
+                    return {"result": jsonable(fn(self.model, args, self))}
+                except AppError:
+                    raise
+                except (TypeError, ValueError, KeyError, IndexError, AttributeError, OverflowError) as exc:      # a question asked with the wrong kind of value, not a crash
+                    raise ModellerError("%s cannot use these arguments: %s" % (label, exc), details={"error": type(exc).__name__}) from exc
+            allow = _allow_invalid(args)
             before = self.model.clone()
             before_state = self.state
             try:
                 result = fn(self.model, args, self)
                 self.model.check_structure()
-                state = self._evaluate(self.model, before_state, allow_new_errors=bool(args.get("allow_invalid")))
-            except ModellerError:
+                state = self._evaluate(self.model, before_state, allow_new_errors=allow)
+                changed = self.model.digest() != before.digest()                  # also the last check: a model holding a NaN or an infinity has no digest and is refused
+                reply = jsonable(result)
+            except AppError:                                                       # refused with a reason of its own (not found, a conflict, a missing library): kept as it is
                 self.model = before
                 raise
             except Exception as exc:                                              # an internal error must not leave a half-edited model behind
                 self.model = before
                 raise ModellerError("%s failed: %s" % (label, exc), details={"error": type(exc).__name__}) from exc
-            changed = self.model.digest() != before.digest()
             if not changed:
                 self.model = before
-                return {"result": jsonable(result), "changed": False, "revision": self.model.d["revision"]}
+                return {"result": reply, "changed": False, "revision": self.model.d["revision"]}
             self.undo.append((label, before))
             while sum(_weight(m) for _, m in self.undo) > MAX_UNDO_WEIGHT and len(self.undo) > 1:
                 self.undo.popleft()
@@ -169,20 +186,22 @@ class Session:
             self.state = state
             self.dirty = self.model.digest() != self.saved_digest
             self.last = (name, args)
-            return {"result": jsonable(result), "changed": True, "revision": self.model.d["revision"], "label": label}
+            return {"result": reply, "changed": True, "revision": self.model.d["revision"], "label": label}
 
     def preview(self, name: str, args: dict | None = None) -> dict[str, Any]:
         """Run an operation on a copy and return what the model *would* look like. Nothing is committed, recorded or marked dirty."""
         spec = OPERATIONS.get(name)
         if spec is None or not spec[1]:
             raise ModellerError("%r cannot be previewed" % name)
+        allow = _allow_invalid(args or {})
         with self.lock:
             trial = self.model.clone()
             try:
                 result = spec[0](trial, dict(args or {}), self)
                 trial.check_structure()
-                state = self._evaluate(trial, self.state, allow_new_errors=bool((args or {}).get("allow_invalid")))
-            except ModellerError:
+                state = self._evaluate(trial, self.state, allow_new_errors=allow)
+                trial.digest()                                                     # what cannot be committed cannot be previewed either
+            except AppError:
                 raise
             except Exception as exc:
                 raise ModellerError("%s failed: %s" % (spec[2], exc), details={"error": type(exc).__name__}) from exc

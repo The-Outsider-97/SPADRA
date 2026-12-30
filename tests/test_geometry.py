@@ -38,79 +38,69 @@ def total(regions):
 
 
 class HandWorked(unittest.TestCase):
-    def test_a_corner_bitten_off_a_square(self):
-        (outer, holes), = P.difference(square(0, 0, 4, 4), [square(3, 3, 6, 6)])
-        self.assertEqual(holes, [])
-        self.assertAlmostEqual(P.signed_area(outer), 15.0, places=9)
-        self.assertEqual(len(outer), 6)                                                  # an L: the bite adds no vertices of its own beyond the two it makes
-        self.assertGreater(P.signed_area(outer), 0)
+    def test_hand_worked(self):
+        with self.subTest("a corner bitten off a square"):
+            (outer, holes), = P.difference(square(0, 0, 4, 4), [square(3, 3, 6, 6)])
+            self.assertEqual(holes, [])
+            self.assertAlmostEqual(P.signed_area(outer), 15.0, places=9)
+            self.assertEqual(len(outer), 6)                                                  # an L: the bite adds no vertices of its own beyond the two it makes
+            self.assertGreater(P.signed_area(outer), 0)
+        with self.subTest("a notch across an edge is one outline"):
+            (outer, holes), = P.difference(square(0, 0, 6, 5), [square(-1, 1, 1, 2)])
+            self.assertAlmostEqual(P.signed_area(outer), 29.0, places=9)
+            self.assertEqual(holes, [])
+        with self.subTest("a void wholly inside is a hole"):
+            (outer, holes), = P.difference(square(0, 0, 6, 5), [square(1, 1, 2, 2)])
+            self.assertEqual(len(holes), 1)
+            self.assertLess(P.signed_area(holes[0]), 0)
+            self.assertAlmostEqual(P.region_area((outer, holes)), 29.0, places=9)
+        with self.subTest("overlapping voids are one hole by their union"):
+            (outer, holes), = P.difference(square(0, 0, 6, 5), [square(1, 1, 3, 3), square(2, 2, 4, 4)])
+            self.assertEqual(len(holes), 1)
+            self.assertAlmostEqual(P.region_area((outer, holes)), 30.0 - 7.0, places=9)
+        with self.subTest("a void sharing an edge flush with the outline makes a notch not a sliver"):
+            (outer, holes), = P.difference(square(0, 0, 6, 5), [square(0, 0, 2, 5)])
+            self.assertEqual(holes, [])
+            self.assertEqual(len(outer), 4)
+            self.assertAlmostEqual(P.signed_area(outer), 20.0, places=9)
+        with self.subTest("a void sharing an edge inside makes a notch in the far side"):
+            (outer, holes), = P.difference(square(0, 0, 6, 5), [square(0, 1, 2, 2)])
+            self.assertEqual(holes, [])
+            self.assertAlmostEqual(P.signed_area(outer), 28.0, places=9)
+        with self.subTest("a void across the middle leaves two regions"):
+            regions = P.difference(square(0, 0, 6, 5), [square(2, -1, 3, 6)])
+            self.assertEqual(len(regions), 2)
+            self.assertAlmostEqual(total(regions), 25.0, places=9)
+        with self.subTest("a void that covers everything leaves nothing"):
+            self.assertEqual(P.difference(square(0, 0, 6, 5), [square(-1, -1, 7, 6)]), [])
 
-    def test_a_notch_across_an_edge_is_one_outline(self):
-        (outer, holes), = P.difference(square(0, 0, 6, 5), [square(-1, 1, 1, 2)])
-        self.assertAlmostEqual(P.signed_area(outer), 29.0, places=9)
-        self.assertEqual(holes, [])
-
-    def test_a_void_wholly_inside_is_a_hole(self):
-        (outer, holes), = P.difference(square(0, 0, 6, 5), [square(1, 1, 2, 2)])
-        self.assertEqual(len(holes), 1)
-        self.assertLess(P.signed_area(holes[0]), 0)
-        self.assertAlmostEqual(P.region_area((outer, holes)), 29.0, places=9)
-
-    def test_overlapping_voids_are_one_hole_by_their_union(self):
-        (outer, holes), = P.difference(square(0, 0, 6, 5), [square(1, 1, 3, 3), square(2, 2, 4, 4)])
-        self.assertEqual(len(holes), 1)
-        self.assertAlmostEqual(P.region_area((outer, holes)), 30.0 - 7.0, places=9)
-
-    def test_a_void_sharing_an_edge_flush_with_the_outline_makes_a_notch_not_a_sliver(self):
-        (outer, holes), = P.difference(square(0, 0, 6, 5), [square(0, 0, 2, 5)])
-        self.assertEqual(holes, [])
-        self.assertEqual(len(outer), 4)
-        self.assertAlmostEqual(P.signed_area(outer), 20.0, places=9)
-
-    def test_a_void_sharing_an_edge_inside_makes_a_notch_in_the_far_side(self):
-        (outer, holes), = P.difference(square(0, 0, 6, 5), [square(0, 1, 2, 2)])
-        self.assertEqual(holes, [])
-        self.assertAlmostEqual(P.signed_area(outer), 28.0, places=9)
-
-    def test_a_void_across_the_middle_leaves_two_regions(self):
-        regions = P.difference(square(0, 0, 6, 5), [square(2, -1, 3, 6)])
-        self.assertEqual(len(regions), 2)
-        self.assertAlmostEqual(total(regions), 25.0, places=9)
-
-    def test_a_void_that_covers_everything_leaves_nothing(self):
-        self.assertEqual(P.difference(square(0, 0, 6, 5), [square(-1, -1, 7, 6)]), [])
-
-    def test_a_void_apart_changes_nothing(self):
-        (outer, holes), = P.difference(square(0, 0, 6, 5), [square(10, 10, 11, 11)])
-        self.assertEqual(holes, [])
-        self.assertAlmostEqual(P.signed_area(outer), 30.0, places=9)
-
-    def test_voids_that_touch_only_at_a_corner_have_no_single_answer_and_say_so(self):
-        with self.assertRaises(P.PlanarError):
-            P.difference(square(0, 0, 6, 6), [square(1, 1, 2, 2), square(2, 2, 3, 3)])          # the two holes meet at (2,2)
-        with self.assertRaises(P.PlanarError):
-            P.difference(square(0, 0, 6, 6), [[(3, 0), (5, 2), (3, 4), (1, 2)]])                 # a diamond whose lowest corner rests on the bottom edge
-
-    def test_a_degenerate_outline_is_refused_by_name(self):
-        with self.assertRaises(P.PlanarError):
-            P.difference(square(0, 0, 6, 5), [[(1, 1), (2, 2), (3, 3)]])
-
-    def test_union_of_two_squares_and_their_intersection(self):
-        (outer, _), = P.union([square(0, 0, 2, 2), square(1, 1, 3, 3)])
-        self.assertAlmostEqual(P.signed_area(outer), 7.0, places=9)
-        (inner, _), = P.intersection(square(0, 0, 2, 2), square(1, 1, 3, 3))
-        self.assertAlmostEqual(P.signed_area(inner), 1.0, places=9)
-
-    def test_vertices_off_the_snap_grid_do_not_disturb_the_result(self):
-        region, = P.difference(square(0, 0, 6, 5), [square(0.30000000001, 1.00000000002, 2.9999999999, 2.0)])
-        self.assertAlmostEqual(P.region_area(region), 30.0 - 2.7, places=6)
-
-    def test_the_orientation_of_the_inputs_does_not_matter(self):
-        a, b = square(0, 0, 4, 4), square(3, 3, 6, 6)
-        for aa in (a, a[::-1]):
-            for bb in (b, b[::-1]):
-                (outer, _), = P.difference(aa, [bb])
-                self.assertAlmostEqual(P.signed_area(outer), 15.0, places=9)
+    def test_hand_worked_2(self):
+        with self.subTest("a void apart changes nothing"):
+            (outer, holes), = P.difference(square(0, 0, 6, 5), [square(10, 10, 11, 11)])
+            self.assertEqual(holes, [])
+            self.assertAlmostEqual(P.signed_area(outer), 30.0, places=9)
+        with self.subTest("voids that touch only at a corner have no single answer and say so"):
+            with self.assertRaises(P.PlanarError):
+                P.difference(square(0, 0, 6, 6), [square(1, 1, 2, 2), square(2, 2, 3, 3)])          # the two holes meet at (2,2)
+            with self.assertRaises(P.PlanarError):
+                P.difference(square(0, 0, 6, 6), [[(3, 0), (5, 2), (3, 4), (1, 2)]])                 # a diamond whose lowest corner rests on the bottom edge
+        with self.subTest("a degenerate outline is refused by name"):
+            with self.assertRaises(P.PlanarError):
+                P.difference(square(0, 0, 6, 5), [[(1, 1), (2, 2), (3, 3)]])
+        with self.subTest("union of two squares and their intersection"):
+            (outer, _), = P.union([square(0, 0, 2, 2), square(1, 1, 3, 3)])
+            self.assertAlmostEqual(P.signed_area(outer), 7.0, places=9)
+            (inner, _), = P.intersection(square(0, 0, 2, 2), square(1, 1, 3, 3))
+            self.assertAlmostEqual(P.signed_area(inner), 1.0, places=9)
+        with self.subTest("vertices off the snap grid do not disturb the result"):
+            region, = P.difference(square(0, 0, 6, 5), [square(0.30000000001, 1.00000000002, 2.9999999999, 2.0)])
+            self.assertAlmostEqual(P.region_area(region), 30.0 - 2.7, places=6)
+        with self.subTest("the orientation of the inputs does not matter"):
+            a, b = square(0, 0, 4, 4), square(3, 3, 6, 6)
+            for aa in (a, a[::-1]):
+                for bb in (b, b[::-1]):
+                    (outer, _), = P.difference(aa, [bb])
+                    self.assertAlmostEqual(P.signed_area(outer), 15.0, places=9)
 
 
 class AgainstTheDefinition(unittest.TestCase):
@@ -145,13 +135,13 @@ class AgainstTheDefinition(unittest.TestCase):
         self.assertAlmostEqual(total(P.union([a, clips[0]])), abs(P.signed_area(a)) + abs(P.signed_area(clips[0])) - total(inter), places=5)    # operands are snapped to 0.1 µm, so areas agree to about a perimeter times 5e-8
         return "ok"
 
-    def test_one_clip(self):
-        results = [self.check(seed, 1) for seed in range(60)]
-        self.assertGreater(results.count("ok"), 55)
-
-    def test_several_overlapping_clips(self):
-        results = [self.check(1000 + seed, 4) for seed in range(40)]
-        self.assertGreater(results.count("ok"), 35)
+    def test_against_the_definition(self):
+        with self.subTest("one clip"):
+            results = [self.check(seed, 1) for seed in range(60)]
+            self.assertGreater(results.count("ok"), 55)
+        with self.subTest("several overlapping clips"):
+            results = [self.check(1000 + seed, 4) for seed in range(40)]
+            self.assertGreater(results.count("ok"), 35)
 
 
 # ----------------------------------------------------------------------------------------------------
@@ -207,35 +197,32 @@ class Units(unittest.TestCase):
 
 
 class Sketch(unittest.TestCase):
-    def test_vertical_face_frame_has_up_as_v_and_is_right_handed(self):
-        f = C.Frame.from_normal((0, -0.125, 0), (0, -1, 0))
-        self.assertTrue(close(f.u, (1, 0, 0)))
-        self.assertTrue(close(f.v, (0, 0, 1)))
-        self.assertTrue(close(C._cross(f.u, f.v), f.normal))
-        self.assertTrue(close(f.to_world((2, 1.5)), (2, -0.125, 1.5)))
-        self.assertTrue(close(f.to_sketch((2, -0.125, 1.5)), (2, 1.5)))
-
-    def test_horizontal_frames_are_right_handed_for_up_and_down(self):
-        for n in [(0, 0, 1), (0, 0, -1)]:
-            f = C.Frame.from_normal((0, 0, 3), n)
+    def test_sketch(self):
+        with self.subTest("vertical face frame has up as v and is right handed"):
+            f = C.Frame.from_normal((0, -0.125, 0), (0, -1, 0))
+            self.assertTrue(close(f.u, (1, 0, 0)))
+            self.assertTrue(close(f.v, (0, 0, 1)))
             self.assertTrue(close(C._cross(f.u, f.v), f.normal))
-            self.assertTrue(close(f.to_sketch(f.to_world((1.5, -2))), (1.5, -2)))
-
-    def test_a_point_off_the_plane_is_refused_but_can_be_projected(self):
-        f = C.Frame.from_normal((0, 0, 0), (0, 0, 1))
-        with self.assertRaises(C.CoordError):
-            f.to_sketch((1, 1, 0.5))
-        self.assertTrue(close(f.project((1, 2, 0.5)), (1, 2)))
-
-    def test_ray_hit_places_a_point_on_the_plane(self):
-        f = C.Frame.from_normal((0, 0, 3), (0, 0, 1))
-        self.assertTrue(close(f.ray_hit((1, 2, 10), (0, 0, -1)), (1, 2, 3)))
-        self.assertIsNone(f.ray_hit((1, 2, 10), (1, 0, 0)))                   # parallel
-        self.assertIsNone(f.ray_hit((1, 2, 10), (0, 0, 1)))                   # behind
-
-    def test_as_transform_maps_sketch_axes_to_world(self):
-        f = C.Frame.from_normal((1, 2, 3), (1, 0, 0))
-        self.assertTrue(close(T.transform_point(f.as_transform(), (2, 1, 0)), f.to_world((2, 1))))
+            self.assertTrue(close(f.to_world((2, 1.5)), (2, -0.125, 1.5)))
+            self.assertTrue(close(f.to_sketch((2, -0.125, 1.5)), (2, 1.5)))
+        with self.subTest("horizontal frames are right handed for up and down"):
+            for n in [(0, 0, 1), (0, 0, -1)]:
+                f = C.Frame.from_normal((0, 0, 3), n)
+                self.assertTrue(close(C._cross(f.u, f.v), f.normal))
+                self.assertTrue(close(f.to_sketch(f.to_world((1.5, -2))), (1.5, -2)))
+        with self.subTest("a point off the plane is refused but can be projected"):
+            f = C.Frame.from_normal((0, 0, 0), (0, 0, 1))
+            with self.assertRaises(C.CoordError):
+                f.to_sketch((1, 1, 0.5))
+            self.assertTrue(close(f.project((1, 2, 0.5)), (1, 2)))
+        with self.subTest("ray hit places a point on the plane"):
+            f = C.Frame.from_normal((0, 0, 3), (0, 0, 1))
+            self.assertTrue(close(f.ray_hit((1, 2, 10), (0, 0, -1)), (1, 2, 3)))
+            self.assertIsNone(f.ray_hit((1, 2, 10), (1, 0, 0)))                   # parallel
+            self.assertIsNone(f.ray_hit((1, 2, 10), (0, 0, 1)))                   # behind
+        with self.subTest("as transform maps sketch axes to world"):
+            f = C.Frame.from_normal((1, 2, 3), (1, 0, 0))
+            self.assertTrue(close(T.transform_point(f.as_transform(), (2, 1, 0)), f.to_world((2, 1))))
 
 
 class Viewer(unittest.TestCase):
@@ -244,36 +231,34 @@ class Viewer(unittest.TestCase):
         base.update(kw)
         return C.camera_from_dict(base)
 
-    def test_centre_pixel_looks_at_the_target_and_pixels_round_trip(self):
-        cam = self.cam()
-        o, d = cam.ray(400, 300)
-        self.assertTrue(close(d, (0, 1, 0)))
-        for target in [(0, 0, 1.5), (1.0, 2.0, 2.5), (-1.5, 3.0, 0.5)]:
-            px, py, depth = cam.project(target)
+    def test_viewer(self):
+        with self.subTest("centre pixel looks at the target and pixels round trip"):
+            cam = self.cam()
+            o, d = cam.ray(400, 300)
+            self.assertTrue(close(d, (0, 1, 0)))
+            for target in [(0, 0, 1.5), (1.0, 2.0, 2.5), (-1.5, 3.0, 0.5)]:
+                px, py, depth = cam.project(target)
+                o, d = cam.ray(px, py)
+                t = depth / C._dot(d, cam.basis()[2])
+                self.assertTrue(close(tuple(o[i] + d[i] * t for i in range(3)), target, 1e-7))
+        with self.subTest("orthographic rays are parallel"):
+            cam = self.cam(ortho_height=4.0)
+            (o1, d1), (o2, d2) = cam.ray(100, 100), cam.ray(700, 500)
+            self.assertTrue(close(d1, d2))
+            self.assertGreater(C._norm(C._sub(o1, o2)) if hasattr(C, "_norm") else math.dist(o1, o2), 1.0)
+            px, py, _ = cam.project((1.0, 3.0, 2.0))
             o, d = cam.ray(px, py)
-            t = depth / C._dot(d, cam.basis()[2])
-            self.assertTrue(close(tuple(o[i] + d[i] * t for i in range(3)), target, 1e-7))
-
-    def test_orthographic_rays_are_parallel(self):
-        cam = self.cam(ortho_height=4.0)
-        (o1, d1), (o2, d2) = cam.ray(100, 100), cam.ray(700, 500)
-        self.assertTrue(close(d1, d2))
-        self.assertGreater(C._norm(C._sub(o1, o2)) if hasattr(C, "_norm") else math.dist(o1, o2), 1.0)
-        px, py, _ = cam.project((1.0, 3.0, 2.0))
-        o, d = cam.ray(px, py)
-        self.assertAlmostEqual(o[0], 1.0, places=9)
-        self.assertAlmostEqual(o[2], 2.0, places=9)
-
-    def test_a_point_behind_the_eye_has_no_pixel(self):
-        px, py, depth = self.cam().project((0, -20, 1.5))
-        self.assertTrue(math.isnan(px))
-        self.assertLess(depth, 0)
-
-    def test_bad_cameras_are_refused(self):
-        for bad in [{"eye": [0, 0, 0], "target": [0, 0, 0]}, {"eye": [0, 0, 0], "target": [0, 0, 5], "up": [0, 0, 1]}, {"eye": [0, 0], "target": [1, 1, 1]},
-                    {"eye": [0, 0, 0], "target": [1, 0, 0], "fov_deg": 0.1}, {"eye": [0, 0, 0], "target": [1, 0, 0], "width": 0}]:
-            with self.assertRaises(C.CoordError):
-                C.camera_from_dict(bad)
+            self.assertAlmostEqual(o[0], 1.0, places=9)
+            self.assertAlmostEqual(o[2], 2.0, places=9)
+        with self.subTest("a point behind the eye has no pixel"):
+            px, py, depth = self.cam().project((0, -20, 1.5))
+            self.assertTrue(math.isnan(px))
+            self.assertLess(depth, 0)
+        with self.subTest("bad cameras are refused"):
+            for bad in [{"eye": [0, 0, 0], "target": [0, 0, 0]}, {"eye": [0, 0, 0], "target": [0, 0, 5], "up": [0, 0, 1]}, {"eye": [0, 0], "target": [1, 1, 1]},
+                        {"eye": [0, 0, 0], "target": [1, 0, 0], "fov_deg": 0.1}, {"eye": [0, 0, 0], "target": [1, 0, 0], "width": 0}]:
+                with self.assertRaises(C.CoordError):
+                    C.camera_from_dict(bad)
 
 
 class WithTheModel(unittest.TestCase):

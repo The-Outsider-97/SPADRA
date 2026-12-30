@@ -1,7 +1,7 @@
 """Layered model validation: one explainable pipeline over the checks SPADRA already has.
 
   Layer 1  geometric correctness   solid integrity measured on the element's real tessellation (closed edge-manifold, positive volume, finite
-                                   coordinates, volume against the kernel's own figure), minimum thickness, and the bounding-box clash candidates of
+                                   coordinates, volume against the kernel's own figure), minimum thickness, and the measured clashes of
                                    ``checks.coordination``
   Layer 2  BIM / functional        every other finding of ``Project.check()``: references, hosting, parameters, associations, requirements, documents
   Layer 3  physical (optional)     only for what the caller asks for: a beam analysed by the SLAI STEM Agent with the load, support and deflection limit
@@ -157,7 +157,8 @@ def _from_project_checks(project: Any, scope: set[str] | None) -> list[dict[str,
         layer = LAYER_OF_CATEGORY.get(item["category"], 2)
         if scope is not None and item["ref"] not in scope:
             continue
-        basis = ("bounding-box overlap candidate: a box around an element with an opening also covers the opening; the person decides" if layer == 1
+        basis = (("bounding-box overlap candidate: a box around an element with an opening also covers the opening; the person decides" if "may clash" in item["message"]
+                  else "the part the two solids share, computed on their meshes") if layer == 1
                  else "the project's own data (references, hosting, parameters, associations, requirements, documents)")
         found.append(_finding(layer, item["category"], item["severity"], project, item["ref"], item["message"], basis=basis))
     return found

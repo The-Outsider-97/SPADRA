@@ -74,7 +74,7 @@ def catalog() -> list[dict[str, Any]]:
 def define(project: Any, p: Mapping[str, Any]) -> str:
     """Create a family from a template (``template``; optional ``name``)."""
     key = p.get("template")
-    if key not in TEMPLATES:
+    if not isinstance(key, str) or key not in TEMPLATES:
         raise BadRequest(f"template must be one of {', '.join(TEMPLATES)}", details={"templates": list(TEMPLATES)})
     t = deepcopy(TEMPLATES[key])
     return FM.define(project, {"name": p.get("name") or t["name"], "shape": t["shape"], "parameters": t["parameters"]})

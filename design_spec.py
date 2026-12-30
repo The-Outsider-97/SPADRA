@@ -49,7 +49,7 @@ def store(project: Any) -> dict[str, Any]:
 
 
 def entry(project: Any, sid: Any) -> dict[str, Any]:
-    e = store(project).get(sid)
+    e = store(project).get(sid) if isinstance(sid, str) else None
     if e is None:
         raise NotFound(f"There is no design specification '{sid}'")
     return e

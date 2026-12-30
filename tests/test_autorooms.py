@@ -368,26 +368,24 @@ class ByHandAndSetting(Base):
 
 
 class Geometry(unittest.TestCase):
-    def test_spaces_finds_a_box_and_ignores_open_walls(self):
-        walls = [("a", (0, 0), (4, 0), .2), ("b", (4, 0), (4, 3), .2), ("c", (4, 3), (0, 3), .2), ("d", (0, 3), (0, 0), .2)]
-        self.assertEqual(len(AR.spaces(walls)), 1)
-        self.assertEqual(AR.spaces(walls[:3]), [])
-
-    def test_walls_that_cross_make_four_spaces(self):
-        walls = [("a", (0, 0), (6, 0), .1), ("b", (6, 0), (6, 6), .1), ("c", (6, 6), (0, 6), .1), ("d", (0, 6), (0, 0), .1), ("e", (0, 3), (6, 3), .1), ("f", (3, 0), (3, 6), .1)]
-        self.assertEqual(len(AR.spaces(walls)), 4)
-
-    def test_an_actual_gap_outside_the_host_face_is_not_closed_artificially(self):
-        # The host's face is 100 mm from its centre line; an extra 10 mm is a
-        # real gap and must not be silently treated as a connection.
-        walls = [("a", (0, 0), (6, 0), .2), ("b", (6, 0), (6, 4), .2),
-                 ("c", (6, 4), (0, 4), .2), ("d", (0, 4), (0, 0), .2),
-                 ("partition", (3, .11), (3, 4), .1)]
-        self.assertEqual(len(AR.spaces(walls)), 1)
-
-    def test_the_probe_point_is_inside_even_for_an_l_shape(self):
-        l = [(0, 0), (4, 0), (4, 1), (1, 1), (1, 4), (0, 4)]
-        self.assertTrue(R.contains(l, AR.interior_point(l)))
+    def test_geometry(self):
+        with self.subTest("spaces finds a box and ignores open walls"):
+            walls = [("a", (0, 0), (4, 0), .2), ("b", (4, 0), (4, 3), .2), ("c", (4, 3), (0, 3), .2), ("d", (0, 3), (0, 0), .2)]
+            self.assertEqual(len(AR.spaces(walls)), 1)
+            self.assertEqual(AR.spaces(walls[:3]), [])
+        with self.subTest("walls that cross make four spaces"):
+            walls = [("a", (0, 0), (6, 0), .1), ("b", (6, 0), (6, 6), .1), ("c", (6, 6), (0, 6), .1), ("d", (0, 6), (0, 0), .1), ("e", (0, 3), (6, 3), .1), ("f", (3, 0), (3, 6), .1)]
+            self.assertEqual(len(AR.spaces(walls)), 4)
+        with self.subTest("an actual gap outside the host face is not closed artificially"):
+            # The host's face is 100 mm from its centre line; an extra 10 mm is a
+            # real gap and must not be silently treated as a connection.
+            walls = [("a", (0, 0), (6, 0), .2), ("b", (6, 0), (6, 4), .2),
+                     ("c", (6, 4), (0, 4), .2), ("d", (0, 4), (0, 0), .2),
+                     ("partition", (3, .11), (3, 4), .1)]
+            self.assertEqual(len(AR.spaces(walls)), 1)
+        with self.subTest("the probe point is inside even for an l shape"):
+            l = [(0, 0), (4, 0), (4, 1), (1, 1), (1, 4), (0, 4)]
+            self.assertTrue(R.contains(l, AR.interior_point(l)))
 
 
 if __name__ == "__main__":

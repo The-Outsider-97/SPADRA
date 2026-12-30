@@ -34,20 +34,20 @@ class Errors(unittest.TestCase):
 
 
 class Helpers(unittest.TestCase):
-    def test_slug_keeps_names_safe_for_every_file_system(self):
-        self.assertEqual(slug("Community Pavilion"), "Community Pavilion")
-        self.assertEqual(slug('a/b\\c:d*e?"f<g>h|i'), "abcdefghi")
-        self.assertEqual(slug("..hidden.."), "hidden")
-        self.assertEqual(slug("///"), "Project")
-        self.assertEqual(len(slug("x" * 200)), 80)
-
-    def test_bytes_time_hash_and_clamp(self):
-        self.assertEqual([format_bytes(v) for v in (0, 1023, 1536, 150 * 1024, 5 * 1024 ** 2)], ["0 B", "1023 B", "1.5 KB", "150 KB", "5.0 MB"])
-        self.assertEqual([format_bytes(v) for v in (None, -1, float("nan"), True)], ["–"] * 4)
-        self.assertRegex(now_iso(), r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\+00:00$")
-        self.assertEqual(sha256_hex(b"abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
-        self.assertEqual((clamp(5, 0, 3), clamp(-1, 0, 3), clamp(2, 0, 3)), (3, 0, 2))
-        self.assertEqual((UNITS, MM_PER["cm"]), (("mm", "cm", "m"), 10.0))
+    def test_helpers(self):
+        with self.subTest("slug keeps names safe for every file system"):
+            self.assertEqual(slug("Community Pavilion"), "Community Pavilion")
+            self.assertEqual(slug('a/b\\c:d*e?"f<g>h|i'), "abcdefghi")
+            self.assertEqual(slug("..hidden.."), "hidden")
+            self.assertEqual(slug("///"), "Project")
+            self.assertEqual(len(slug("x" * 200)), 80)
+        with self.subTest("bytes time hash and clamp"):
+            self.assertEqual([format_bytes(v) for v in (0, 1023, 1536, 150 * 1024, 5 * 1024 ** 2)], ["0 B", "1023 B", "1.5 KB", "150 KB", "5.0 MB"])
+            self.assertEqual([format_bytes(v) for v in (None, -1, float("nan"), True)], ["–"] * 4)
+            self.assertRegex(now_iso(), r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\+00:00$")
+            self.assertEqual(sha256_hex(b"abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+            self.assertEqual((clamp(5, 0, 3), clamp(-1, 0, 3), clamp(2, 0, 3)), (3, 0, 2))
+            self.assertEqual((UNITS, MM_PER["cm"]), (("mm", "cm", "m"), 10.0))
 
 
 class Loader(unittest.TestCase):
@@ -196,23 +196,23 @@ NAME = "Café — Œuvre 住宅 ☃"
 
 
 class SavedProjects(unittest.TestCase):
-    def test_a_project_with_accented_names_in_an_accented_folder_saves_and_reopens(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            folder = Path(tmp) / "Mijn projecten — één" / "Dossier Café.spadra"
-            a = Project.create(NAME)
-            level = a.manifest["levels"][0]["id"]
-            a.execute("model.add_wall", {"start": [0, 0], "end": [4000, 0], "level": level, "thickness": 200, "height": 3, "name": NAME})
-            a.save(folder)
-            b = Project.open(folder)
-            self.assertEqual(b.manifest["name"], NAME)
-            self.assertEqual([o["name"] for o in b.scene_data()["objects"]], [o["name"] for o in a.scene_data()["objects"]])
-
-    def test_the_manifest_is_utf8_whatever_the_system_code_page_is(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            folder = Path(tmp) / "p.spadra"
-            Project.create(NAME).save(folder)
-            raw = (folder / "project.json").read_bytes()
-            self.assertEqual(json.loads(raw.decode("utf-8"))["name"], NAME)       # decoding as UTF-8 must work and give the name back
+    def test_saved_projects(self):
+        with self.subTest("a project with accented names in an accented folder saves and reopens"):
+            with tempfile.TemporaryDirectory() as tmp:
+                folder = Path(tmp) / "Mijn projecten — één" / "Dossier Café.spadra"
+                a = Project.create(NAME)
+                level = a.manifest["levels"][0]["id"]
+                a.execute("model.add_wall", {"start": [0, 0], "end": [4000, 0], "level": level, "thickness": 200, "height": 3, "name": NAME})
+                a.save(folder)
+                b = Project.open(folder)
+                self.assertEqual(b.manifest["name"], NAME)
+                self.assertEqual([o["name"] for o in b.scene_data()["objects"]], [o["name"] for o in a.scene_data()["objects"]])
+        with self.subTest("the manifest is utf8 whatever the system code page is"):
+            with tempfile.TemporaryDirectory() as tmp:
+                folder = Path(tmp) / "p.spadra"
+                Project.create(NAME).save(folder)
+                raw = (folder / "project.json").read_bytes()
+                self.assertEqual(json.loads(raw.decode("utf-8"))["name"], NAME)       # decoding as UTF-8 must work and give the name back
 
 
 if __name__ == "__main__":

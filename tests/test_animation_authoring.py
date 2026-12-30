@@ -23,132 +23,120 @@ class Bookkeeping(unittest.TestCase):
     def spec(self):
         return AA.clean_spec(None, 4.0)
 
-    def test_a_new_track_keyed_after_zero_also_keys_the_starting_value(self):
-        s = self.spec()
-        notes = AA.set_key(s, OID, "translation", 2.0, [0, 0, 2], fps=24)
-        keys = s["tracks"][0]["keyframes"]
-        self.assertEqual([k["time"] for k in keys], [0.0, 2.0])
-        self.assertEqual(keys[0]["value"], [0.0, 0.0, 0.0])
-        self.assertTrue(notes)
+    def test_bookkeeping(self):
+        with self.subTest("a new track keyed after zero also keys the starting value"):
+            s = self.spec()
+            notes = AA.set_key(s, OID, "translation", 2.0, [0, 0, 2], fps=24)
+            keys = s["tracks"][0]["keyframes"]
+            self.assertEqual([k["time"] for k in keys], [0.0, 2.0])
+            self.assertEqual(keys[0]["value"], [0.0, 0.0, 0.0])
+            self.assertTrue(notes)
+        with self.subTest("a new track keyed at zero adds no extra key"):
+            s = self.spec()
+            self.assertEqual(AA.set_key(s, OID, "translation", 0.0, [1, 0, 0], fps=24), [])
+            self.assertEqual(len(s["tracks"][0]["keyframes"]), 1)
+        with self.subTest("times snap to whole frames and stay inside the animation"):
+            self.assertEqual(AA.frame_time(1.01, 24, 4.0), round(round(1.01 * 24) / 24, 6))
+            self.assertEqual(AA.frame_time(99, 24, 4.0), 4.0)
+            self.assertEqual(AA.frame_time(-3, 24, 4.0), 0.0)
+        with self.subTest("a key at an occupied frame is replaced not duplicated"):
+            s = self.spec()
+            AA.set_key(s, OID, "translation", 2.0, [0, 0, 2], fps=24)
+            AA.set_key(s, OID, "translation", 2.0, [0, 0, 5], fps=24)
+            keys = s["tracks"][0]["keyframes"]
+            self.assertEqual([k["value"] for k in keys if k["time"] == 2.0], [[0, 0, 5]])
+            self.assertEqual(len(keys), 2)
+        with self.subTest("keys stay in time order"):
+            s = self.spec()
+            for t in (3.0, 1.0, 2.0):
+                AA.set_key(s, OID, "turn", t, math.radians(t * 10), fps=24)
+            times = [k["time"] for k in s["tracks"][0]["keyframes"]]
+            self.assertEqual(times, sorted(times))
+        with self.subTest("turns use the vertical axis and are stored in radians"):
+            s = self.spec()
+            AA.set_key(s, OID, "turn", 4.0, AA.spec_value("turn", 90), fps=24)
+            track = s["tracks"][0]
+            self.assertEqual(track["property"], "rotation_angle")
+            self.assertEqual(track["axis"], [0.0, 0.0, 1.0])
+            self.assertAlmostEqual(track["keyframes"][-1]["value"], math.pi / 2)
+        with self.subTest("smooth tracks ease at the ends and follow the neighbours between"):
+            s = self.spec()
+            for t, v in ((0.0, 0.0), (1.0, 1.0), (2.0, 4.0), (3.0, 4.0)):
+                AA.set_key(s, OID, "turn", t, v, fps=24)
+            keys = s["tracks"][0]["keyframes"]
+            self.assertEqual(keys[0]["out_tangent"], 0.0)
+            self.assertEqual(keys[-1]["in_tangent"], 0.0)
+            self.assertAlmostEqual(keys[1]["out_tangent"], (4.0 - 0.0) / 2.0)          # Catmull-Rom: slope between the neighbours, per second
+            self.assertAlmostEqual(keys[2]["in_tangent"], (4.0 - 1.0) / 2.0)
+        with self.subTest("switching to linear or step removes the tangents"):
+            s = self.spec()
+            AA.set_key(s, OID, "turn", 2.0, 1.0, fps=24)
+            AA.set_interpolation(s, OID, "turn", "linear")
+            self.assertTrue(all("in_tangent" not in k and "out_tangent" not in k for k in s["tracks"][0]["keyframes"]))
+            AA.set_interpolation(s, OID, "turn", "smooth")
+            self.assertTrue(all("in_tangent" in k for k in s["tracks"][0]["keyframes"]))
 
-    def test_a_new_track_keyed_at_zero_adds_no_extra_key(self):
-        s = self.spec()
-        self.assertEqual(AA.set_key(s, OID, "translation", 0.0, [1, 0, 0], fps=24), [])
-        self.assertEqual(len(s["tracks"][0]["keyframes"]), 1)
-
-    def test_times_snap_to_whole_frames_and_stay_inside_the_animation(self):
-        self.assertEqual(AA.frame_time(1.01, 24, 4.0), round(round(1.01 * 24) / 24, 6))
-        self.assertEqual(AA.frame_time(99, 24, 4.0), 4.0)
-        self.assertEqual(AA.frame_time(-3, 24, 4.0), 0.0)
-
-    def test_a_key_at_an_occupied_frame_is_replaced_not_duplicated(self):
-        s = self.spec()
-        AA.set_key(s, OID, "translation", 2.0, [0, 0, 2], fps=24)
-        AA.set_key(s, OID, "translation", 2.0, [0, 0, 5], fps=24)
-        keys = s["tracks"][0]["keyframes"]
-        self.assertEqual([k["value"] for k in keys if k["time"] == 2.0], [[0, 0, 5]])
-        self.assertEqual(len(keys), 2)
-
-    def test_keys_stay_in_time_order(self):
-        s = self.spec()
-        for t in (3.0, 1.0, 2.0):
-            AA.set_key(s, OID, "turn", t, math.radians(t * 10), fps=24)
-        times = [k["time"] for k in s["tracks"][0]["keyframes"]]
-        self.assertEqual(times, sorted(times))
-
-    def test_turns_use_the_vertical_axis_and_are_stored_in_radians(self):
-        s = self.spec()
-        AA.set_key(s, OID, "turn", 4.0, AA.spec_value("turn", 90), fps=24)
-        track = s["tracks"][0]
-        self.assertEqual(track["property"], "rotation_angle")
-        self.assertEqual(track["axis"], [0.0, 0.0, 1.0])
-        self.assertAlmostEqual(track["keyframes"][-1]["value"], math.pi / 2)
-
-    def test_smooth_tracks_ease_at_the_ends_and_follow_the_neighbours_between(self):
-        s = self.spec()
-        for t, v in ((0.0, 0.0), (1.0, 1.0), (2.0, 4.0), (3.0, 4.0)):
-            AA.set_key(s, OID, "turn", t, v, fps=24)
-        keys = s["tracks"][0]["keyframes"]
-        self.assertEqual(keys[0]["out_tangent"], 0.0)
-        self.assertEqual(keys[-1]["in_tangent"], 0.0)
-        self.assertAlmostEqual(keys[1]["out_tangent"], (4.0 - 0.0) / 2.0)          # Catmull-Rom: slope between the neighbours, per second
-        self.assertAlmostEqual(keys[2]["in_tangent"], (4.0 - 1.0) / 2.0)
-
-    def test_switching_to_linear_or_step_removes_the_tangents(self):
-        s = self.spec()
-        AA.set_key(s, OID, "turn", 2.0, 1.0, fps=24)
-        AA.set_interpolation(s, OID, "turn", "linear")
-        self.assertTrue(all("in_tangent" not in k and "out_tangent" not in k for k in s["tracks"][0]["keyframes"]))
-        AA.set_interpolation(s, OID, "turn", "smooth")
-        self.assertTrue(all("in_tangent" in k for k in s["tracks"][0]["keyframes"]))
-
-    def test_visibility_is_always_a_step_and_refuses_other_interpolation(self):
-        s = self.spec()
-        AA.set_key(s, OID, "visibility", 2.0, False, fps=24)
-        self.assertEqual(s["tracks"][0]["interpolation"], "step")
-        with self.assertRaises(BadRequest):
-            AA.set_interpolation(s, OID, "visibility", "smooth")
-
-    def test_deleting_the_last_key_removes_the_track(self):
-        s = self.spec()
-        AA.set_key(s, OID, "translation", 0.0, [1, 0, 0], fps=24)
-        self.assertTrue(AA.delete_key(s, OID, "translation", 0.0, fps=24))
-        self.assertEqual(s["tracks"], [])
-        self.assertFalse(AA.delete_key(s, OID, "translation", 0.0, fps=24))
-
-    def test_moving_a_key_onto_another_is_refused_and_changes_nothing(self):
-        s = self.spec()
-        AA.set_key(s, OID, "translation", 1.0, [1, 0, 0], fps=24)
-        AA.set_key(s, OID, "translation", 2.0, [2, 0, 0], fps=24)
-        before = [dict(k) for k in s["tracks"][0]["keyframes"]]
-        with self.assertRaisesRegex(BadRequest, "already a key"):
-            AA.move_key(s, OID, "translation", 1.0, 2.0, fps=24)
-        self.assertEqual(s["tracks"][0]["keyframes"], before)
-        self.assertEqual(AA.move_key(s, OID, "translation", 1.0, 3.0, fps=24), 3.0)
-
-    def test_values_are_validated(self):
-        for prop, bad in (("translation", [1, 2]), ("translation", [1, 2, float("nan")]), ("translation", "x"), ("scale", [0, 1, 1]),
-                          ("turn", True), ("turn", float("inf")), ("visibility", 1), ("visibility", "yes")):
-            with self.assertRaises(BadRequest, msg=f"{prop} {bad!r}"):
-                AA.spec_value(prop, bad)
-        with self.assertRaises(BadRequest):
-            AA.spec_property("colour")
-
-    def test_markers_get_canonical_uuids_and_can_be_deleted(self):
-        s = self.spec()
-        mid = AA.add_marker(s, 1.0, "Door opens", fps=24)
-        self.assertEqual(len(mid), 36)
-        AA.delete_marker(s, mid)
-        self.assertNotIn("events", s)
-        with self.assertRaises(BadRequest):
+    def test_bookkeeping_2(self):
+        with self.subTest("visibility is always a step and refuses other interpolation"):
+            s = self.spec()
+            AA.set_key(s, OID, "visibility", 2.0, False, fps=24)
+            self.assertEqual(s["tracks"][0]["interpolation"], "step")
+            with self.assertRaises(BadRequest):
+                AA.set_interpolation(s, OID, "visibility", "smooth")
+        with self.subTest("deleting the last key removes the track"):
+            s = self.spec()
+            AA.set_key(s, OID, "translation", 0.0, [1, 0, 0], fps=24)
+            self.assertTrue(AA.delete_key(s, OID, "translation", 0.0, fps=24))
+            self.assertEqual(s["tracks"], [])
+            self.assertFalse(AA.delete_key(s, OID, "translation", 0.0, fps=24))
+        with self.subTest("moving a key onto another is refused and changes nothing"):
+            s = self.spec()
+            AA.set_key(s, OID, "translation", 1.0, [1, 0, 0], fps=24)
+            AA.set_key(s, OID, "translation", 2.0, [2, 0, 0], fps=24)
+            before = [dict(k) for k in s["tracks"][0]["keyframes"]]
+            with self.assertRaisesRegex(BadRequest, "already a key"):
+                AA.move_key(s, OID, "translation", 1.0, 2.0, fps=24)
+            self.assertEqual(s["tracks"][0]["keyframes"], before)
+            self.assertEqual(AA.move_key(s, OID, "translation", 1.0, 3.0, fps=24), 3.0)
+        with self.subTest("values are validated"):
+            for prop, bad in (("translation", [1, 2]), ("translation", [1, 2, float("nan")]), ("translation", "x"), ("scale", [0, 1, 1]),
+                              ("turn", True), ("turn", float("inf")), ("visibility", 1), ("visibility", "yes")):
+                with self.assertRaises(BadRequest, msg=f"{prop} {bad!r}"):
+                    AA.spec_value(prop, bad)
+            with self.assertRaises(BadRequest):
+                AA.spec_property("colour")
+        with self.subTest("markers get canonical uuids and can be deleted"):
+            s = self.spec()
+            mid = AA.add_marker(s, 1.0, "Door opens", fps=24)
+            self.assertEqual(len(mid), 36)
             AA.delete_marker(s, mid)
-
-    def test_presets_make_the_documented_keys(self):
-        s = self.spec()
-        AA.apply_preset(s, OID, "slide", {"by": [3, 0, 0]}, fps=24, start=0.0, end=2.0)
-        self.assertEqual([k["value"] for k in s["tracks"][0]["keyframes"]], [[0.0, 0.0, 0.0], [3.0, 0.0, 0.0]])
-        AA.apply_preset(s, OID, "disappear", {}, fps=24, start=1.0, end=1.5)
-        vis = next(t for t in s["tracks"] if t["property"] == "visibility")
-        self.assertEqual([(k["time"], k["value"]) for k in vis["keyframes"]], [(0.0, True), (1.0, True), (1.5, False)])
-        for kind, params in (("slide", {}), ("spin", {"degrees": 0}), ("grow", {"factor": 1}), ("grow", {"factor": -2}), ("fly", {})):
-            with self.assertRaises(BadRequest, msg=kind):
-                AA.apply_preset(self.spec(), OID, kind, params, fps=24, start=0.0, end=1.0)
-        with self.assertRaises(BadRequest):
-            AA.apply_preset(self.spec(), OID, "spin", {}, fps=24, start=2.0, end=1.0)
-
-    def test_pose_decoding_of_known_transforms(self):
-        identity = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
-        c, s_ = math.cos(math.radians(30)), math.sin(math.radians(30))
-        moved = [2 * c, -s_, 0, 5, 2 * s_, c, 0, 6, 0, 0, 3, 7, 0, 0, 0, 1]      # scale (2, 1, 3), turn 30 deg, translate (5, 6, 7)
-        pose = AA.decode_pose(identity, moved)
-        self.assertEqual(pose["translation"], [5, 6, 7])
-        self.assertTrue(all(abs(a - b) < 1e-9 for a, b in zip(pose["scale"], [2, 1, 3])))
-        self.assertAlmostEqual(pose["turn"], 30.0, places=9)
-
-    def test_a_turn_beyond_half_a_circle_reads_back_as_authored(self):
-        s = self.spec()
-        AA.set_key(s, OID, "turn", 4.0, AA.spec_value("turn", 270), fps=24)
-        self.assertAlmostEqual(AA.unwrap_turn(-90.0, s, OID, 4.0), 270.0)
+            self.assertNotIn("events", s)
+            with self.assertRaises(BadRequest):
+                AA.delete_marker(s, mid)
+        with self.subTest("presets make the documented keys"):
+            s = self.spec()
+            AA.apply_preset(s, OID, "slide", {"by": [3, 0, 0]}, fps=24, start=0.0, end=2.0)
+            self.assertEqual([k["value"] for k in s["tracks"][0]["keyframes"]], [[0.0, 0.0, 0.0], [3.0, 0.0, 0.0]])
+            AA.apply_preset(s, OID, "disappear", {}, fps=24, start=1.0, end=1.5)
+            vis = next(t for t in s["tracks"] if t["property"] == "visibility")
+            self.assertEqual([(k["time"], k["value"]) for k in vis["keyframes"]], [(0.0, True), (1.0, True), (1.5, False)])
+            for kind, params in (("slide", {}), ("spin", {"degrees": 0}), ("grow", {"factor": 1}), ("grow", {"factor": -2}), ("fly", {})):
+                with self.assertRaises(BadRequest, msg=kind):
+                    AA.apply_preset(self.spec(), OID, kind, params, fps=24, start=0.0, end=1.0)
+            with self.assertRaises(BadRequest):
+                AA.apply_preset(self.spec(), OID, "spin", {}, fps=24, start=2.0, end=1.0)
+        with self.subTest("pose decoding of known transforms"):
+            identity = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
+            c, s_ = math.cos(math.radians(30)), math.sin(math.radians(30))
+            moved = [2 * c, -s_, 0, 5, 2 * s_, c, 0, 6, 0, 0, 3, 7, 0, 0, 0, 1]      # scale (2, 1, 3), turn 30 deg, translate (5, 6, 7)
+            pose = AA.decode_pose(identity, moved)
+            self.assertEqual(pose["translation"], [5, 6, 7])
+            self.assertTrue(all(abs(a - b) < 1e-9 for a, b in zip(pose["scale"], [2, 1, 3])))
+            self.assertAlmostEqual(pose["turn"], 30.0, places=9)
+        with self.subTest("a turn beyond half a circle reads back as authored"):
+            s = self.spec()
+            AA.set_key(s, OID, "turn", 4.0, AA.spec_value("turn", 270), fps=24)
+            self.assertAlmostEqual(AA.unwrap_turn(-90.0, s, OID, 4.0), 270.0)
 
 
 @unittest.skipUnless(AVAILABLE, SKIP)

@@ -9,6 +9,13 @@ import type { Store } from "./store.js";
 
 export interface FSize { parameter: string; value: number; type: string }
 export interface FFeature { feature: string; role: Role; op: string; body: string; modifier: string | null; sizes: Record<string, FSize> }
+/** A model evaluates a bounded number of sizes and formulas. The features beyond it are built with plain numbers, and the person has to know which, because those do not follow the part when it is resized. */
+export function fixedNote(fixed: readonly string[] | undefined): string {
+  if (!fixed?.length) return "";
+  const named = fixed.slice(0, 5).join(", ") + (fixed.length > 5 ? ` and ${fixed.length - 5} more` : "");
+  return ` This part has more sizes than one model can link: ${named} ${fixed.length === 1 ? "keeps its" : "keep their"} own fixed size and will not follow when you resize the part.`;
+}
+
 export interface PreviewMesh extends FeatureMesh { features: FFeature[]; fixed: string[]; volume: number | null; validation?: FValidation }
 export interface FChoice { index: number; text: string; equal: boolean }
 export interface FNode { id: string; path: string; role: Role; op: string; dims: Record<string, number>; sketch: { shape: string }; evidence: { why?: string; round_note?: string | null };
@@ -340,7 +347,7 @@ export async function recoverFeaturesDialog(store: Store, from?: RecoverFrom): P
       if (report.candidate) {
         const state = report.candidate.state; analysed = report.validation;
         await refresh();
-        if (mesh) status.textContent = `Candidate ${state}.`;
+        if (mesh) status.textContent = `Candidate ${state}.${fixedNote(mesh.fixed)}`;
       } else { status.textContent = `No candidate.${report.unsupported[0] ? ` ${report.unsupported[0].reason}` : ""}`; show(); }
     } catch (error) { status.textContent = `Analysis failed: ${say(error, "unknown error")}`; }
     finally { token = null; analyseBtn.textContent = "Analyse"; }
@@ -356,13 +363,13 @@ export async function recoverFeaturesDialog(store: Store, from?: RecoverFrom): P
       if (!m) { const made = await store.api.post<{ status: Session }>("/modeller/new", { template: "blank", unit: c.unit, name: "Recovered part" }); await loadSessions(); session.value = made.status.id; m = chosen(); }
       if (!m) throw new Error("the new model could not be opened");
       if (m.unit !== c.unit) { toast(`This candidate is in ${c.unit} but the model is in ${m.unit}. Analyse again with this model selected.`, { kind: "error" }); return; }
-      await store.api.post("/reconstruct/features/accept", { ...body_(), session: m.id, expected_revision: m.revision, candidate: c, ...(from ? { name: `${from.name} (recovered)`.slice(0, 60) } : {}),
+      const added = await store.api.post<{ result: { fixed?: string[] } }>("/reconstruct/features/accept", { ...body_(), session: m.id, expected_revision: m.revision, candidate: c, ...(from ? { name: `${from.name} (recovered)`.slice(0, 60) } : {}),
         ...(c.ambiguous?.length ? { acknowledge_ambiguity: true } : {}), ...(fails ? { accept_failed_validation: true } : {}) });
       lastAccepted = m.id;
       if (report.candidate) report.candidate.state = "accepted";
       report.state = "accepted";
       await loadSessions(); if (from?.session === m.id) from.changed?.();
-      status.textContent = `Added to ${m.name} as one undoable step.${from?.session === m.id ? " The original is hidden, not deleted." : ""}`;
+      status.textContent = `Added to ${m.name} as one undoable step.${from?.session === m.id ? " The original is hidden, not deleted." : ""}${fixedNote(added.result.fixed)}`;
       show();
       toast("Recovered part added to the Modeller model.", { kind: "ok", action: { label: "Undo", run: () => { void undo(); } } });
     } catch (error) { toast(`Not accepted: ${say(error, "refused")}`, { kind: "error" }); await loadSessions(); }

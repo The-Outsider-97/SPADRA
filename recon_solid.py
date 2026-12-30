@@ -922,6 +922,22 @@ class Search:
             vol += v
         return out, vol
 
+    def hollow(self, c: Candidate) -> bool:
+        """Whether an extrusion holds the whole piece, and what it holds too much of lies clear of its outline everywhere: a cavity along it, not a corner it should not have."""
+        if c.op != "extrude" or c.missing or not c.entering:
+            return False
+        v = np.cross(c.n, c.u)
+        a = np.asarray(c.ring, dtype=float)
+        d = np.roll(a, -1, axis=0) - a
+        long2 = np.maximum((d * d).sum(axis=1), 1e-300)
+        for m in c.entering:
+            V = np.asarray(m.to_mesh64().vert_properties, dtype=float)[:, :3] - c.o
+            for x in np.column_stack([V @ c.u, V @ v]):
+                t = np.clip(((x - a) * d).sum(axis=1) / long2, 0.0, 1.0)
+                if np.hypot(*(a + d * t[:, None] - x).T).min() <= 8 * max(self.tol, SKIN):
+                    return False
+        return True
+
     def enter(self, P: Any, forbidden: tuple[Any, bool]) -> Any:
         m, outside = forbidden
         return P - m if outside else P ^ m
@@ -970,6 +986,10 @@ class Search:
         ranked.sort(key=lambda c: (c.cost, c.fitted["count"]))
         low = ranked[0].cost
         if low > MAX_ERROR[min(depth, 1)]:
+            hollow = [c for c in ranked if self.hollow(c)]                             # a thin-walled section is mostly air: its outline is right however little of it is filled
+            if hollow:
+                ranked, low = hollow, hollow[0].cost
+        if low > MAX_ERROR[min(depth, 1)] and not hollow:
             give_up("the best single extrusion or revolution explains only %.0f%% of it" % (max(0.0, 1 - low) * 100))
             return None
         # of equally good explanations the plainest first: fewest follow-up features, fewest outline segments, an extrusion before a revolution, along the axis the round features share, the shortest
@@ -990,6 +1010,10 @@ class Search:
                     break
                 if c.cost <= MAX_ERROR[1] and not any(same(c, d) for d in options):
                     options.append(c)
+            if low > MAX_ERROR[1]:                                                     # nothing comes close: a thin-walled section read as one outline with a cavity, against the walls one by one
+                tube = next((c for c in ranked if c.cost > MAX_ERROR[1] and not any(same(c, d) for d in options) and self.hollow(c)), None)
+                if tube is not None:
+                    options.append(tube)
         forced = choose.get(path)
         if forced is not None and not 0 <= forced < len(options):
             raise _fail("recon.choice", "choose." + path, "0 to %d" % (len(options) - 1), forced, "Choose one of the alternatives listed for this feature")

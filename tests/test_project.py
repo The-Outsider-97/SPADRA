@@ -613,5 +613,30 @@ class TreeAndChecks(ProjectCase):
         self.assertEqual(self.p.properties({"sheet": sid})["top"][3]["value"], "1:50")
 
 
+class MalformedParameters(unittest.TestCase):
+    """A value of the wrong kind is a bad request that says so, never a server error, and the project stays as it was."""
+
+    def setUp(self):
+        self.p = Project.create("Malformed", unit="mm")
+        level = self.p.manifest["levels"][0]["id"]
+        self.wall = self.p.execute("model.add_wall", {"start": [0, 0], "end": [6000, 0], "level": level, "height": 3.0, "thickness": 200})["result"]["id"]
+        self.line = {"level": level, "start": [0, 1000], "end": [3000, 1000]}
+
+    def test_a_value_of_the_wrong_kind_is_refused_by_every_command_that_reads_it(self):
+        w = {"id": self.wall}
+        cases = [("family.define", {"shape": [], "parameters": {"width": 1}}), ("family.from_template", {"template": []}), ("family.reset_overrides", {**w, "names": True}), ("family.assign_type", w),
+                 ("model.add_foundations_under", {"supports": True}), ("model.add_foundation", {"kind": []}), ("model.add_foundation", {"kind": "strook", "support": True}),
+                 ("model.attach_wall", {"ids": True}), ("model.detach_wall", {"ids": True}), ("model.remove_panel", {**w, "panel": "p1"}), ("model.add_beam", {**self.line, "profile": []}),
+                 ("script.apply", {"run": []}), ("script.record", {"record": True}), ("spec.delete", {"id": []}), ("spec.update", {"id": []}), ("spec.run", {"id": []}),
+                 ("bim.set_ils", {"disabled": None}), ("bim.set_ils", {"severity": None}), ("bim.set_ils", {"severity": "zz"}), ("procedural.facade", {}),
+                 ("ref.bind", {**w, "normal": True}), ("ref.bind", {**w, "normal": ""}), ("ref.bind", {**w, "normal": {}}), ("ref.bind", {**w, "at": [0, 0, 0], "tolerance": None}), ("report.create", {"sections": [[1]]})]
+        for op, params in cases:
+            with self.subTest(op=op, params=str(params)):
+                revision, undo = self.p.revision, len(self.p.undo_stack)
+                with self.assertRaises((BadRequest, NotFound)):
+                    self.p.execute(op, params)
+                self.assertEqual((self.p.revision, len(self.p.undo_stack)), (revision, undo))
+
+
 if __name__ == "__main__":
     unittest.main()

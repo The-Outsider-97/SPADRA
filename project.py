@@ -2593,7 +2593,7 @@ class _Commands:
     def model__attach_wall(project: Project, p: dict[str, Any]) -> dict[str, Any]:
         """Attach the top of walls to a roof (``to: "roof"``, ``ids`` with the roof among them or ``roof``, ``offset`` in mm) or extend them to a level
         (``to: "level"``, ``level`` default the next one up). Their height is then derived and follows the roof or level."""
-        ids = [text(i, "id", 80) for i in (p.get("ids") or [])]
+        ids = _ids(p.get("ids"))
         to = text(p.get("to") or "roof", "to", 10)
         if to == "roof":
             return AT.attach_to_roof(project, ids, p.get("roof"), p.get("offset", 0))
@@ -2607,7 +2607,7 @@ class _Commands:
     @command(_model_target("Detach walls"))
     def model__detach_wall(project: Project, p: dict[str, Any]) -> dict[str, Any]:
         """Free the top of walls attached to a roof (``from: "roof"``) or extended to a level (``from: "level"``); either if not given."""
-        ids = [text(i, "id", 80) for i in (p.get("ids") or [])]
+        ids = _ids(p.get("ids"))
         kind = p.get("from")
         if kind == "floor":
             return AT.detach_base(project, ids)
@@ -3447,7 +3447,7 @@ class _Commands:
         ``{name, material, thickness (mm), conductivity (W/m·K)}``). ``top`` (m above the level) defaults to the base of what it stands on. Reinforcement is
         declared (``bars``, ``cover``, ``concrete_class``, ``steel``), never designed."""
         to_m = MM_PER[project.manifest["unit"]] / 1000.0
-        if p.get("kind") == "strook" and len(p.get("support") or []) > 1:         # several walls: a strip under each, cut to each other where they meet
+        if p.get("kind") == "strook" and isinstance(p.get("support"), (list, tuple)) and len(p["support"]) > 1:         # several walls: a strip under each, cut to each other where they meet
             made = FD.add_under(project, {**{k: v for k, v in p.items() if k not in ("support", "kind")}, "supports": p["support"]}, to_m)
             return {"id": made[0], "ids": made, "floors": FD.reconcile_floors(project)}
         oid = FD.add_foundation(project, p, to_m)
@@ -3673,7 +3673,10 @@ class _Commands:
     @command(_model_target("Record script provenance"))
     def script__record(project: Project, p: dict[str, Any]) -> dict[str, Any]:
         """Add the provenance of an applied script run (script, version, hash, seed, result hash) to the project; the hash must match a stored version."""
-        return SC.record_application(project, p.get("record") or {})
+        record = p.get("record") or {}
+        if not isinstance(record, Mapping):
+            raise BadRequest("record must be an object")
+        return SC.record_application(project, record)
 
     @staticmethod
     @command(_model_target("Apply script result"))

@@ -1,18 +1,27 @@
 """Feature recovery on inputs that were not made for SPADRA: published 3D scans of real objects and CAD parts drawn by other people.
 
     python -m applications.SPADRA.tests.evaluate_scans --cache DIR [--json FILE]
+    python -m applications.SPADRA.tests.evaluate_scans --library CHECKOUT [--sample 40] [--seed 20261230] [--json FILE]
 
 The files are downloaded once into DIR from the public repositories named below and checked against the digest they had when the published numbers were measured. They are not part of SPADRA.
 
 What it can and cannot say. None of these inputs comes with the maker's own list of holes and sizes, so **precision and recall of features cannot be measured on them**; those come from fixtures
 with known truth (benchmark_p0_p1.py). Measured here: is an unsupported shape ever offered as a validated part (it must not be), how much of the surface the found planes and cylinders explain,
-how uncertain the fits are, and, where a part is proposed, how far the rebuilt solid is from the input. Each number stands alone; there is no score."""
+how uncertain the fits are, and, where a part is proposed, how far the rebuilt solid is from the input. Each number stands alone; there is no score.
+
+``--library`` does measure precision and recall. CHECKOUT is a clone of https://github.com/FreeCAD/FreeCAD-library, thousands of parts drawn by many people, most of them both as a mesh (.stl) and as
+the exact solid (.step). SPADRA is given the mesh only; the radii of the cylinders in the STEP file are the truth it is judged by. The parts are drawn by lot, at most two from one folder, so nobody
+chose them for being easy; every part that was drawn is reported, whatever came out."""
 from __future__ import annotations
 
 import argparse
 import hashlib
 import json
+import math
+import random
+import re
 import struct
+import subprocess
 import sys
 import time
 import urllib.request
@@ -125,11 +134,117 @@ def evaluate(name: str, what: str, possible: bool | None, path: Path) -> dict[st
     return {**row, "seconds": round(time.perf_counter() - start, 1)}
 
 
+def step_radii(text: str) -> list[float] | None:
+    """The different radii of the cylinders in a STEP file, in millimetres; None when the file is not in millimetres."""
+    if not re.search(r"LENGTH_UNIT\s*\(\s*\)[^;]*SI_UNIT\s*\(\s*\.MILLI\.\s*,\s*\.METRE\.", text.replace("\n", " ")) or "CONVERSION_BASED_UNIT('INCH'" in text.upper().replace(" ", ""):
+        return None
+    out: list[float] = []
+    for r in sorted(float(x) for x in re.findall(r"CYLINDRICAL_SURFACE\s*\(\s*'[^']*'\s*,\s*#\d+\s*,\s*([-+0-9.Ee]+)\s*\)", text)):
+        if not out or r - out[-1] > 1e-3 * r:
+            out.append(r)
+    return out
+
+
+def candidate_radii(c: dict[str, Any]) -> list[float]:
+    """The different radii a candidate claims: round features, arcs in outlines, and the straight walls of turned outlines."""
+    found: list[float] = []
+
+    def walk(n: dict[str, Any]) -> None:
+        sk = n["sketch"]
+        if sk["shape"] == "circle":
+            found.append(n["dims"]["radius"])
+        elif sk["shape"] == "path":
+            pts = sk["outer"]["points"]
+            for k, a in (sk["outer"].get("arcs") or {}).items():
+                found.append(math.dist(a["center"], pts[int(k)]))
+            if n["op"] == "revolve":
+                found.extend(p[0] for p, q in zip(pts, pts[1:] + pts[:1]) if abs(p[0] - q[0]) <= 1e-6 * max(1.0, abs(p[0])) and p[0] > 1e-6)
+        for x in n.get("children") or []:
+            walk(x)
+    if c["kind"] == "feature_tree":
+        walk(c["root"])
+    else:
+        found = [f["radius"] for f in [*c["holes"], *(c.get("bosses") or [])]]
+    out: list[float] = []
+    for r in sorted(found):
+        if not out or r - out[-1] > 1e-3 * r:
+            out.append(r)
+    return out
+
+
+def library(checkout: Path, sample: int, seed: int) -> dict[str, Any]:
+    from applications.SPADRA import recon_recover as RR
+    git = lambda *a: subprocess.run(["git", "-C", str(checkout), "-c", "core.quotePath=false", *a], capture_output=True, check=True).stdout.decode("utf-8")          # noqa: E731
+    names = set(git("ls-tree", "-r", "--name-only", "HEAD").splitlines())
+    pairs: dict[str, tuple[str, str]] = {}
+    for n in names:
+        stem, dot, ext = n.rpartition(".")
+        if ext.lower() == "stl":
+            exact = next((stem + e for e in (".step", ".stp", ".STEP", ".STP") if stem + e in names), None)
+            if exact:
+                pairs[stem] = (n, exact)
+    order = sorted(pairs)
+    random.Random(seed).shuffle(order)
+    per: dict[str, int] = {}
+    drawn = []
+    for stem in order:
+        folder = stem.rpartition("/")[0]
+        if per.get(folder, 0) < 2 and len(drawn) < sample:
+            per[folder] = per.get(folder, 0) + 1
+            drawn.append(stem)
+    rows: list[dict[str, Any]] = []
+    for stem in drawn:
+        blob = [subprocess.run(["git", "-C", str(checkout), "cat-file", "blob", f"HEAD:{n}"], capture_output=True, check=True).stdout for n in pairs[stem]]
+        truth, row = step_radii(blob[1].decode("latin-1")), {"input": stem}
+        rows.append(row)
+        try:
+            import io
+            import trimesh
+            mesh = trimesh.load(io.BytesIO(blob[0]), file_type="stl", force="mesh", process=True)
+            row["triangles"] = len(mesh.faces)
+            start = time.perf_counter()
+            r = RR.recover({"kind": "mesh", "vertices": mesh.vertices.tolist(), "faces": mesh.faces.tolist()}, unit="mm", model_unit="mm")
+        except Exception as exc:                                                                  # noqa: BLE001  a refusal is a result
+            row.update(outcome="refused", why=str(exc)[:200], true_radii=truth)
+            print(json.dumps(row), flush=True)
+            continue
+        c, v = r["candidate"], r.get("validation") or {}
+        got = candidate_radii(c) if c else []
+        slack = lambda x: max(r["tolerance"], 5e-3 * x)                                           # noqa: E731
+        right = sum(any(abs(g - t) <= slack(t) for t in truth) for g in got) if truth is not None else None
+        seen = sum(any(abs(g - t) <= slack(t) for g in got) for t in truth) if truth is not None else None
+        metrics = v.get("metrics") or {}
+        row.update(outcome="validated" if c and c["state"] == "validated" else "candidate" if c else "nothing", reader=r.get("reader"), tolerance=r["tolerance"], seconds=round(time.perf_counter() - start, 1),
+                   true_radii=truth, found_radii=got, right=right, seen=seen, metrics={k: metrics.get(k) for k in ("iou", "chamfer", "hausdorff", "chamfer_p95")},
+                   failed_gates=[k for k, ok in (v.get("checks") or {}).items() if ok is False], unsupported=[str(u.get("reason") or u.get("code"))[:120] for u in r["unsupported"][:3]], limits=r.get("limits_hit"))
+        print(json.dumps(row), flush=True)
+    known = [r for r in rows if r.get("true_radii") is not None and r["outcome"] != "refused"]
+
+    def share(some: list[dict[str, Any]]) -> dict[str, Any]:
+        found, right, true, seen = (sum(f(r) for r in some) for f in (lambda r: len(r["found_radii"]), lambda r: r["right"], lambda r: len(r["true_radii"]), lambda r: r["seen"]))
+        return {"parts": len(some), "true": true, "found": found, "precision": right / found if found else None, "recall": seen / true if true else None}
+    # a part may only be called validated when it is the input: measured again here from the volume both have in common
+    wrong = [r["input"] for r in rows if r["outcome"] == "validated" and not (r["metrics"].get("iou") or 0) >= 0.99]
+    return {"schema": "spadra.library-evaluation/1", "library": "https://github.com/FreeCAD/FreeCAD-library", "commit": git("rev-parse", "HEAD").strip(), "seed": seed, "pairs": len(pairs), "drawn": len(rows),
+            "outcomes": {k: sum(r["outcome"] == k for r in rows) for k in ("validated", "candidate", "nothing", "refused")}, "radii_all": share(known), "radii_validated": share([r for r in known if r["outcome"] == "validated"]),
+            "validated_without_agreement": wrong, "rows": rows}
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    parser.add_argument("--cache", type=Path, required=True)
+    where = parser.add_mutually_exclusive_group(required=True)
+    where.add_argument("--cache", type=Path)
+    where.add_argument("--library", type=Path)
+    parser.add_argument("--sample", type=int, default=40)
+    parser.add_argument("--seed", type=int, default=20261230)
     parser.add_argument("--json", type=Path)
     args = parser.parse_args(argv)
+    if args.library:
+        report = library(args.library, args.sample, args.seed)
+        print(json.dumps({k: v for k, v in report.items() if k != "rows"}, indent=1))
+        if args.json:
+            args.json.write_text(json.dumps(report, indent=1) + "\n", encoding="utf-8")
+        return 1 if report["validated_without_agreement"] else 0
     args.cache.mkdir(parents=True, exist_ok=True)
     rows = []
     for name, base, what, possible in INPUTS:

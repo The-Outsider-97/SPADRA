@@ -23,94 +23,142 @@ def area(mesh) -> float:
 
 
 class Basis(unittest.TestCase):
-    def test_partition_of_unity_and_derivative(self):
-        U = [0, 0, 0, 0, 0.3, 0.7, 1, 1, 1, 1]
-        for u in (0.0, 0.1, 0.3, 0.5, 0.7, 0.99, 1.0):
-            span = N.find_span(6, 3, u, U)
-            Nb, D = N.basis_and_derivative(span, u, 3, U)
-            self.assertAlmostEqual(sum(Nb), 1.0, 12)
-            self.assertAlmostEqual(sum(D), 0.0, 9)
-            h = 1e-6
-            if 0.0 < u < 1.0 and abs(u - 0.3) > 1e-3 and abs(u - 0.7) > 1e-3:
-                sp2 = N.find_span(6, 3, u + h, U)
-                n2 = N.basis(sp2, u + h, 3, U)
-                if sp2 == span:
-                    for k in range(4):
-                        self.assertAlmostEqual((n2[k] - Nb[k]) / h, D[k], 4)
-
-    def test_bad_knots_are_refused_with_a_reason(self):
-        pts = [(0, 0, 0), (1, 1, 0), (2, 0, 0), (3, 1, 0)]
-        for knots, word in (([0, 0, 0, 1, 1], "need 7 knots"), ([0, 0, 1, 0.5, 1, 1, 1], "must not decrease"), ([0, 0.1, 0.2, 0.3, 0.4, 0.5, 1], "clamped"),
-                            ([0, 0, 0, 0, 1, 1, 1], "clamped")):
+    def test_basis(self):
+        with self.subTest("partition of unity and derivative"):
+            U = [0, 0, 0, 0, 0.3, 0.7, 1, 1, 1, 1]
+            for u in (0.0, 0.1, 0.3, 0.5, 0.7, 0.99, 1.0):
+                span = N.find_span(6, 3, u, U)
+                Nb, D = N.basis_and_derivative(span, u, 3, U)
+                self.assertAlmostEqual(sum(Nb), 1.0, 12)
+                self.assertAlmostEqual(sum(D), 0.0, 9)
+                h = 1e-6
+                if 0.0 < u < 1.0 and abs(u - 0.3) > 1e-3 and abs(u - 0.7) > 1e-3:
+                    sp2 = N.find_span(6, 3, u + h, U)
+                    n2 = N.basis(sp2, u + h, 3, U)
+                    if sp2 == span:
+                        for k in range(4):
+                            self.assertAlmostEqual((n2[k] - Nb[k]) / h, D[k], 4)
+        with self.subTest("bad knots are refused with a reason"):
+            pts = [(0, 0, 0), (1, 1, 0), (2, 0, 0), (3, 1, 0)]
+            for knots, word in (([0, 0, 0, 1, 1], "need 7 knots"), ([0, 0, 1, 0.5, 1, 1, 1], "must not decrease"), ([0, 0.1, 0.2, 0.3, 0.4, 0.5, 1], "clamped"),
+                                ([0, 0, 0, 0, 1, 1, 1], "clamped")):
+                with self.assertRaises(ModellerError) as c:
+                    N.Curve(2, knots, pts)
+                self.assertIn(word, str(c.exception))
+            with self.assertRaises(ModellerError):
+                N.Curve(0, [0, 1], pts[:1])
             with self.assertRaises(ModellerError) as c:
-                N.Curve(2, knots, pts)
-            self.assertIn(word, str(c.exception))
-        with self.assertRaises(ModellerError):
-            N.Curve(0, [0, 1], pts[:1])
-        with self.assertRaises(ModellerError) as c:
-            N.Curve(2, [0, 0, 0, 0.5, 1, 1, 1][:7], pts, [1, 1, 0, 1])
-        self.assertIn("greater than zero", str(c.exception))
-        with self.assertRaises(ModellerError):
-            N.Curve(2, [0, 0, 0, 0.5, 1, 1, 1], [(0, 0, 0), (1, float("nan"), 0), (2, 0, 0), (3, 1, 0)])
+                N.Curve(2, [0, 0, 0, 0.5, 1, 1, 1][:7], pts, [1, 1, 0, 1])
+            self.assertIn("greater than zero", str(c.exception))
+            with self.assertRaises(ModellerError):
+                N.Curve(2, [0, 0, 0, 0.5, 1, 1, 1], [(0, 0, 0), (1, float("nan"), 0), (2, 0, 0), (3, 1, 0)])
 
 
 class Curves(unittest.TestCase):
-    def test_arcs_are_exact_circles(self):
-        for start, end in ((0, 90), (0, 180), (30, 300), (0, 360), (45, 100)):
-            c = N.arc((1, 2, 3), (1, 0, 0), (0, 0, 1), 7.5, start, end)
-            for u, p in c.sample(12):
-                self.assertAlmostEqual(G.length(G.sub(p, (1, 2, 3))), 7.5, 10)
-                t = c.tangent(u)
-                self.assertAlmostEqual(G.dot(t, G.sub(p, (1, 2, 3))), 0.0, 6)                        # the tangent of a circle is perpendicular to the radius
-            self.assertAlmostEqual(c.length(256), 7.5 * math.radians(end - start), delta=1e-3)       # a polyline of 256 chords per span is a little short of the arc
-            a0 = math.radians(start)
-            p0 = c.point(c.domain[0])
-            self.assertAlmostEqual(p0[0], 1 + 7.5 * math.cos(a0), 10)
-            self.assertAlmostEqual(p0[2], 3 + 7.5 * math.sin(a0), 10)
-
-    def test_knot_insertion_does_not_change_the_curve(self):
-        rnd = random.Random(7)
-        pts = [(rnd.uniform(-5, 5), rnd.uniform(-5, 5), rnd.uniform(-5, 5)) for _ in range(7)]
-        w = [rnd.uniform(0.5, 2.0) for _ in pts]
-        c = N.Curve(3, N.uniform_knots(3, 7), pts, w)
-        d = c.inserted(0.3).inserted(0.6, 2).inserted(0.3)
-        self.assertEqual(len(d.points), 7 + 4)
-        for k in range(41):
-            u = k / 40
-            a, b = c.point(u), d.point(u)
-            self.assertLess(G.length(G.sub(a, b)), 1e-10)
-
-    def test_insertion_refuses_a_knot_that_is_already_full(self):
-        c = N.Curve(2, N.uniform_knots(2, 5), [(i, i % 2, 0) for i in range(5)])
-        c = c.inserted(0.5).inserted(0.5)
-        with self.assertRaises(ModellerError) as e:
-            c.inserted(0.5)
-        self.assertIn("repeats", str(e.exception))
-        with self.assertRaises(ModellerError):
-            c.inserted(1.0)
-
-    def test_interpolation_passes_through_the_points(self):
-        pts = [(0, 0, 0), (1, 2, 0), (3, 3, 1), (4, 1, 2), (6, 0, 2), (7, 2, 3)]
-        c = N.interpolate_curve(pts, 3)
-        t = N.parametrize(pts)
-        for u, p in zip(t, pts):
-            self.assertLess(G.length(G.sub(c.point(u), p)), 1e-9)
-        with self.assertRaises(ModellerError):
-            N.interpolate_curve([(0, 0, 0), (0, 0, 0), (1, 1, 1)])
+    def test_curves(self):
+        with self.subTest("arcs are exact circles"):
+            for start, end in ((0, 90), (0, 180), (30, 300), (0, 360), (45, 100)):
+                c = N.arc((1, 2, 3), (1, 0, 0), (0, 0, 1), 7.5, start, end)
+                for u, p in c.sample(12):
+                    self.assertAlmostEqual(G.length(G.sub(p, (1, 2, 3))), 7.5, 10)
+                    t = c.tangent(u)
+                    self.assertAlmostEqual(G.dot(t, G.sub(p, (1, 2, 3))), 0.0, 6)                        # the tangent of a circle is perpendicular to the radius
+                self.assertAlmostEqual(c.length(256), 7.5 * math.radians(end - start), delta=1e-3)       # a polyline of 256 chords per span is a little short of the arc
+                a0 = math.radians(start)
+                p0 = c.point(c.domain[0])
+                self.assertAlmostEqual(p0[0], 1 + 7.5 * math.cos(a0), 10)
+                self.assertAlmostEqual(p0[2], 3 + 7.5 * math.sin(a0), 10)
+        with self.subTest("knot insertion does not change the curve"):
+            rnd = random.Random(7)
+            pts = [(rnd.uniform(-5, 5), rnd.uniform(-5, 5), rnd.uniform(-5, 5)) for _ in range(7)]
+            w = [rnd.uniform(0.5, 2.0) for _ in pts]
+            c = N.Curve(3, N.uniform_knots(3, 7), pts, w)
+            d = c.inserted(0.3).inserted(0.6, 2).inserted(0.3)
+            self.assertEqual(len(d.points), 7 + 4)
+            for k in range(41):
+                u = k / 40
+                a, b = c.point(u), d.point(u)
+                self.assertLess(G.length(G.sub(a, b)), 1e-10)
+        with self.subTest("insertion refuses a knot that is already full"):
+            c = N.Curve(2, N.uniform_knots(2, 5), [(i, i % 2, 0) for i in range(5)])
+            c = c.inserted(0.5).inserted(0.5)
+            with self.assertRaises(ModellerError) as e:
+                c.inserted(0.5)
+            self.assertIn("repeats", str(e.exception))
+            with self.assertRaises(ModellerError):
+                c.inserted(1.0)
+        with self.subTest("interpolation passes through the points"):
+            pts = [(0, 0, 0), (1, 2, 0), (3, 3, 1), (4, 1, 2), (6, 0, 2), (7, 2, 3)]
+            c = N.interpolate_curve(pts, 3)
+            t = N.parametrize(pts)
+            for u, p in zip(t, pts):
+                self.assertLess(G.length(G.sub(c.point(u), p)), 1e-9)
+            with self.assertRaises(ModellerError):
+                N.interpolate_curve([(0, 0, 0), (0, 0, 0), (1, 1, 1)])
 
 
 class Surfaces(unittest.TestCase):
-    def test_sphere_points_lie_on_the_sphere_and_normals_point_out(self):
-        s = N.primitive("sphere", {"radius": 25})
-        for i in range(0, 21):
-            for j in range(0, 21):
-                u, v = i / 20, j / 20
-                p = s.point(u, v)
-                self.assertAlmostEqual(G.length(p), 25.0, 9)
-                n = s.normal(u, v)
-                if n is not None:
-                    self.assertGreater(G.dot(n, G.unit(p)), 0.999999)
-        self.assertIsNone(s.normal(0.5, 0.0))                                      # a pole: refused, not guessed
+    def test_surfaces(self):
+        with self.subTest("sphere points lie on the sphere and normals point out"):
+            s = N.primitive("sphere", {"radius": 25})
+            for i in range(0, 21):
+                for j in range(0, 21):
+                    u, v = i / 20, j / 20
+                    p = s.point(u, v)
+                    self.assertAlmostEqual(G.length(p), 25.0, 9)
+                    n = s.normal(u, v)
+                    if n is not None:
+                        self.assertGreater(G.dot(n, G.unit(p)), 0.999999)
+            self.assertIsNone(s.normal(0.5, 0.0))                                      # a pole: refused, not guessed
+        with self.subTest("torus volume and area"):
+            R, r = 10.0, 2.0
+            m = N.tessellate(N.primitive("torus", {"major": R, "minor": r}), 96, 48)
+            self.assertEqual(len(m.v) - len(m.edges()) + len(m.f), 0)                  # genus 1
+            self.assertAlmostEqual(m.signed_volume() / (2 * math.pi ** 2 * R * r * r), 1.0, delta=0.01)
+            self.assertAlmostEqual(area(m) / (4 * math.pi ** 2 * R * r), 1.0, delta=0.01)
+        with self.subTest("cylinder and cone sides"):
+            m = N.tessellate(N.primitive("cylinder", {"radius": 3, "height": 10}), 96, 2)
+            self.assertAlmostEqual(area(m) / (2 * math.pi * 3 * 10), 1.0, delta=0.002)
+            cone = N.tessellate(N.primitive("cone", {"radius": 3, "radius_top": 0, "height": 8}), 96, 4)
+            slant = math.hypot(3, 8)
+            self.assertAlmostEqual(area(cone) / (math.pi * 3 * slant), 1.0, delta=0.002)
+            self.assertEqual(sum(1 for f in cone.edges().values() if len(f) == 1), 96)  # open only along the base circle
+        with self.subTest("extrude an arc is a cylinder wall"):
+            wall = N.extrude(N.arc((0, 0, 0), (1, 0, 0), (0, 1, 0), 5, 0, 360), (0, 0, 20))
+            for u in (0.0, 0.4, 1.0):
+                for v in (0.0, 0.3, 0.9):
+                    p = wall.point(u, v)
+                    self.assertAlmostEqual(math.hypot(p[0], p[1]), 5.0, 9)
+                    self.assertAlmostEqual(p[2], 20 * u, 9)
+        with self.subTest("interpolated surface passes through every grid point"):
+            grid = [[(i * 10, j * 10, 3 * math.sin(i) + 2 * math.cos(j)) for j in range(5)] for i in range(4)]
+            s = N.interpolate_surface(grid, 3, 3)
+            us, vs = N.grid_parameters([[tuple(p) for p in r] for r in grid])
+            for i in range(4):
+                for j in range(5):
+                    self.assertLess(G.length(G.sub(s.point(us[i], vs[j]), grid[i][j])), 1e-7)
+            self.assertEqual((s.nu, s.nv), (4, 5))
+        with self.subTest("refinement keeps the shape"):
+            s = N.primitive("torus", {"major": 10, "minor": 2})
+            r = s.refined("u", [0.1, 0.9]).refined("v", [0.2, 0.6, 0.8])
+            self.assertEqual((r.nu, r.nv), (s.nu + 2, s.nv + 3))
+            for i in range(11):
+                for j in range(11):
+                    self.assertLess(G.length(G.sub(s.point(i / 10, j / 10), r.point(i / 10, j / 10))), 1e-9)
+        with self.subTest("skin joins compatible curves and refuses the rest"):
+            a = N.arc((0, 0, 0), (1, 0, 0), (0, 1, 0), 5, 0, 360)
+            b = N.arc((0, 0, 10), (1, 0, 0), (0, 1, 0), 3, 0, 360)
+            c = N.arc((0, 0, 20), (1, 0, 0), (0, 1, 0), 5, 0, 360)
+            s = N.skin([a, b, c], 2)
+            for v in (0.0, 0.5, 1.0):
+                r = math.hypot(*s.point(0.25, v)[:2])
+                self.assertGreater(r, 2.9)
+            self.assertLess(G.length(G.sub(s.point(0.0, 0.0), a.point(0.0))), 1e-9)
+            self.assertLess(G.length(G.sub(s.point(0.7, 1.0), c.point(0.7))), 1e-9)
+            d = N.arc((0, 0, 30), (1, 0, 0), (0, 1, 0), 5, 0, 90)
+            with self.assertRaises(ModellerError) as e:
+                N.skin([a, d])
+            self.assertIn("does not match", str(e.exception))
 
     def test_the_sampled_sphere_is_closed_and_converges_on_the_volume(self):
         exact = 4 / 3 * math.pi * 1000
@@ -127,61 +175,6 @@ class Surfaces(unittest.TestCase):
             last = vol
             self.assertLess(N.max_deviation_from_sphere(m, (0, 0, 0), 10), 1e-9)   # every vertex is exactly on the sphere
         self.assertLess((exact - last) / exact, 0.01)
-
-    def test_torus_volume_and_area(self):
-        R, r = 10.0, 2.0
-        m = N.tessellate(N.primitive("torus", {"major": R, "minor": r}), 96, 48)
-        self.assertEqual(len(m.v) - len(m.edges()) + len(m.f), 0)                  # genus 1
-        self.assertAlmostEqual(m.signed_volume() / (2 * math.pi ** 2 * R * r * r), 1.0, delta=0.01)
-        self.assertAlmostEqual(area(m) / (4 * math.pi ** 2 * R * r), 1.0, delta=0.01)
-
-    def test_cylinder_and_cone_sides(self):
-        m = N.tessellate(N.primitive("cylinder", {"radius": 3, "height": 10}), 96, 2)
-        self.assertAlmostEqual(area(m) / (2 * math.pi * 3 * 10), 1.0, delta=0.002)
-        cone = N.tessellate(N.primitive("cone", {"radius": 3, "radius_top": 0, "height": 8}), 96, 4)
-        slant = math.hypot(3, 8)
-        self.assertAlmostEqual(area(cone) / (math.pi * 3 * slant), 1.0, delta=0.002)
-        self.assertEqual(sum(1 for f in cone.edges().values() if len(f) == 1), 96)  # open only along the base circle
-
-    def test_extrude_an_arc_is_a_cylinder_wall(self):
-        wall = N.extrude(N.arc((0, 0, 0), (1, 0, 0), (0, 1, 0), 5, 0, 360), (0, 0, 20))
-        for u in (0.0, 0.4, 1.0):
-            for v in (0.0, 0.3, 0.9):
-                p = wall.point(u, v)
-                self.assertAlmostEqual(math.hypot(p[0], p[1]), 5.0, 9)
-                self.assertAlmostEqual(p[2], 20 * u, 9)
-
-    def test_interpolated_surface_passes_through_every_grid_point(self):
-        grid = [[(i * 10, j * 10, 3 * math.sin(i) + 2 * math.cos(j)) for j in range(5)] for i in range(4)]
-        s = N.interpolate_surface(grid, 3, 3)
-        us, vs = N.grid_parameters([[tuple(p) for p in r] for r in grid])
-        for i in range(4):
-            for j in range(5):
-                self.assertLess(G.length(G.sub(s.point(us[i], vs[j]), grid[i][j])), 1e-7)
-        self.assertEqual((s.nu, s.nv), (4, 5))
-
-    def test_refinement_keeps_the_shape(self):
-        s = N.primitive("torus", {"major": 10, "minor": 2})
-        r = s.refined("u", [0.1, 0.9]).refined("v", [0.2, 0.6, 0.8])
-        self.assertEqual((r.nu, r.nv), (s.nu + 2, s.nv + 3))
-        for i in range(11):
-            for j in range(11):
-                self.assertLess(G.length(G.sub(s.point(i / 10, j / 10), r.point(i / 10, j / 10))), 1e-9)
-
-    def test_skin_joins_compatible_curves_and_refuses_the_rest(self):
-        a = N.arc((0, 0, 0), (1, 0, 0), (0, 1, 0), 5, 0, 360)
-        b = N.arc((0, 0, 10), (1, 0, 0), (0, 1, 0), 3, 0, 360)
-        c = N.arc((0, 0, 20), (1, 0, 0), (0, 1, 0), 5, 0, 360)
-        s = N.skin([a, b, c], 2)
-        for v in (0.0, 0.5, 1.0):
-            r = math.hypot(*s.point(0.25, v)[:2])
-            self.assertGreater(r, 2.9)
-        self.assertLess(G.length(G.sub(s.point(0.0, 0.0), a.point(0.0))), 1e-9)
-        self.assertLess(G.length(G.sub(s.point(0.7, 1.0), c.point(0.7))), 1e-9)
-        d = N.arc((0, 0, 30), (1, 0, 0), (0, 1, 0), 5, 0, 90)
-        with self.assertRaises(ModellerError) as e:
-            N.skin([a, d])
-        self.assertIn("does not match", str(e.exception))
 
     def test_refusals(self):
         flat = [[(i, j, 0) for j in range(3)] for i in range(3)]

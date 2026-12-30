@@ -18,180 +18,175 @@ from applications.SPADRA.tests import profiler_env
 # The Modeller core with independently computed expectations: closed-form volumes and areas, formulas and units, rollback, undo, persistence and the bounds
 # that keep a request from exhausting memory. Nothing here is compared with the code's own output.
 class Primitives(unittest.TestCase):
-    def test_closed_form_volumes_and_areas(self):
-        box = G.box(2000, 3000, 4000)
-        self.assertAlmostEqual(box.signed_volume(), 2000 * 3000 * 4000, delta=1)
-        cyl = G.cone(500, 500, 1000, 256)
-        self.assertAlmostEqual(cyl.signed_volume(), math.pi * 500**2 * 1000, delta=math.pi * 500**2 * 1000 * 1e-3)       # a 256-gon: under 0.01 % low
-        sph = G.sphere(1000, 96, 48)
-        self.assertAlmostEqual(sph.signed_volume(), 4 / 3 * math.pi * 1000**3, delta=4 / 3 * math.pi * 1000**3 * 5e-3)
-        pl = G.plane(2000, 1000, 4, 2)
-        self.assertEqual(len(pl.f), 8)
-        self.assertAlmostEqual(sum(G.length(G.newell(pl.points(f))) / 2 for f in pl.f.values()), 2000 * 1000, delta=1e-6)
-
-    def test_every_primitive_is_a_valid_closed_solid(self):
-        for kind in ("box", "sphere", "cylinder", "cone", "torus", "tube", "capsule", "polyhedron"):
-            args = {n: d for n, (t, d) in G.PRIMITIVES[kind]["args"].items()}
-            rep = V.check(G.build_primitive(kind, args))
-            self.assertTrue(rep["ok"], (kind, rep["issues"]))
-            self.assertEqual(rep["class"], "closed_solid", kind)
-
-    def test_bad_sizes_are_refused_with_a_reason(self):
-        for kind, bad in (("box", {"width": 0}), ("box", {"width": -5}), ("sphere", {"radius": float("nan")}), ("cylinder", {"segments": 2}), ("box", {"nx": 10**6})):
-            args = {n: d for n, (t, d) in G.PRIMITIVES[kind]["args"].items()}
-            args.update(bad)
-            with self.assertRaises(ModellerError, msg=str((kind, bad))):
-                G.build_primitive(kind, args)
+    def test_primitives(self):
+        with self.subTest("closed form volumes and areas"):
+            box = G.box(2000, 3000, 4000)
+            self.assertAlmostEqual(box.signed_volume(), 2000 * 3000 * 4000, delta=1)
+            cyl = G.cone(500, 500, 1000, 256)
+            self.assertAlmostEqual(cyl.signed_volume(), math.pi * 500**2 * 1000, delta=math.pi * 500**2 * 1000 * 1e-3)       # a 256-gon: under 0.01 % low
+            sph = G.sphere(1000, 96, 48)
+            self.assertAlmostEqual(sph.signed_volume(), 4 / 3 * math.pi * 1000**3, delta=4 / 3 * math.pi * 1000**3 * 5e-3)
+            pl = G.plane(2000, 1000, 4, 2)
+            self.assertEqual(len(pl.f), 8)
+            self.assertAlmostEqual(sum(G.length(G.newell(pl.points(f))) / 2 for f in pl.f.values()), 2000 * 1000, delta=1e-6)
+        with self.subTest("every primitive is a valid closed solid"):
+            for kind in ("box", "sphere", "cylinder", "cone", "torus", "tube", "capsule", "polyhedron"):
+                args = {n: d for n, (t, d) in G.PRIMITIVES[kind]["args"].items()}
+                rep = V.check(G.build_primitive(kind, args))
+                self.assertTrue(rep["ok"], (kind, rep["issues"]))
+                self.assertEqual(rep["class"], "closed_solid", kind)
+        with self.subTest("bad sizes are refused with a reason"):
+            for kind, bad in (("box", {"width": 0}), ("box", {"width": -5}), ("sphere", {"radius": float("nan")}), ("cylinder", {"segments": 2}), ("box", {"nx": 10**6})):
+                args = {n: d for n, (t, d) in G.PRIMITIVES[kind]["args"].items()}
+                args.update(bad)
+                with self.assertRaises(ModellerError, msg=str((kind, bad))):
+                    G.build_primitive(kind, args)
 
 
 class Construction(unittest.TestCase):
-    def test_extrude_revolve_and_sweep_volumes(self):
-        prof = {"plane": "xy", "outer": [[0, 0], [100, 0], [100, 50], [0, 50]]}
-        ex = C.extrude(C.profile_mesh(prof), None, 300)[0]
-        self.assertAlmostEqual(ex.signed_volume(), 100 * 50 * 300, delta=1e-6)
-        ring = {"plane": "xz", "outer": [[100, 0], [150, 0], [150, 40], [100, 40]]}
-        rev = C.revolve(C.profile_mesh(ring), None, (0, 0, 0), (0, 0, 1), 360, 720)[0]
-        self.assertAlmostEqual(rev.signed_volume(), math.pi * (150**2 - 100**2) * 40, delta=math.pi * (150**2 - 100**2) * 40 * 1e-3)
-        sw = C.sweep({"plane": "xy", "outer": [[-10, -10], [10, -10], [10, 10], [-10, 10]]}, [(0, 0, 0), (0, 0, 500), (0, 0, 1000)])
-        self.assertAlmostEqual(sw.signed_volume(), 20 * 20 * 1000, delta=1)
-
-    def test_a_profile_with_a_hole_loses_the_hole_area(self):
-        prof = {"plane": "xy", "outer": [[0, 0], [100, 0], [100, 100], [0, 100]], "holes": [[[40, 40], [60, 40], [60, 60], [40, 60]]]}
-        self.assertAlmostEqual(C.extrude(C.profile_mesh(prof), None, 10)[0].signed_volume(), (100 * 100 - 20 * 20) * 10, delta=1e-6)
-
-    def test_a_degenerate_or_self_crossing_profile_is_refused(self):
-        for outer in ([[0, 0], [1, 1]], [[0, 0], [10, 0], [0, 10], [10, 10]], [[0, 0], [0, 0], [0, 0]]):
-            with self.assertRaises(ModellerError):
-                C.profile_mesh({"plane": "xy", "outer": outer})
+    def test_construction(self):
+        with self.subTest("extrude revolve and sweep volumes"):
+            prof = {"plane": "xy", "outer": [[0, 0], [100, 0], [100, 50], [0, 50]]}
+            ex = C.extrude(C.profile_mesh(prof), None, 300)[0]
+            self.assertAlmostEqual(ex.signed_volume(), 100 * 50 * 300, delta=1e-6)
+            ring = {"plane": "xz", "outer": [[100, 0], [150, 0], [150, 40], [100, 40]]}
+            rev = C.revolve(C.profile_mesh(ring), None, (0, 0, 0), (0, 0, 1), 360, 720)[0]
+            self.assertAlmostEqual(rev.signed_volume(), math.pi * (150**2 - 100**2) * 40, delta=math.pi * (150**2 - 100**2) * 40 * 1e-3)
+            sw = C.sweep({"plane": "xy", "outer": [[-10, -10], [10, -10], [10, 10], [-10, 10]]}, [(0, 0, 0), (0, 0, 500), (0, 0, 1000)])
+            self.assertAlmostEqual(sw.signed_volume(), 20 * 20 * 1000, delta=1)
+        with self.subTest("a profile with a hole loses the hole area"):
+            prof = {"plane": "xy", "outer": [[0, 0], [100, 0], [100, 100], [0, 100]], "holes": [[[40, 40], [60, 40], [60, 60], [40, 60]]]}
+            self.assertAlmostEqual(C.extrude(C.profile_mesh(prof), None, 10)[0].signed_volume(), (100 * 100 - 20 * 20) * 10, delta=1e-6)
+        with self.subTest("a degenerate or self crossing profile is refused"):
+            for outer in ([[0, 0], [1, 1]], [[0, 0], [10, 0], [0, 10], [10, 10]], [[0, 0], [0, 0], [0, 0]]):
+                with self.assertRaises(ModellerError):
+                    C.profile_mesh({"plane": "xy", "outer": outer})
 
 
 class Deformation(unittest.TestCase):
-    def test_twist_and_taper_keep_a_box_a_valid_solid_and_scale_its_volume(self):
-        m = G.box(1000, 1000, 4000, 1, 1, 80)
-        t = D.twist(m, 90, "z")
-        self.assertAlmostEqual(t.signed_volume(), 1000 * 1000 * 4000, delta=1000 * 1000 * 4000 * 0.01)      # a twist preserves volume in the limit; the faces are only piecewise flat, so 80 slices are needed for 1 %
-        tp = D.taper(m, 0.5, "z")
-        h = 4000
-        expect = 1000 * 1000 * h * (1 + 0.5 + 0.25) / 3                                                       # linear scale 1 -> 0.5 in both x and y
-        self.assertAlmostEqual(tp.signed_volume(), expect, delta=expect * 0.02)
-
-    def test_arrays_count_and_place_copies(self):
-        m = G.box(100, 100, 100)
-        a = D.array_linear(m, 5, (300, 0, 0))
-        self.assertEqual(len(a.f), 5 * len(m.f))
-        self.assertAlmostEqual(a.signed_volume(), 5 * 100**3, delta=1e-6)
-        with self.assertRaises(ModellerError):
-            D.array_linear(m, 10**7, (1, 0, 0))                                                             # bounded: cannot exhaust memory
-
-    def test_subdivision_keeps_a_closed_solid_closed_and_shrinks_a_cube_toward_a_sphere(self):
-        m, _ = SF.subdivide(G.box(1000, 1000, 1000), 2)
-        rep = V.check(m)
-        self.assertEqual(rep["class"], "closed_solid")
-        m1, _ = SF.subdivide(G.box(1000, 1000, 1000), 1)
-        self.assertLess(m.signed_volume(), m1.signed_volume())             # the limit surface of a cube lies inside it, and each level moves closer to that
-        self.assertLess(m1.signed_volume(), 1000**3)
-        self.assertGreater(m.signed_volume(), 0.25 * 1000**3)
+    def test_deformation(self):
+        with self.subTest("twist and taper keep a box a valid solid and scale its volume"):
+            m = G.box(1000, 1000, 4000, 1, 1, 80)
+            t = D.twist(m, 90, "z")
+            self.assertAlmostEqual(t.signed_volume(), 1000 * 1000 * 4000, delta=1000 * 1000 * 4000 * 0.01)      # a twist preserves volume in the limit; the faces are only piecewise flat, so 80 slices are needed for 1 %
+            tp = D.taper(m, 0.5, "z")
+            h = 4000
+            expect = 1000 * 1000 * h * (1 + 0.5 + 0.25) / 3                                                       # linear scale 1 -> 0.5 in both x and y
+            self.assertAlmostEqual(tp.signed_volume(), expect, delta=expect * 0.02)
+        with self.subTest("arrays count and place copies"):
+            m = G.box(100, 100, 100)
+            a = D.array_linear(m, 5, (300, 0, 0))
+            self.assertEqual(len(a.f), 5 * len(m.f))
+            self.assertAlmostEqual(a.signed_volume(), 5 * 100**3, delta=1e-6)
+            with self.assertRaises(ModellerError):
+                D.array_linear(m, 10**7, (1, 0, 0))                                                             # bounded: cannot exhaust memory
+        with self.subTest("subdivision keeps a closed solid closed and shrinks a cube toward a sphere"):
+            m, _ = SF.subdivide(G.box(1000, 1000, 1000), 2)
+            rep = V.check(m)
+            self.assertEqual(rep["class"], "closed_solid")
+            m1, _ = SF.subdivide(G.box(1000, 1000, 1000), 1)
+            self.assertLess(m.signed_volume(), m1.signed_volume())             # the limit surface of a cube lies inside it, and each level moves closer to that
+            self.assertLess(m1.signed_volume(), 1000**3)
+            self.assertGreater(m.signed_volume(), 0.25 * 1000**3)
 
 
 class Validation(unittest.TestCase):
-    def test_open_inside_out_and_non_finite_are_reported(self):
-        self.assertEqual(V.check(G.plane(10, 10))["class"], "open_surface")
-        flipped = G.box(10, 10, 10)
-        flipped.flip()
-        self.assertFalse(V.check(flipped)["ok"])
-        bad = G.box(10, 10, 10)
-        bad.v[next(iter(bad.v))] = (float("nan"), 0, 0)
-        self.assertIn("non_finite", {i["id"] for i in V.check(bad)["issues"]})
-
-    def test_two_crossing_boxes_in_one_body_are_a_self_intersection(self):
-        a, b = G.box(10, 10, 10), G.box(10, 10, 10)
-        m = G.PolyMesh()
-        for suffix, src, dx in (("a", a, 0), ("b", b, 5)):
-            for vid, p in src.v.items():
-                m.vertex(vid + suffix, (p[0] + dx, p[1], p[2]))
-            for fid, loop in src.f.items():
-                m.face(fid + suffix, [v + suffix for v in loop])
-        self.assertIn("self_intersection", {i["id"] for i in V.check(m)["issues"]})
+    def test_validation(self):
+        with self.subTest("open inside out and non finite are reported"):
+            self.assertEqual(V.check(G.plane(10, 10))["class"], "open_surface")
+            flipped = G.box(10, 10, 10)
+            flipped.flip()
+            self.assertFalse(V.check(flipped)["ok"])
+            bad = G.box(10, 10, 10)
+            bad.v[next(iter(bad.v))] = (float("nan"), 0, 0)
+            self.assertIn("non_finite", {i["id"] for i in V.check(bad)["issues"]})
+        with self.subTest("two crossing boxes in one body are a self intersection"):
+            a, b = G.box(10, 10, 10), G.box(10, 10, 10)
+            m = G.PolyMesh()
+            for suffix, src, dx in (("a", a, 0), ("b", b, 5)):
+                for vid, p in src.v.items():
+                    m.vertex(vid + suffix, (p[0] + dx, p[1], p[2]))
+                for fid, loop in src.f.items():
+                    m.face(fid + suffix, [v + suffix for v in loop])
+            self.assertIn("self_intersection", {i["id"] for i in V.check(m)["issues"]})
 
 
 class Parameters(unittest.TestCase):
     def new(self):
         return Session(Model("T", "mm"))
 
-    def test_formulas_with_units_and_dependencies(self):
-        S = self.new()
-        S.run("define_param", {"name": "Width", "type": "length", "value": 2000})
-        S.run("define_param", {"name": "Half", "type": "length", "expression": "Width / 2"})
-        r = S.run("create_primitive", {"kind": "box", "args": {"width": "Width", "depth": "Half + 100 mm", "height": "1 m"}})["result"]
-        d = S.run("diagnostics", {})["result"]["bodies"][r["body"]]
-        self.assertAlmostEqual(d["volume"], 2000 * 1100 * 1000, delta=1)
-        S.run("set_param", {"key": "Width", "value": 3000})
-        d = S.run("diagnostics", {})["result"]["bodies"][r["body"]]
-        self.assertAlmostEqual(d["volume"], 3000 * 1600 * 1000, delta=1)
-
-    def test_cycles_unit_mismatches_and_unknown_names_are_refused_without_a_trace(self):
-        S = self.new()
-        S.run("define_param", {"name": "A", "type": "length", "value": 10})
-        before = S.model.digest()
-        for args in ({"name": "B", "type": "length", "expression": "B + 1"}, {"name": "C", "type": "length", "expression": "A + 1 deg"}, {"name": "D", "type": "length", "expression": "Nope * 2"}):
+    def test_parameters(self):
+        with self.subTest("formulas with units and dependencies"):
+            S = self.new()
+            S.run("define_param", {"name": "Width", "type": "length", "value": 2000})
+            S.run("define_param", {"name": "Half", "type": "length", "expression": "Width / 2"})
+            r = S.run("create_primitive", {"kind": "box", "args": {"width": "Width", "depth": "Half + 100 mm", "height": "1 m"}})["result"]
+            d = S.run("diagnostics", {})["result"]["bodies"][r["body"]]
+            self.assertAlmostEqual(d["volume"], 2000 * 1100 * 1000, delta=1)
+            S.run("set_param", {"key": "Width", "value": 3000})
+            d = S.run("diagnostics", {})["result"]["bodies"][r["body"]]
+            self.assertAlmostEqual(d["volume"], 3000 * 1600 * 1000, delta=1)
+        with self.subTest("cycles unit mismatches and unknown names are refused without a trace"):
+            S = self.new()
+            S.run("define_param", {"name": "A", "type": "length", "value": 10})
+            before = S.model.digest()
+            for args in ({"name": "B", "type": "length", "expression": "B + 1"}, {"name": "C", "type": "length", "expression": "A + 1 deg"}, {"name": "D", "type": "length", "expression": "Nope * 2"}):
+                with self.assertRaises(ModellerError):
+                    S.run("define_param", args)
+            self.assertEqual(S.model.digest(), before)
+            self.assertEqual(list(S.model.d["params"]), ["A"])
+        with self.subTest("deleting a used parameter is refused"):
+            S = self.new()
+            S.run("define_param", {"name": "W", "type": "length", "value": 100})
+            S.run("create_primitive", {"kind": "box", "args": {"width": "W"}})
             with self.assertRaises(ModellerError):
-                S.run("define_param", args)
-        self.assertEqual(S.model.digest(), before)
-        self.assertEqual(list(S.model.d["params"]), ["A"])
-
-    def test_deleting_a_used_parameter_is_refused(self):
-        S = self.new()
-        S.run("define_param", {"name": "W", "type": "length", "value": 100})
-        S.run("create_primitive", {"kind": "box", "args": {"width": "W"}})
-        with self.assertRaises(ModellerError):
-            S.run("delete_param", {"key": "W"})
+                S.run("delete_param", {"key": "W"})
 
 
 class Transactions(unittest.TestCase):
-    def test_undo_redo_restore_exact_models_and_a_failed_edit_leaves_no_entry(self):
-        S = Session(Model("T", "mm"))
-        d0 = S.model.digest()
-        S.run("create_primitive", {"kind": "box"})
-        d1 = S.model.digest()
-        with self.assertRaises(ModellerError):
-            S.run("create_primitive", {"kind": "box", "args": {"width": -1}})
-        self.assertEqual(S.model.digest(), d1)
-        self.assertEqual(len(S.undo), 1)
-        S.undo_one()
-        self.assertEqual(S.model.digest().split(":")[-1] if ":" in S.model.digest() else S.model.digest(), d0.split(":")[-1] if ":" in d0 else d0)
-        S.redo_one()
-        self.assertEqual(len(S.model.d["bodies"]), 1)
-
-    def test_a_stale_expected_revision_is_a_conflict(self):
-        S = Session(Model("T", "mm"))
-        S.run("create_primitive", {"kind": "box"})
-        with self.assertRaises(ModellerConflict):
-            S.run("create_primitive", {"kind": "box"}, expected_revision=0)
-
-    def test_preview_changes_nothing(self):
-        S = Session(Model("T", "mm"))
-        d = S.model.digest()
-        out = S.preview("create_primitive", {"kind": "box"})
-        self.assertEqual(len(out["model"].d["bodies"]), 1)
-        self.assertEqual(S.model.digest(), d)
-        self.assertEqual(len(S.undo), 0)
+    def test_transactions(self):
+        with self.subTest("undo redo restore exact models and a failed edit leaves no entry"):
+            S = Session(Model("T", "mm"))
+            d0 = S.model.digest()
+            S.run("create_primitive", {"kind": "box"})
+            d1 = S.model.digest()
+            with self.assertRaises(ModellerError):
+                S.run("create_primitive", {"kind": "box", "args": {"width": -1}})
+            self.assertEqual(S.model.digest(), d1)
+            self.assertEqual(len(S.undo), 1)
+            S.undo_one()
+            self.assertEqual(S.model.digest().split(":")[-1] if ":" in S.model.digest() else S.model.digest(), d0.split(":")[-1] if ":" in d0 else d0)
+            S.redo_one()
+            self.assertEqual(len(S.model.d["bodies"]), 1)
+        with self.subTest("a stale expected revision is a conflict"):
+            S = Session(Model("T", "mm"))
+            S.run("create_primitive", {"kind": "box"})
+            with self.assertRaises(ModellerConflict):
+                S.run("create_primitive", {"kind": "box"}, expected_revision=0)
+        with self.subTest("preview changes nothing"):
+            S = Session(Model("T", "mm"))
+            d = S.model.digest()
+            out = S.preview("create_primitive", {"kind": "box"})
+            self.assertEqual(len(out["model"].d["bodies"]), 1)
+            self.assertEqual(S.model.digest(), d)
+            self.assertEqual(len(S.undo), 0)
 
 
 class Persistence(unittest.TestCase):
-    def test_a_model_survives_encode_and_decode_exactly(self):
-        from ..modeller import templates as T
-        m = T.build("tower", "Tower", "mm")
-        blob = IO.encode_model(m)
-        back, notes = IO.decode_model(blob)
-        self.assertEqual(notes, [])
-        self.assertEqual(back.digest(), m.digest())
-
-    def test_a_damaged_blob_is_refused_not_repaired(self):
-        from ..modeller import templates as T
-        blob = IO.encode_model(T.build("column", "C", "mm"))
-        for damage in (lambda b: {**b, "sha256": "0" * 64}, lambda b: {**b, "schema_version": 999}):
-            with self.assertRaises(ModellerError):
-                IO.decode_model(damage(dict(blob)))
+    def test_persistence(self):
+        with self.subTest("a model survives encode and decode exactly"):
+            from ..modeller import templates as T
+            m = T.build("tower", "Tower", "mm")
+            blob = IO.encode_model(m)
+            back, notes = IO.decode_model(blob)
+            self.assertEqual(notes, [])
+            self.assertEqual(back.digest(), m.digest())
+        with self.subTest("a damaged blob is refused not repaired"):
+            from ..modeller import templates as T
+            blob = IO.encode_model(T.build("column", "C", "mm"))
+            for damage in (lambda b: {**b, "sha256": "0" * 64}, lambda b: {**b, "schema_version": 999}):
+                with self.assertRaises(ModellerError):
+                    IO.decode_model(damage(dict(blob)))
 
 
 # ----------------------------------------------------------------------------------------------------
@@ -215,14 +210,19 @@ def world_bounds(S: Session, body: str):
 
 
 class EulerFromAxes(unittest.TestCase):
-    def test_the_six_standard_planes_carry_x_to_u_and_z_to_n(self):
-        for name, n, u in PLANES:
-            rot = X.euler_from_axes(u, n)
-            m = X.from_trs((0, 0, 0), rot, (1, 1, 1))
-            col = lambda j: tuple(round(m[i][j], 9) + 0.0 for i in range(3))
-            self.assertEqual(col(0), tuple(float(c) for c in u), name)
-            self.assertEqual(col(2), tuple(float(c) for c in n), name)
-            self.assertEqual(col(1), tuple(float(c) + 0.0 for c in cross(n, u)), name)
+    def test_euler_from_axes(self):
+        with self.subTest("the six standard planes carry x to u and z to n"):
+            for name, n, u in PLANES:
+                rot = X.euler_from_axes(u, n)
+                m = X.from_trs((0, 0, 0), rot, (1, 1, 1))
+                col = lambda j: tuple(round(m[i][j], 9) + 0.0 for i in range(3))
+                self.assertEqual(col(0), tuple(float(c) for c in u), name)
+                self.assertEqual(col(2), tuple(float(c) for c in n), name)
+                self.assertEqual(col(1), tuple(float(c) + 0.0 for c in cross(n, u)), name)
+        with self.subTest("bad frames are refused with a sentence"):
+            for u, n in [((0, 0, 0), (0, 0, 1)), ((1, 0, 0), (1, 0, 0)), ((1, 0, math.nan), (0, 0, 1)), ((1, 0), (0, 0, 1))]:
+                with self.assertRaises(ValueError):
+                    X.euler_from_axes(u, n)
 
     def test_oblique_frame_and_the_gimbal_pole(self):
         s = math.sqrt(0.5)
@@ -231,11 +231,6 @@ class EulerFromAxes(unittest.TestCase):
             for j, want in ((0, u), (2, n)):
                 for i in range(3):
                     self.assertAlmostEqual(m[i][j], want[i], 7)
-
-    def test_bad_frames_are_refused_with_a_sentence(self):
-        for u, n in [((0, 0, 0), (0, 0, 1)), ((1, 0, 0), (1, 0, 0)), ((1, 0, math.nan), (0, 0, 1)), ((1, 0), (0, 0, 1))]:
-            with self.assertRaises(ValueError):
-                X.euler_from_axes(u, n)
 
 
 class PlacedCreation(unittest.TestCase):
@@ -342,24 +337,24 @@ class OrderSurvivesSaving(unittest.TestCase):
 # An array of an array: the second array must add copies of every piece the first one made (it used to reuse the first array's vertex and face ids and
 # overwrite its copies).
 class ArrayStackingTests(unittest.TestCase):
-    def test_radial_then_linear_keeps_every_copy(self):
-        S = Session(Model("Stacked", "mm"))
-        r = S.run("create_primitive", {"kind": "box", "args": {"width": 100, "depth": 100, "height": 100}})["result"]
-        one = len(S.state.bodies[r["body"]].mesh.v)
-        S.run("add_modifier", {"body": r["body"], "kind": "array_radial", "args": {"count": 2, "angle": 360.0, "axis": "z", "centre": [500, 0, 0]}})
-        S.run("add_modifier", {"body": r["body"], "kind": "array_linear", "args": {"count": 3, "offset": [0, 0, 400]}})
-        mesh = S.state.bodies[r["body"]].mesh
-        self.assertEqual(len(mesh.v), one * 6)
-        self.assertEqual(len(mesh.f), 6 * 6)
-        self.assertEqual(S.state.reports[r["body"]]["class"], "closed_solid")
-        self.assertEqual(len({tuple(round(c, 6) for c in p) for p in mesh.v.values()}), one * 6, "no two copies sit on the same vertices")
-
-    def test_first_copy_ids_are_unchanged(self):
-        S = Session(Model("Ids", "mm"))
-        r = S.run("create_primitive", {"kind": "box", "args": {"width": 100, "depth": 100, "height": 100}})["result"]
-        S.run("add_modifier", {"body": r["body"], "kind": "array_linear", "args": {"count": 2, "offset": [200, 0, 0]}})
-        ids = set(S.state.bodies[r["body"]].mesh.v)
-        self.assertTrue(any(k.endswith("#1") for k in ids) and not any("~" in k for k in ids), "a single array keeps its ids")
+    def test_array_stacking_copy(self):
+        with self.subTest("radial then linear keeps every copy"):
+            S = Session(Model("Stacked", "mm"))
+            r = S.run("create_primitive", {"kind": "box", "args": {"width": 100, "depth": 100, "height": 100}})["result"]
+            one = len(S.state.bodies[r["body"]].mesh.v)
+            S.run("add_modifier", {"body": r["body"], "kind": "array_radial", "args": {"count": 2, "angle": 360.0, "axis": "z", "centre": [500, 0, 0]}})
+            S.run("add_modifier", {"body": r["body"], "kind": "array_linear", "args": {"count": 3, "offset": [0, 0, 400]}})
+            mesh = S.state.bodies[r["body"]].mesh
+            self.assertEqual(len(mesh.v), one * 6)
+            self.assertEqual(len(mesh.f), 6 * 6)
+            self.assertEqual(S.state.reports[r["body"]]["class"], "closed_solid")
+            self.assertEqual(len({tuple(round(c, 6) for c in p) for p in mesh.v.values()}), one * 6, "no two copies sit on the same vertices")
+        with self.subTest("first copy ids are unchanged"):
+            S = Session(Model("Ids", "mm"))
+            r = S.run("create_primitive", {"kind": "box", "args": {"width": 100, "depth": 100, "height": 100}})["result"]
+            S.run("add_modifier", {"body": r["body"], "kind": "array_linear", "args": {"count": 2, "offset": [200, 0, 0]}})
+            ids = set(S.state.bodies[r["body"]].mesh.v)
+            self.assertTrue(any(k.endswith("#1") for k in ids) and not any("~" in k for k in ids), "a single array keeps its ids")
 
 
 # ----------------------------------------------------------------------------------------------------
@@ -374,16 +369,16 @@ def tri_pair(scale: float):
 
 
 class ValidateUnitTests(unittest.TestCase):
-    def test_a_near_miss_is_a_miss_in_every_unit(self):
-        for scale, eps in ((1.0, 1e-6), (0.001, 1e-6), (0.001, 1e-9), (1 / 304.8, 1e-6)):
-            a, b = tri_pair(scale)
-            self.assertFalse(V._tri_tri(a, b, eps), "scale %g, tolerance %g" % (scale, eps))
-
-    def test_a_real_crossing_is_still_found(self):
-        for scale in (1.0, 0.001):
-            a = ((0, 0, 0), (10 * scale, 0, 0), (0, 10 * scale, 0))
-            b = ((2 * scale, 2 * scale, -1 * scale), (2 * scale, 2 * scale, 1 * scale), (3 * scale, 2 * scale, 1 * scale))
-            self.assertTrue(V._tri_tri(a, b, 1e-6))
+    def test_validate_unit(self):
+        with self.subTest("a near miss is a miss in every unit"):
+            for scale, eps in ((1.0, 1e-6), (0.001, 1e-6), (0.001, 1e-9), (1 / 304.8, 1e-6)):
+                a, b = tri_pair(scale)
+                self.assertFalse(V._tri_tri(a, b, eps), "scale %g, tolerance %g" % (scale, eps))
+        with self.subTest("a real crossing is still found"):
+            for scale in (1.0, 0.001):
+                a = ((0, 0, 0), (10 * scale, 0, 0), (0, 10 * scale, 0))
+                b = ((2 * scale, 2 * scale, -1 * scale), (2 * scale, 2 * scale, 1 * scale), (3 * scale, 2 * scale, 1 * scale))
+                self.assertTrue(V._tri_tri(a, b, 1e-6))
 
 
 # ----------------------------------------------------------------------------------------------------

@@ -36,40 +36,38 @@ class Warnings(unittest.TestCase):
     def setUpClass(cls):
         cls.p = reconstructed_project()
 
-    def test_a_surface_export_names_the_reconstruction_and_reference_data_it_cannot_carry(self):
-        for fmt in ("glb", "stl", "obj"):
-            _, report = IO.export_model(self.p, fmt)
-            text = " | ".join(report["unsupported"])
-            self.assertRegex(text, r"\d+ element\(s\) were reconstructed from a plan \(1 inferred, not in the source drawing", fmt)
-            self.assertIn("confidence, evidence and observed/inferred state", text)
-            self.assertRegex(text, r"1 persistent geometry reference\(s\) on 1 element\(s\)")
+    def test_warnings(self):
+        with self.subTest("a surface export names the reconstruction and reference data it cannot carry"):
+            for fmt in ("glb", "stl", "obj"):
+                _, report = IO.export_model(self.p, fmt)
+                text = " | ".join(report["unsupported"])
+                self.assertRegex(text, r"\d+ element\(s\) were reconstructed from a plan \(1 inferred, not in the source drawing", fmt)
+                self.assertIn("confidence, evidence and observed/inferred state", text)
+                self.assertRegex(text, r"1 persistent geometry reference\(s\) on 1 element\(s\)")
+                self.assertEqual(report["status"], "partial")
+        with self.subTest("a project without either says nothing about them"):
+            q = Project.create("plain", unit="mm")
+            q.model.add_box(width=1, depth=1, height=1, center=(0, 0, 0), name="b")
+            _, report = IO.export_model(q, "glb")
+            self.assertFalse([u for u in report["unsupported"] if "reconstructed" in u or "geometry reference" in u])
+        with self.subTest("the native export lists the commit record the provenance and the assistants settings it leaves in the project"):
+            q = Project.create("native", unit="mm")
+            q.model.add_box(width=1, depth=1, height=1, center=(0, 0, 0), name="b")
+            _, none = IO.export_model(q, "sgeo")
+            self.assertEqual(none["lost"], [])                                                        # nothing to report: nothing is said
+            q.manifest["commits"] = {"k1": {"decision": "approved"}, "k2": {"decision": "approved"}}
+            q.manifest["assistance"] = {"format": 1, "mode": "proactive", "learning": {"enabled": True, "retention_days": 365, "since": None, "kinds": {}}, "dismissed": {}}
+            _, report = IO.export_model(q, "sgeo")
+            text = " | ".join(report["lost"])
+            self.assertIn("2 commit decision(s)", text)
+            self.assertIn("the assistant's mode and project learning counts", text)
             self.assertEqual(report["status"], "partial")
-
-    def test_a_project_without_either_says_nothing_about_them(self):
-        q = Project.create("plain", unit="mm")
-        q.model.add_box(width=1, depth=1, height=1, center=(0, 0, 0), name="b")
-        _, report = IO.export_model(q, "glb")
-        self.assertFalse([u for u in report["unsupported"] if "reconstructed" in u or "geometry reference" in u])
-
-    def test_the_native_export_lists_the_commit_record_the_provenance_and_the_assistants_settings_it_leaves_in_the_project(self):
-        q = Project.create("native", unit="mm")
-        q.model.add_box(width=1, depth=1, height=1, center=(0, 0, 0), name="b")
-        _, none = IO.export_model(q, "sgeo")
-        self.assertEqual(none["lost"], [])                                                        # nothing to report: nothing is said
-        q.manifest["commits"] = {"k1": {"decision": "approved"}, "k2": {"decision": "approved"}}
-        q.manifest["assistance"] = {"format": 1, "mode": "proactive", "learning": {"enabled": True, "retention_days": 365, "since": None, "kinds": {}}, "dismissed": {}}
-        _, report = IO.export_model(q, "sgeo")
-        text = " | ".join(report["lost"])
-        self.assertIn("2 commit decision(s)", text)
-        self.assertIn("the assistant's mode and project learning counts", text)
-        self.assertEqual(report["status"], "partial")
-
-    def test_the_default_assistant_settings_are_not_reported_as_lost(self):
-        q = Project.create("quiet", unit="mm")
-        q.model.add_box(width=1, depth=1, height=1, center=(0, 0, 0), name="b")
-        q.manifest["assistance"] = {"format": 1, "mode": "manual", "learning": {"enabled": False, "retention_days": 365, "since": None, "kinds": {}}, "dismissed": {}}
-        _, report = IO.export_model(q, "sgeo")
-        self.assertFalse([x for x in report["lost"] if "assistant" in x])
+        with self.subTest("the default assistant settings are not reported as lost"):
+            q = Project.create("quiet", unit="mm")
+            q.model.add_box(width=1, depth=1, height=1, center=(0, 0, 0), name="b")
+            q.manifest["assistance"] = {"format": 1, "mode": "manual", "learning": {"enabled": False, "retention_days": 365, "since": None, "kinds": {}}, "dismissed": {}}
+            _, report = IO.export_model(q, "sgeo")
+            self.assertFalse([x for x in report["lost"] if "assistant" in x])
 
 
 if __name__ == "__main__":

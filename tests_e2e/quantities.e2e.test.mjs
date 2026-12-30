@@ -4,13 +4,14 @@
 import { after, before, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createServer } from "node:net";
 import { idle } from "./support/idle.mjs";
 import { chromium } from "playwright";
+import { removeFolder } from "./support/cleanup.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = process.env.SPADRA_E2E_ROOT ?? resolve(HERE, "..", "..", "..");
@@ -71,7 +72,7 @@ before(async () => {
   await page.reload(); await settle();
   await page.getByRole("treeitem", { name: "3D Model", exact: true }).first().click(); await settle();
 });
-after(async () => { await browser?.close(); server?.kill(); if (dataDir) rmSync(dataDir, { recursive: true, force: true }); });
+after(async () => { await browser?.close(); server?.kill(); if (dataDir) await removeFolder(dataDir); });
 
 describe("quantities", () => {
   it("measures the whole model when nothing is selected: the wall's volume has its door taken out (wall, door and beam are three elements)", async () => {

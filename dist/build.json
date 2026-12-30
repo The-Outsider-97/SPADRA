@@ -1,6 +1,6 @@
 {
  "format": 1,
- "built": "2026-12-26T12:35:24+00:00",
+ "built": "2026-12-30T07:23:10+00:00",
  "files": {
   "SPADRA/src/client/agents_ui.ts": "e63795bb2c41d32e4241d17fede3a63daee05ac2d86df6b6ae288c06402a39b1",
   "SPADRA/src/client/animation_export.ts": "42457bbe2f09d4ef8419360a7cbdc274fc61e84f778b5fb0b4ce68b3f9f5c998",
@@ -59,7 +59,7 @@
   "SPADRA/src/client/projection.ts": "215f957f4a09365bb54fa33aa31a6d5146cb09e1e8a3b99f1ebf81079b5f3ecb",
   "SPADRA/src/client/properties.ts": "a5b4382a5c08204a3ea070fe8387c57a13b3ee9e2215ec3706182b8e175c3e2a",
   "SPADRA/src/client/quantities.ts": "e0bccee5d7c28dd67970832be7ceacd92abc112287a923f10cf4ae49e06c6af2",
-  "SPADRA/src/client/recon_features_ui.ts": "481ca2745a2785fac84bee4fca1ed11a6f3cc1d771b4bbc7d494b1fe8d8a2ca4",
+  "SPADRA/src/client/recon_features_ui.ts": "a85879bdd73a5eb1fa64bdd819b2bf4595f8af4daffe5b79f6ade41962bfe563",
   "SPADRA/src/client/reconstruct_ui.ts": "d73f5477a086e72dd1d862101fbe16a83107b90c8ff089cd15f8555266295c8a",
   "SPADRA/src/client/reference_ui.ts": "16dd3f1d3a935afa5e3b90cdd9ba67701e60f295bc783b90b5449609fa3beb7e",
   "SPADRA/src/client/regulation_alerts.ts": "5d8f31741a99011a8db6a3ebeeeec286e97e0e8618f913a0ba5304953342a4d7",

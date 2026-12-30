@@ -36,52 +36,50 @@ def vertical_edges(mesh):
 
 
 class Chamfer(unittest.TestCase):
-    def test_every_edge_of_a_cube_matches_the_hand_calculation(self):
-        w = 100.0
-        out, rep = BV.bevel(cube(), mode="chamfer", size=w, angle=30)
-        self.assertTrue(closed(out))
-        self.assertEqual(euler(out), 2)
-        self.assertEqual((len(out.v), len(out.f)), (24, 26))                      # 6 trimmed faces + 12 strips + 8 corner triangles
-        # 12 prisms of length L - 2w, and at each corner the cube [0,w]^3 loses 3/4 w^3 where three chamfer planes meet, plus 1/12 w^3 for the flat corner triangle
-        expected = L ** 3 - 12 * (w * w / 2) * (L - 2 * w) - 8 * (w ** 3 * 0.75 + w ** 3 / 12)
-        self.assertAlmostEqual(out.signed_volume(), expected, delta=1e-3)
-        self.assertEqual(rep["beveled"], 12)
-
-    def test_a_single_edge_removes_exactly_a_prism_even_at_its_ends(self):
-        w = 120.0
-        m = cube()
-        edge = vertical_edges(m)[0]
-        out, rep = BV.bevel(m, mode="chamfer", size=w, edges=[edge])
-        self.assertTrue(closed(out))
-        self.assertAlmostEqual(out.signed_volume(), L ** 3 - (w * w / 2) * L, delta=1e-4)
-        self.assertEqual(rep["beveled"], 1)
-        self.assertEqual(len(out.f), 7)                                            # the strip is the only new face: the end faces are simply trimmed
-        for fid in rep["faces"]:
-            self.assertIn(fid, out.f)                                              # every original face keeps its id
-
-    def test_widths_are_measured_along_the_faces(self):
-        m = cube()
-        edge = vertical_edges(m)[0]
-        out, rep = BV.bevel(m, mode="chamfer", size=100, edges=[edge])
-        a, b = G.split_edge_id(edge)
-        strip = next(f for f in out.f if f.startswith("bv:"))
-        xs = sorted(round(out.v[i][0], 6) for i in out.f[strip])
-        ys = sorted(round(out.v[i][1], 6) for i in out.f[strip])
-        corner = (min(m.v[a][0], m.v[b][0]), min(m.v[a][1], m.v[b][1]))
-        self.assertTrue(xs[-1] - xs[0] in (100.0, 0.0) and ys[-1] - ys[0] in (100.0, 0.0))
-        self.assertAlmostEqual(math.hypot(xs[-1] - xs[0], ys[-1] - ys[0]), 100 * math.sqrt(2), 6)   # the cut across the edge is the hypotenuse of two legs of 100
-
-    def test_two_edges_meeting_at_a_corner_and_a_corner_where_only_one_edge_is_cut(self):
-        m = cube()
-        es = vertical_edges(m)
-        # two edges of one face share no vertex, so pick two edges that do: a vertical edge and a horizontal one at its top
-        v = G.split_edge_id(es[0])[1]
-        horiz = next(e for e in m.edges() if v in G.split_edge_id(e) and e not in es)
-        out, _ = BV.bevel(m, mode="chamfer", size=100, edges=[es[0], horiz])
-        self.assertTrue(closed(out))
-        self.assertEqual(euler(out), 2)
-        self.assertLess(out.signed_volume(), L ** 3)
-        self.assertGreater(out.signed_volume(), L ** 3 - 2 * 5000 * L)
+    def test_chamfer(self):
+        with self.subTest("every edge of a cube matches the hand calculation"):
+            w = 100.0
+            out, rep = BV.bevel(cube(), mode="chamfer", size=w, angle=30)
+            self.assertTrue(closed(out))
+            self.assertEqual(euler(out), 2)
+            self.assertEqual((len(out.v), len(out.f)), (24, 26))                      # 6 trimmed faces + 12 strips + 8 corner triangles
+            # 12 prisms of length L - 2w, and at each corner the cube [0,w]^3 loses 3/4 w^3 where three chamfer planes meet, plus 1/12 w^3 for the flat corner triangle
+            expected = L ** 3 - 12 * (w * w / 2) * (L - 2 * w) - 8 * (w ** 3 * 0.75 + w ** 3 / 12)
+            self.assertAlmostEqual(out.signed_volume(), expected, delta=1e-3)
+            self.assertEqual(rep["beveled"], 12)
+        with self.subTest("a single edge removes exactly a prism even at its ends"):
+            w = 120.0
+            m = cube()
+            edge = vertical_edges(m)[0]
+            out, rep = BV.bevel(m, mode="chamfer", size=w, edges=[edge])
+            self.assertTrue(closed(out))
+            self.assertAlmostEqual(out.signed_volume(), L ** 3 - (w * w / 2) * L, delta=1e-4)
+            self.assertEqual(rep["beveled"], 1)
+            self.assertEqual(len(out.f), 7)                                            # the strip is the only new face: the end faces are simply trimmed
+            for fid in rep["faces"]:
+                self.assertIn(fid, out.f)                                              # every original face keeps its id
+        with self.subTest("widths are measured along the faces"):
+            m = cube()
+            edge = vertical_edges(m)[0]
+            out, rep = BV.bevel(m, mode="chamfer", size=100, edges=[edge])
+            a, b = G.split_edge_id(edge)
+            strip = next(f for f in out.f if f.startswith("bv:"))
+            xs = sorted(round(out.v[i][0], 6) for i in out.f[strip])
+            ys = sorted(round(out.v[i][1], 6) for i in out.f[strip])
+            corner = (min(m.v[a][0], m.v[b][0]), min(m.v[a][1], m.v[b][1]))
+            self.assertTrue(xs[-1] - xs[0] in (100.0, 0.0) and ys[-1] - ys[0] in (100.0, 0.0))
+            self.assertAlmostEqual(math.hypot(xs[-1] - xs[0], ys[-1] - ys[0]), 100 * math.sqrt(2), 6)   # the cut across the edge is the hypotenuse of two legs of 100
+        with self.subTest("two edges meeting at a corner and a corner where only one edge is cut"):
+            m = cube()
+            es = vertical_edges(m)
+            # two edges of one face share no vertex, so pick two edges that do: a vertical edge and a horizontal one at its top
+            v = G.split_edge_id(es[0])[1]
+            horiz = next(e for e in m.edges() if v in G.split_edge_id(e) and e not in es)
+            out, _ = BV.bevel(m, mode="chamfer", size=100, edges=[es[0], horiz])
+            self.assertTrue(closed(out))
+            self.assertEqual(euler(out), 2)
+            self.assertLess(out.signed_volume(), L ** 3)
+            self.assertGreater(out.signed_volume(), L ** 3 - 2 * 5000 * L)
 
 
 class Fillet(unittest.TestCase):
@@ -102,27 +100,27 @@ class Fillet(unittest.TestCase):
         for x, y in arc:
             self.assertAlmostEqual(math.hypot(x - r, y - r), r, 6)
 
-    def test_one_filleted_edge_removes_exactly_the_inscribed_arc_area_times_its_length(self):
-        r, n = 80.0, 8
-        m = cube()
-        out, _ = BV.bevel(m, mode="fillet", size=r, segments=n, edges=[vertical_edges(m)[0]])
-        removed = r * r - (n / 2) * r * r * math.sin(math.pi / (2 * n))
-        self.assertTrue(closed(out))
-        self.assertAlmostEqual(out.signed_volume(), L ** 3 - removed * L, delta=1e-3)
-
-    def test_the_fillet_radius_is_the_radius_on_an_edge_that_is_not_a_right_angle(self):
-        # a regular hexagonal prism: interior angle 120 degrees. Tangent length is r / tan(60 deg) and the area lost per edge is r^2 (cot(60) - n/2 sin(60 deg / n)).
-        R, H, r, n = 500.0, 1000.0, 60.0, 5
-        m = G.build_primitive("cylinder", {"radius": R, "height": H, "segments": 6, "height_segments": 1})
-        es = vertical_edges(m)
-        self.assertEqual(len(es), 6)
-        out, rep = BV.bevel(m, mode="fillet", size=r, segments=n, edges=es)
-        theta = math.radians(120.0)
-        lost = r * r * (1 / math.tan(theta / 2) - (n / 2) * math.sin((math.pi - theta) / n))
-        hexagon = 3 * math.sqrt(3) / 2 * R * R
-        self.assertTrue(closed(out))
-        self.assertAlmostEqual(out.signed_volume(), H * (hexagon - 6 * lost), delta=1e-2)
-        self.assertAlmostEqual(rep["widths"][0], r / math.tan(theta / 2), 6)
+    def test_fillet_edge(self):
+        with self.subTest("one filleted edge removes exactly the inscribed arc area times its length"):
+            r, n = 80.0, 8
+            m = cube()
+            out, _ = BV.bevel(m, mode="fillet", size=r, segments=n, edges=[vertical_edges(m)[0]])
+            removed = r * r - (n / 2) * r * r * math.sin(math.pi / (2 * n))
+            self.assertTrue(closed(out))
+            self.assertAlmostEqual(out.signed_volume(), L ** 3 - removed * L, delta=1e-3)
+        with self.subTest("the fillet radius is the radius on an edge that is not a right angle"):
+            # a regular hexagonal prism: interior angle 120 degrees. Tangent length is r / tan(60 deg) and the area lost per edge is r^2 (cot(60) - n/2 sin(60 deg / n)).
+            R, H, r, n = 500.0, 1000.0, 60.0, 5
+            m = G.build_primitive("cylinder", {"radius": R, "height": H, "segments": 6, "height_segments": 1})
+            es = vertical_edges(m)
+            self.assertEqual(len(es), 6)
+            out, rep = BV.bevel(m, mode="fillet", size=r, segments=n, edges=es)
+            theta = math.radians(120.0)
+            lost = r * r * (1 / math.tan(theta / 2) - (n / 2) * math.sin((math.pi - theta) / n))
+            hexagon = 3 * math.sqrt(3) / 2 * R * R
+            self.assertTrue(closed(out))
+            self.assertAlmostEqual(out.signed_volume(), H * (hexagon - 6 * lost), delta=1e-2)
+            self.assertAlmostEqual(rep["widths"][0], r / math.tan(theta / 2), 6)
 
     def test_a_concave_edge_gets_a_cove_that_adds_material(self):
         # an L-shaped prism: its inner vertical edge is concave
@@ -163,14 +161,28 @@ class AnyTopology(unittest.TestCase):
         for f in out.f:
             self.assertGreater(G.length(G.newell(out.points(out.f[f]))), 0.0)
 
-    def test_a_fillet_on_the_same_mesh_has_curved_corners_and_stays_closed(self):
-        m = G.polyhedron("icosahedron", 1000.0)
-        a, b = G.split_edge_id(next(iter(m.edges())))
-        edge_len = G.length(G.sub(m.v[a], m.v[b]))
-        out, rep = BV.bevel(m, mode="fillet", size=0.05 * edge_len, segments=4, angle=10)
-        self.assertTrue(closed(out))
-        self.assertEqual(euler(out), 2)
-        self.assertTrue(any(v.endswith("@apex") for v in out.v), "the rounded corners have an apex")
+    def test_any_topology(self):
+        with self.subTest("a fillet on the same mesh has curved corners and stays closed"):
+            m = G.polyhedron("icosahedron", 1000.0)
+            a, b = G.split_edge_id(next(iter(m.edges())))
+            edge_len = G.length(G.sub(m.v[a], m.v[b]))
+            out, rep = BV.bevel(m, mode="fillet", size=0.05 * edge_len, segments=4, angle=10)
+            self.assertTrue(closed(out))
+            self.assertEqual(euler(out), 2)
+            self.assertTrue(any(v.endswith("@apex") for v in out.v), "the rounded corners have an apex")
+        with self.subTest("faces restrict the edges"):
+            m = cube()
+            top = max(m.f, key=lambda f: m.face_center(f)[2])
+            out, rep = BV.bevel(m, mode="chamfer", size=100, faces=[top], angle=30)
+            self.assertEqual(rep["beveled"], 4)
+            self.assertTrue(closed(out))
+            # four edges of the top face: four prisms of length L - 100 (each end is trimmed by the neighbouring cut), the same prism-and-corner arithmetic as the full cube
+            self.assertLess(out.signed_volume(), L ** 3 - 4 * 5000 * (L - 2 * 100))
+            self.assertGreater(out.signed_volume(), L ** 3 - 4 * 5000 * L)
+        with self.subTest("the same input gives the same result"):
+            a, _ = BV.bevel(cube(), mode="fillet", size=90, segments=5, angle=30)
+            b, _ = BV.bevel(cube(), mode="fillet", size=90, segments=5, angle=30)
+            self.assertEqual(a.to_dict(), b.to_dict())
 
     def test_flat_edges_between_coplanar_faces_are_left_alone(self):
         m = G.box(L, L, L, 3, 3, 3)                                                # 54 faces, the edges inside each side are flat
@@ -179,40 +191,29 @@ class AnyTopology(unittest.TestCase):
         self.assertEqual(rep["beveled"], 12 * 3)                                  # the 12 cube edges, each of three segments
         self.assertGreater(rep["skipped"]["flat"], 0)
 
-    def test_faces_restrict_the_edges(self):
-        m = cube()
-        top = max(m.f, key=lambda f: m.face_center(f)[2])
-        out, rep = BV.bevel(m, mode="chamfer", size=100, faces=[top], angle=30)
-        self.assertEqual(rep["beveled"], 4)
-        self.assertTrue(closed(out))
-        # four edges of the top face: four prisms of length L - 100 (each end is trimmed by the neighbouring cut), the same prism-and-corner arithmetic as the full cube
-        self.assertLess(out.signed_volume(), L ** 3 - 4 * 5000 * (L - 2 * 100))
-        self.assertGreater(out.signed_volume(), L ** 3 - 4 * 5000 * L)
-
-    def test_the_same_input_gives_the_same_result(self):
-        a, _ = BV.bevel(cube(), mode="fillet", size=90, segments=5, angle=30)
-        b, _ = BV.bevel(cube(), mode="fillet", size=90, segments=5, angle=30)
-        self.assertEqual(a.to_dict(), b.to_dict())
-
 
 class Refusals(unittest.TestCase):
-    def test_a_bevel_too_wide_for_the_shape_is_refused_naming_where(self):
-        with self.assertRaises(ModellerError) as cm:
-            BV.bevel(cube(), mode="chamfer", size=600, angle=30)
-        self.assertIn("too wide", str(cm.exception))
-        with self.assertRaises(ModellerError):
-            BV.bevel(cube(), mode="fillet", size=700, segments=4, angle=30)
-
-    def test_bad_arguments(self):
-        m = cube()
-        for kw in ({"mode": "chamfer", "size": 0}, {"mode": "chamfer", "size": -5}, {"mode": "fillet", "size": 10, "segments": 1}, {"mode": "bevel", "size": 10, "segments": 99},
-                   {"mode": "round", "size": 10}, {"mode": "chamfer", "size": float("nan")}):
-            with self.assertRaises(ModellerError, msg=str(kw)):
-                BV.bevel(m, **kw)
-        with self.assertRaises(ModellerError):
-            BV.bevel(m, mode="chamfer", size=10, edges=["no|such"])
-        with self.assertRaises(ModellerError):
-            BV.bevel(m, mode="chamfer", size=10, faces=["nope"])
+    def test_refusals(self):
+        with self.subTest("a bevel too wide for the shape is refused naming where"):
+            with self.assertRaises(ModellerError) as cm:
+                BV.bevel(cube(), mode="chamfer", size=600, angle=30)
+            self.assertIn("too wide", str(cm.exception))
+            with self.assertRaises(ModellerError):
+                BV.bevel(cube(), mode="fillet", size=700, segments=4, angle=30)
+        with self.subTest("bad arguments"):
+            m = cube()
+            for kw in ({"mode": "chamfer", "size": 0}, {"mode": "chamfer", "size": -5}, {"mode": "fillet", "size": 10, "segments": 1}, {"mode": "bevel", "size": 10, "segments": 99},
+                       {"mode": "round", "size": 10}, {"mode": "chamfer", "size": float("nan")}):
+                with self.assertRaises(ModellerError, msg=str(kw)):
+                    BV.bevel(m, **kw)
+            with self.assertRaises(ModellerError):
+                BV.bevel(m, mode="chamfer", size=10, edges=["no|such"])
+            with self.assertRaises(ModellerError):
+                BV.bevel(m, mode="chamfer", size=10, faces=["nope"])
+        with self.subTest("nothing sharp enough says so"):
+            with self.assertRaises(ModellerError) as cm:
+                BV.bevel(cube(), mode="chamfer", size=10, angle=120)
+            self.assertIn("no edge", str(cm.exception))
 
     def test_open_surfaces_and_boundary_corners_are_refused_with_the_vertex_named(self):
         p = G.plane(1000, 1000, 2, 2)
@@ -227,11 +228,6 @@ class Refusals(unittest.TestCase):
         with self.assertRaises(ModellerError) as cm:
             BV.bevel(open_box, mode="chamfer", size=50, edges=[edge])
         self.assertIn("boundary", str(cm.exception))
-
-    def test_nothing_sharp_enough_says_so(self):
-        with self.assertRaises(ModellerError) as cm:
-            BV.bevel(cube(), mode="chamfer", size=10, angle=120)
-        self.assertIn("no edge", str(cm.exception))
 
 
 class InTheModel(unittest.TestCase):

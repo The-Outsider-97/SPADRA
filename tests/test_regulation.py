@@ -35,29 +35,28 @@ F = lambda n: {"op": "fact", "name": n}                            # noqa: E731
 
 
 class Expressions(unittest.TestCase):
-    def test_arithmetic_comparison_and_rounding(self) -> None:
-        e = {"op": "ceil_to", "value": {"op": "add", "args": [C(0.85), {"op": "mul", "args": [C(2), F("inset")]}]}, "step": 0.01}
-        self.assertEqual(X.evaluate(e, {"inset": 0.054}), 0.96)
-        self.assertEqual(X.evaluate({"op": "ceil_to", "value": C(0.85), "step": 0.01}, {}), 0.85)               # exact stays exact: no creeping up by float noise
-        self.assertTrue(X.evaluate({"op": "ge", "a": C(0.85), "b": C(0.85 + 1e-12)}, {}))
-        self.assertFalse(X.evaluate({"op": "ge", "a": C(0.8499), "b": C(0.85)}, {}))
-        self.assertEqual(X.evaluate({"op": "if", "cond": {"op": "lt", "a": C(1), "b": C(2)}, "then": C("a"), "else": C("b")}, {}), "a")
-
-    def test_an_unknown_fact_is_missing_never_defaulted(self) -> None:
-        with self.assertRaises(X.Missing) as cm:
-            X.evaluate({"op": "add", "args": [C(1), F("nope")]}, {"other": 3})
-        self.assertEqual(cm.exception.name, "nope")
-        with self.assertRaises(X.Missing):
-            X.evaluate(F("x"), {"x": None})
-
-    def test_table_lookup_and_designation(self) -> None:
-        tables = {"t": {"columns": {"h": {}}, "rows": {"a": {"values": {"h": 2.1}}, "b": {"values": {"h": None}}}}}
-        self.assertEqual(X.evaluate({"op": "table", "table": "t", "row": C("a"), "column": "h"}, {}, tables), 2.1)
-        self.assertTrue(X.evaluate({"op": "table_has", "table": "t", "row": C("a")}, {}, tables))
-        self.assertFalse(X.evaluate({"op": "table_has", "table": "t", "row": C("b")}, {}, tables))
-        self.assertFalse(X.evaluate({"op": "table_has", "table": "t", "row": C("zzz")}, {}, tables))
-        with self.assertRaises(X.Missing):
-            X.evaluate({"op": "table", "table": "t", "row": C("b"), "column": "h"}, {}, tables)
+    def test_expressions(self) -> None:
+        with self.subTest("arithmetic comparison and rounding"):
+            e = {"op": "ceil_to", "value": {"op": "add", "args": [C(0.85), {"op": "mul", "args": [C(2), F("inset")]}]}, "step": 0.01}
+            self.assertEqual(X.evaluate(e, {"inset": 0.054}), 0.96)
+            self.assertEqual(X.evaluate({"op": "ceil_to", "value": C(0.85), "step": 0.01}, {}), 0.85)               # exact stays exact: no creeping up by float noise
+            self.assertTrue(X.evaluate({"op": "ge", "a": C(0.85), "b": C(0.85 + 1e-12)}, {}))
+            self.assertFalse(X.evaluate({"op": "ge", "a": C(0.8499), "b": C(0.85)}, {}))
+            self.assertEqual(X.evaluate({"op": "if", "cond": {"op": "lt", "a": C(1), "b": C(2)}, "then": C("a"), "else": C("b")}, {}), "a")
+        with self.subTest("an unknown fact is missing never defaulted"):
+            with self.assertRaises(X.Missing) as cm:
+                X.evaluate({"op": "add", "args": [C(1), F("nope")]}, {"other": 3})
+            self.assertEqual(cm.exception.name, "nope")
+            with self.assertRaises(X.Missing):
+                X.evaluate(F("x"), {"x": None})
+        with self.subTest("table lookup and designation"):
+            tables = {"t": {"columns": {"h": {}}, "rows": {"a": {"values": {"h": 2.1}}, "b": {"values": {"h": None}}}}}
+            self.assertEqual(X.evaluate({"op": "table", "table": "t", "row": C("a"), "column": "h"}, {}, tables), 2.1)
+            self.assertTrue(X.evaluate({"op": "table_has", "table": "t", "row": C("a")}, {}, tables))
+            self.assertFalse(X.evaluate({"op": "table_has", "table": "t", "row": C("b")}, {}, tables))
+            self.assertFalse(X.evaluate({"op": "table_has", "table": "t", "row": C("zzz")}, {}, tables))
+            with self.assertRaises(X.Missing):
+                X.evaluate({"op": "table", "table": "t", "row": C("b"), "column": "h"}, {}, tables)
 
     def test_bad_trees_are_refused_before_they_run(self) -> None:
         self.assertTrue(X.validate({"op": "system", "cmd": "x"}))

@@ -17,33 +17,30 @@ def box(x0, y0, z0, x1, y1, z1):
 
 
 class Centroid(unittest.TestCase):
-    def test_a_box_has_its_volume_and_its_centre_at_the_middle(self):
-        volume, c = Q.centroid_of_closed_mesh(box(1, 2, 3, 5, 4, 9), BOX_FACES)
-        self.assertAlmostEqual(volume, 4 * 2 * 6, places=12)
-        for got, want in zip(c, (3.0, 3.0, 6.0)):
-            self.assertAlmostEqual(got, want, places=12)
-
-    def test_the_result_does_not_depend_on_where_the_origin_is(self):
-        a = Q.centroid_of_closed_mesh(box(0, 0, 0, 2, 2, 2), BOX_FACES)
-        b = Q.centroid_of_closed_mesh(box(1000, -500, 70, 1002, -498, 72), BOX_FACES)
-        self.assertAlmostEqual(a[0], b[0], places=6)
-        for x, y in zip(b[1], (1001, -499, 71)):
-            self.assertAlmostEqual(x, y, places=6)
-
-    def test_inward_winding_gives_the_same_positive_volume(self):
-        flipped = [(a, c, b) for a, b, c in BOX_FACES]
-        self.assertAlmostEqual(Q.centroid_of_closed_mesh(box(0, 0, 0, 1, 2, 3), flipped)[0], 6.0, places=12)
-
-    def test_a_tetrahedron_centroid_is_the_mean_of_its_vertices(self):
-        v = [[0, 0, 0], [4, 0, 0], [0, 4, 0], [0, 0, 4]]
-        volume, c = Q.centroid_of_closed_mesh(v, [(0, 2, 1), (0, 1, 3), (0, 3, 2), (1, 2, 3)])
-        self.assertAlmostEqual(volume, 4 ** 3 / 6, places=12)
-        for x in c:
-            self.assertAlmostEqual(x, 1.0, places=12)
-
-    def test_an_open_or_empty_mesh_is_refused(self):
-        with self.assertRaises(BadRequest):
-            Q.centroid_of_closed_mesh([[0, 0, 0], [1, 0, 0], [0, 1, 0]], [(0, 1, 2), (0, 2, 1)])
+    def test_centroid(self):
+        with self.subTest("a box has its volume and its centre at the middle"):
+            volume, c = Q.centroid_of_closed_mesh(box(1, 2, 3, 5, 4, 9), BOX_FACES)
+            self.assertAlmostEqual(volume, 4 * 2 * 6, places=12)
+            for got, want in zip(c, (3.0, 3.0, 6.0)):
+                self.assertAlmostEqual(got, want, places=12)
+        with self.subTest("the result does not depend on where the origin is"):
+            a = Q.centroid_of_closed_mesh(box(0, 0, 0, 2, 2, 2), BOX_FACES)
+            b = Q.centroid_of_closed_mesh(box(1000, -500, 70, 1002, -498, 72), BOX_FACES)
+            self.assertAlmostEqual(a[0], b[0], places=6)
+            for x, y in zip(b[1], (1001, -499, 71)):
+                self.assertAlmostEqual(x, y, places=6)
+        with self.subTest("inward winding gives the same positive volume"):
+            flipped = [(a, c, b) for a, b, c in BOX_FACES]
+            self.assertAlmostEqual(Q.centroid_of_closed_mesh(box(0, 0, 0, 1, 2, 3), flipped)[0], 6.0, places=12)
+        with self.subTest("a tetrahedron centroid is the mean of its vertices"):
+            v = [[0, 0, 0], [4, 0, 0], [0, 4, 0], [0, 0, 4]]
+            volume, c = Q.centroid_of_closed_mesh(v, [(0, 2, 1), (0, 1, 3), (0, 3, 2), (1, 2, 3)])
+            self.assertAlmostEqual(volume, 4 ** 3 / 6, places=12)
+            for x in c:
+                self.assertAlmostEqual(x, 1.0, places=12)
+        with self.subTest("an open or empty mesh is refused"):
+            with self.assertRaises(BadRequest):
+                Q.centroid_of_closed_mesh([[0, 0, 0], [1, 0, 0], [0, 1, 0]], [(0, 1, 2), (0, 2, 1)])
 
 
 class TakeOff(unittest.TestCase):
@@ -175,23 +172,23 @@ class ScratchMeasurementEqualsTheFullModel(unittest.TestCase):
         p.execute("model.import", {"format": "glb", "data": base64.b64encode(glb).decode(), "name": "copy.glb"})
         return p
 
-    def test_every_element_measures_the_same_alone_and_in_the_model(self):
-        from applications.SPADRA.project import all_ids
-        p = self.build()
-        matrices = p.model._model.world_transforms()
-        ids = all_ids(p.model, has_geometry=True)
-        self.assertGreaterEqual(len(ids), 12)
-        for oid in ids:
-            volume, area = Q._measure(p.model, p.model.get(oid), matrices[oid])
-            self.assertEqual(volume(), p.model.volume(oid, unit="m"), oid)
-            self.assertEqual(area(), p.model.surface_area(oid, unit="m"), oid)
-
-    def test_the_whole_model_take_off_is_unchanged_by_it(self):
-        p = self.build()
-        q = p.quantities(None, None)
-        for row in q["rows"]:
-            self.assertEqual(row["volume_m3"], p.model.volume(row["id"], unit="m"), row["name"])
-            self.assertEqual(row["surface_area_m2"], p.model.surface_area(row["id"], unit="m"), row["name"])
+    def test_scratch_measurement_equals_the_full_model(self):
+        with self.subTest("every element measures the same alone and in the model"):
+            from applications.SPADRA.project import all_ids
+            p = self.build()
+            matrices = p.model._model.world_transforms()
+            ids = all_ids(p.model, has_geometry=True)
+            self.assertGreaterEqual(len(ids), 12)
+            for oid in ids:
+                volume, area = Q._measure(p.model, p.model.get(oid), matrices[oid])
+                self.assertEqual(volume(), p.model.volume(oid, unit="m"), oid)
+                self.assertEqual(area(), p.model.surface_area(oid, unit="m"), oid)
+        with self.subTest("the whole model take off is unchanged by it"):
+            p = self.build()
+            q = p.quantities(None, None)
+            for row in q["rows"]:
+                self.assertEqual(row["volume_m3"], p.model.volume(row["id"], unit="m"), row["name"])
+                self.assertEqual(row["surface_area_m2"], p.model.surface_area(row["id"], unit="m"), row["name"])
 
     def test_it_falls_back_to_the_full_model_if_a_scratch_document_cannot_be_made(self):
         from unittest import mock

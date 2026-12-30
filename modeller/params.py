@@ -204,7 +204,9 @@ def _localizer(model: Model):
 
 
 def specs_for(model: Model, overrides: Mapping[str, Any] | None = None) -> tuple[dict[str, dict], list[dict]]:
-    """The SGEO specification table for the whole model: user parameters plus one hidden parameter per bound argument."""
+    """The SGEO specification table for the whole model: user parameters plus one hidden parameter per *different* formula. SGEO evaluates a bounded number of entries, and a part with forty holes
+    through one plate says the same thing forty times: arguments with the same formula share an entry, and one that only names a parameter reads that parameter. ``binding["node"]`` is the entry
+    each argument reads."""
     unit = model.unit
     loc = _localizer(model)
     table: dict[str, dict] = {}
@@ -229,12 +231,18 @@ def specs_for(model: Model, overrides: Mapping[str, Any] | None = None) -> tuple
             spec["description"] = p["description"][:4096]
         table[key] = spec
     binds = bindings(model)
+    shared: dict[tuple[str, str], str] = {}
     for b in binds:
         owner_chain_scope = _scope_map(model, b["owner"])
         spec = {"type": b["type"], "expression": loc(rewrite(b["expr"], owner_chain_scope))}
         if b["type"] == "position":                                   # a length that may point either way (where something starts, a component of an offset): SGEO lengths are sizes and
             spec = {"type": "number", "expression": "(%s) / (1 m)" % spec["expression"]}          # cannot be negative, so it is evaluated as its number of metres; the units are still checked
-        table[bind_name(b["owner"], b["arg"], b["index"])] = spec
+        named = model.d["params"].get(spec["expression"])
+        if named is not None and named["type"] == spec["type"] and spec["expression"] in table:
+            b["node"] = spec["expression"]
+            continue
+        b["node"] = shared.setdefault((spec["type"], spec["expression"]), bind_name(b["owner"], b["arg"], b["index"]))
+        table.setdefault(b["node"], spec)
     for key, p in model.d["params"].items():                         # a colour rule reads one computed number
         rule = p.get("rule") if p["type"] == "color" else None
         if rule:
@@ -271,7 +279,7 @@ def evaluate(model: Model, overrides: Mapping[str, Any] | None = None) -> Evalua
         v = si[key]
         ev.values[key] = list(map(lambda x: from_si(unit, "length", x), v)) if p["type"] == "vector" else (v if p["type"] == "boolean" else (int(v) if p["type"] == "integer" else from_si(unit, p["type"], v)))
     for b in binds:
-        v = si[bind_name(b["owner"], b["arg"], b["index"])]
+        v = si[b["node"]]
         t = "length" if b["type"] == "position" else b["type"]
         out = v if t == "boolean" else (int(round(v)) if t == "integer" else from_si(unit, t, v))
         ev.args[(b["owner"], b["arg"]) if b["index"] is None else (b["owner"], b["arg"], b["index"])] = out

@@ -52,6 +52,30 @@ def _req(a: dict, k: str):
     return a[k]
 
 
+def _name(a: dict, key: str, default: str) -> str:
+    """The name a request gives, or the default when it gives none."""
+    v = a.get(key)
+    if v is None or v == "":
+        return default
+    if not isinstance(v, str):
+        raise ModellerError("'%s' must be a text" % key, details={"parameter": key, "actual": type(v).__name__})
+    return v
+
+
+def _set_fields(entity: dict, a: dict, keys: tuple[str, ...]) -> None:
+    """Write the plain properties of an object or a body. They are saved with the model, so a value of another kind is refused here instead of being found on the next open."""
+    for k in keys:
+        if k not in a:
+            continue
+        v = a[k]
+        if k in ("visible", "locked"):
+            if not isinstance(v, bool):
+                raise ModellerError("'%s' is true or false" % k, details={"parameter": k, "actual": type(v).__name__})
+        elif not isinstance(v, str) and (v is not None or k in ("name", "category")):
+            raise ModellerError("'%s' must be a text" % k, details={"parameter": k, "actual": type(v).__name__})
+        entity[k] = v
+
+
 def _placement(a: dict) -> dict:
     """The object transform a creation request asks for: a ``position`` and ``rotation`` (degrees about x, y, z), or a construction-plane ``frame``
     {origin, u, n} (the plane's first axis and its normal): the shape is placed at ``origin`` with its x along ``u`` and its z along ``n``."""
@@ -109,7 +133,7 @@ def new_object(m: Model, a: dict, S: Session):
             t[key] = _vec(a, k)
     if "scale" in t and any(abs(x) < 1e-9 for x in t["scale"]):
         raise ModellerError("a scale cannot be zero")
-    oid = m.add_object(str(a.get("name") or "Object"), parent=a.get("parent"), transform=t, category=a.get("category") or "generic")
+    oid = m.add_object(_name(a, "name", "Object"), parent=a.get("parent"), transform=t, category=a.get("category") or "generic")
     return {"object": oid}
 
 
@@ -127,10 +151,10 @@ def create_primitive(m: Model, a: dict, S: Session):
     oid = a.get("object")
     if oid is None:
         t = _placement(a)
-        oid = m.add_object(str(a.get("name") or G.PRIMITIVES[kind]["label"]), parent=a.get("parent"), transform=t, category=a.get("category") or "generic")
+        oid = m.add_object(_name(a, "name", G.PRIMITIVES[kind]["label"]), parent=a.get("parent"), transform=t, category=a.get("category") or "generic")
     else:
         m.object(oid)
-    bid = m.add_body(oid, {"kind": kind, "args": args}, name=str(a.get("body_name") or G.PRIMITIVES[kind]["label"]))
+    bid = m.add_body(oid, {"kind": kind, "args": args}, name=_name(a, "body_name", G.PRIMITIVES[kind]["label"]))
     return {"object": oid, "body": bid}
 
 
@@ -148,8 +172,8 @@ def create_mesh(m: Model, a: dict, S: Session):
         if not isinstance(f, (list, tuple)) or any(not isinstance(k, int) or isinstance(k, bool) or not 0 <= k < len(verts) for k in f):
             raise ModellerError("face %d must list vertex numbers that exist" % i, details={"face": i})
         pm.face("f%d" % i, ["v%d" % k for k in f])
-    oid = a.get("object") or m.add_object(str(a.get("name") or "Mesh"), parent=a.get("parent"), transform=({"pos": _vec(a, "position")} if a.get("position") else None))
-    bid = m.add_body(oid, {"kind": "mesh", "mesh": pm.to_dict()}, name=str(a.get("body_name") or "Mesh"))
+    oid = a.get("object") or m.add_object(_name(a, "name", "Mesh"), parent=a.get("parent"), transform=({"pos": _vec(a, "position")} if a.get("position") else None))
+    bid = m.add_body(oid, {"kind": "mesh", "mesh": pm.to_dict()}, name=_name(a, "body_name", "Mesh"))
     return {"object": oid, "body": bid}
 
 
@@ -157,8 +181,8 @@ def create_mesh(m: Model, a: dict, S: Session):
 def create_profile_body(m: Model, a: dict, S: Session):
     profile = _req(a, "profile")
     C.profile_mesh(profile)                                                  # validates the rings and the plane
-    oid = a.get("object") or m.add_object(str(a.get("name") or "Extrusion"), parent=a.get("parent"), transform=({"pos": _vec(a, "position")} if a.get("position") else None))
-    bid = m.add_body(oid, {"kind": "profile", "profile": deepcopy(profile)}, name=str(a.get("body_name") or "Profile"))
+    oid = a.get("object") or m.add_object(_name(a, "name", "Extrusion"), parent=a.get("parent"), transform=({"pos": _vec(a, "position")} if a.get("position") else None))
+    bid = m.add_body(oid, {"kind": "profile", "profile": deepcopy(profile)}, name=_name(a, "body_name", "Profile"))
     out = {"object": oid, "body": bid}
     if a.get("extrude") is not None:
         out["modifier"] = m.add_modifier(bid, "extrude", {"distance": val(a["extrude"])}, name="Extrude")
@@ -169,8 +193,8 @@ def create_profile_body(m: Model, a: dict, S: Session):
 def create_loft(m: Model, a: dict, S: Session):
     secs = _req(a, "sections")
     C.loft(secs)                                                             # validates
-    oid = a.get("object") or m.add_object(str(a.get("name") or "Loft"), parent=a.get("parent"))
-    bid = m.add_body(oid, {"kind": "loft", "sections": deepcopy(secs), "args": _args_for(M.BASES["loft"]["args"], a.get("args"))}, name=str(a.get("body_name") or "Loft"))
+    oid = a.get("object") or m.add_object(_name(a, "name", "Loft"), parent=a.get("parent"))
+    bid = m.add_body(oid, {"kind": "loft", "sections": deepcopy(secs), "args": _args_for(M.BASES["loft"]["args"], a.get("args"))}, name=_name(a, "body_name", "Loft"))
     return {"object": oid, "body": bid}
 
 
@@ -178,9 +202,9 @@ def create_loft(m: Model, a: dict, S: Session):
 def create_sweep(m: Model, a: dict, S: Session):
     prof, path = _req(a, "profile"), _req(a, "path")
     C.sweep(prof, path)
-    oid = a.get("object") or m.add_object(str(a.get("name") or "Sweep"), parent=a.get("parent"))
+    oid = a.get("object") or m.add_object(_name(a, "name", "Sweep"), parent=a.get("parent"))
     bid = m.add_body(oid, {"kind": "sweep", "profile": deepcopy(prof), "path": deepcopy(path), "args": _args_for(M.BASES["sweep"]["args"], a.get("args"))},
-                     name=str(a.get("body_name") or "Sweep"))
+                     name=_name(a, "body_name", "Sweep"))
     return {"object": oid, "body": bid}
 
 
@@ -292,9 +316,7 @@ def define_material(m: Model, a: dict, S: Session):
 @op("set_object", "Edit object")
 def set_object(m: Model, a: dict, S: Session):
     o = m.object(_req(a, "object"))
-    for k in ("name", "category", "material", "visible", "locked", "group"):
-        if k in a:
-            o[k] = a[k]
+    _set_fields(o, a, ("name", "category", "material", "visible", "locked", "group"))
     if "parent" in a:
         par = a["parent"]
         if par is not None:
@@ -308,9 +330,7 @@ def set_object(m: Model, a: dict, S: Session):
 @op("set_body", "Edit body")
 def set_body(m: Model, a: dict, S: Session):
     b = m.body(_req(a, "body"))
-    for k in ("name", "visible", "material"):
-        if k in a:
-            b[k] = a[k]
+    _set_fields(b, a, ("name", "visible", "material"))
     return {"body": b["id"]}
 
 
@@ -547,7 +567,7 @@ def remove_void(m: Model, a: dict, S: Session):
 @op("set_model", "Edit model")
 def set_model(m: Model, a: dict, S: Session):
     if "name" in a:
-        m.d["name"] = str(a["name"])[:120]
+        m.d["name"] = _name(a, "name", "Model")[:120]
     if "tolerance" in a:
         t = finite(a["tolerance"], "tolerance")
         if not 1e-12 <= t <= 1.0:

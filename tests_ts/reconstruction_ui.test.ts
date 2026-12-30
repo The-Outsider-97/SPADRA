@@ -1,7 +1,7 @@
 // What the reconstruction and feature recovery dialogs say and send.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { bossText, holeText, lineage, metricLines, parseObj, parsePoints, featureTitle, nodesOf, sizeWord, stateStyle, withEdit, type FNode, type FReport } from "../src/client/recon_features_ui.js";
+import { bossText, fixedNote, holeText, lineage, metricLines, parseObj, parsePoints, featureTitle, nodesOf, sizeWord, stateStyle, withEdit, type FNode, type FReport } from "../src/client/recon_features_ui.js";
 import { featureAt, featureBodies, ROLE_COLOUR } from "../src/client/feature_view.js";
 import { featureParams, interferenceSummary, pairLine, readinessSummary, stageLine } from "../src/client/modeller_checks.js";
 import { frameCamera } from "../src/client/modeller_scene.js";
@@ -186,3 +186,10 @@ test("lineage follows a boss to its wall and its flat end plane, and says when a
     assert.equal(wallStateStyle("unresolved_end").label, "an end meets nothing");
   });
 }
+
+test("features that cannot follow the part are named, and nothing is said when all of them do", () => {
+  assert.equal(fixedNote([]), "");
+  assert.equal(fixedNote(undefined), "");
+  assert.match(fixedNote(["hole9"]), /: hole9 keeps its own fixed size and will not follow/);
+  assert.match(fixedNote(["a", "b", "c", "d", "e", "f", "g"]), /: a, b, c, d, e and 2 more keep their own fixed size/);
+});

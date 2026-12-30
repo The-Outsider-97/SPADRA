@@ -336,29 +336,35 @@ def triangulate_face(mesh: PolyMesh, fid: str) -> list[tuple[str, str, str]]:
     alive = list(range(n))
     tris: list[tuple[str, str, str]] = []
     guard = 0
+    # What is known about a corner: its neighbours when it was measured, its quality as an ear (None: not one), and the corner found inside it. Cutting an ear only ever takes corners
+    # away, so an ear stays an ear until a neighbour goes, and a corner with something inside it stays blocked until that something goes: only the rest is measured again.
+    known_ears: dict[int, tuple[int, int, float | None, int]] = {}
+    gone = [False] * n
     while len(alive) > 3 and guard < 4 * n * n:
         guard += 1
         best = None
         m = len(alive)
         for k in range(m):
             i0, i1, i2 = alive[k - 1], alive[k], alive[(k + 1) % m]
-            a, b, c = pts[i0], pts[i1], pts[i2]
-            ar = _area2(a, b, c)
-            if ar <= tol:
-                continue
-            ok = True
-            for j in alive:
-                if j in (i0, i1, i2):
-                    continue
-                if pts[j] in (a, b, c):                                                        # bridge duplicates share coordinates
-                    continue
-                if _in_triangle(pts[j], a, b, c, tol):
-                    ok = False
-                    break
-            if ok:
-                q = ar / max((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (b[0] - c[0]) ** 2 + (b[1] - c[1]) ** 2 + (c[0] - a[0]) ** 2 + (c[1] - a[1]) ** 2, 1e-300)
-                if best is None or q > best[0]:
-                    best = (q, k)
+            seen = known_ears.get(i1)
+            if seen is None or seen[0] != i0 or seen[1] != i2 or (seen[3] >= 0 and gone[seen[3]]):
+                a, b, c = pts[i0], pts[i1], pts[i2]
+                ar = _area2(a, b, c)
+                q, inside = None, -1
+                if ar > tol:
+                    for j in alive:
+                        if j in (i0, i1, i2):
+                            continue
+                        if pts[j] in (a, b, c):                                                # bridge duplicates share coordinates
+                            continue
+                        if _in_triangle(pts[j], a, b, c, tol):
+                            inside = j
+                            break
+                    else:
+                        q = ar / max((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (b[0] - c[0]) ** 2 + (b[1] - c[1]) ** 2 + (c[0] - a[0]) ** 2 + (c[1] - a[1]) ** 2, 1e-300)
+                seen = known_ears[i1] = (i0, i2, q, inside)
+            if seen[2] is not None and (best is None or seen[2] > best[0]):
+                best = (seen[2], k)
         if best is None:
             # only collinear/degenerate corners are left: drop one collinear corner (no area is lost) and continue
             drop = None
@@ -369,14 +375,14 @@ def triangulate_face(mesh: PolyMesh, fid: str) -> list[tuple[str, str, str]]:
                     break
             if drop is None:
                 raise ModellerError("face %s cannot be triangulated: its outline crosses itself" % fid, details={"face": fid})
-            del alive[drop]
+            gone[alive.pop(drop)] = True
             continue
         k = best[1]
         i0, i1, i2 = alive[k - 1], alive[k], alive[(k + 1) % len(alive)]
         t = (ids[i0], ids[i1], ids[i2])
         if len(set(t)) == 3:
             tris.append(t)
-        del alive[k]
+        gone[alive.pop(k)] = True
     if len(alive) == 3:
         t = tuple(ids[i] for i in alive)
         if len(set(t)) == 3 and abs(_area2(*(pts[i] for i in alive))) > tol:

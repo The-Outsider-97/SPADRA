@@ -1,3 +1,4 @@
-# SPADRA: needed only to build the desktop launcher (applications/tools/build/freeze_launcher.py), never to run SPADRA.
+# SPADRA: needed only to build a desktop launcher or installer (applications/tools/build/freeze_launcher.py, applications/tools/packager), never to run SPADRA.
 #     python -m pip install -r applications/SPADRA/requirements-build.txt
 pyinstaller>=6.0       # imported as PyInstaller
+pillow>=10.0           # imported as PIL: the icons applications/tools/packager makes; also in SLAI's pyproject.toml

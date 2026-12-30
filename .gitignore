@@ -222,3 +222,9 @@ __marimo__/
 # Private, separately licensed classification catalogs; never commit them.
 data/omniclass.local.json
 data/omniclass.private.json
+
+# The built client is part of this repository: SPADRA starts from it without Node.js, and a new built file that is left out stops it from starting.
+!/dist/
+
+# npm packages (npm ci)
+node_modules/

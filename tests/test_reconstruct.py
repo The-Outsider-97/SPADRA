@@ -47,54 +47,53 @@ def sdrw_project(fx: F.Fixture):
 
 
 class Lines(unittest.TestCase):
-    def test_01_collinear_pieces_merge_and_near_axis_lines_snap_to_the_axis(self):
-        out = R.merge_segments([((0, 10.0), (50, 10.4)), ((52, 10.2), (120, 9.9)), ((0, 40), (100, 40))])
-        horizontal = [s for s in out if s["theta"] == 0.0]
-        self.assertEqual(len(horizontal), 2)
-        self.assertEqual(sorted(round(s["length"]) for s in horizontal), [100, 120])
-        self.assertEqual(sorted(s["id"] for s in out), ["s0", "s1"])
-
-    def test_02_chained_dimensions_share_one_line_and_each_text_measures_its_own_span(self):
-        # one dimension line at y=100 from x=0 to x=300 with ticks at 0, 100, 300; two texts above it
-        line = seg("dl", (0, 100), (300, 100))
-        ticks = [seg(f"t{x}", (x - 6, 94), (x + 6, 106)) for x in (0, 100, 300)]
-        ext = [seg(f"e{x}", (x, 20), (x, 112)) for x in (0, 100, 300)]
-        segs = [line, *ticks, *ext]
-        texts = [{"id": "a", "text": "1000", "value": 1000.0, "bbox": [30, 78, 70, 92], "conf": 0.95, "rotation": 0},
-                 {"id": "b", "text": "2000", "value": 2000.0, "bbox": [180, 78, 220, 92], "conf": 0.95, "rotation": 0}]
-        dims = R.find_dimensions(segs, texts, 8.0)
-        got = sorted((d["text"], round(d["length_px"])) for d in dims)
-        self.assertEqual(got, [("1000", 100), ("2000", 200)])
-
-    def test_03_an_extension_line_crossing_another_dimension_line_is_not_a_closing_mark(self):
-        # the lower dimension line (y=200) is crossed by the extension line at x=100 that belongs to the upper dimension: only the end ticks close it
-        upper = seg("u", (0, 100), (100, 100))
-        lower = seg("l", (0, 200), (300, 200))
-        ticks = [seg("t0", (-6, 194), (6, 206)), seg("t300", (294, 194), (306, 206))]
-        ext = [seg("e0", (0, 20), (0, 212)), seg("e100", (100, 20), (100, 112)), seg("e300", (300, 20), (300, 212))]
-        text = [{"id": "x", "text": "3000", "value": 3000.0, "bbox": [130, 178, 170, 192], "conf": 0.9, "rotation": 0}]
-        dims = R.find_dimensions([upper, lower, *ticks, *ext], text, 8.0)
-        self.assertEqual([round(d["length_px"]) for d in dims], [300])
+    def test_lines(self):
+        with self.subTest("01 collinear pieces merge and near axis lines snap to the axis"):
+            out = R.merge_segments([((0, 10.0), (50, 10.4)), ((52, 10.2), (120, 9.9)), ((0, 40), (100, 40))])
+            horizontal = [s for s in out if s["theta"] == 0.0]
+            self.assertEqual(len(horizontal), 2)
+            self.assertEqual(sorted(round(s["length"]) for s in horizontal), [100, 120])
+            self.assertEqual(sorted(s["id"] for s in out), ["s0", "s1"])
+        with self.subTest("02 chained dimensions share one line and each text measures its own span"):
+            # one dimension line at y=100 from x=0 to x=300 with ticks at 0, 100, 300; two texts above it
+            line = seg("dl", (0, 100), (300, 100))
+            ticks = [seg(f"t{x}", (x - 6, 94), (x + 6, 106)) for x in (0, 100, 300)]
+            ext = [seg(f"e{x}", (x, 20), (x, 112)) for x in (0, 100, 300)]
+            segs = [line, *ticks, *ext]
+            texts = [{"id": "a", "text": "1000", "value": 1000.0, "bbox": [30, 78, 70, 92], "conf": 0.95, "rotation": 0},
+                     {"id": "b", "text": "2000", "value": 2000.0, "bbox": [180, 78, 220, 92], "conf": 0.95, "rotation": 0}]
+            dims = R.find_dimensions(segs, texts, 8.0)
+            got = sorted((d["text"], round(d["length_px"])) for d in dims)
+            self.assertEqual(got, [("1000", 100), ("2000", 200)])
+        with self.subTest("03 an extension line crossing another dimension line is not a closing mark"):
+            # the lower dimension line (y=200) is crossed by the extension line at x=100 that belongs to the upper dimension: only the end ticks close it
+            upper = seg("u", (0, 100), (100, 100))
+            lower = seg("l", (0, 200), (300, 200))
+            ticks = [seg("t0", (-6, 194), (6, 206)), seg("t300", (294, 194), (306, 206))]
+            ext = [seg("e0", (0, 20), (0, 212)), seg("e100", (100, 20), (100, 112)), seg("e300", (300, 20), (300, 212))]
+            text = [{"id": "x", "text": "3000", "value": 3000.0, "bbox": [130, 178, 170, 192], "conf": 0.9, "rotation": 0}]
+            dims = R.find_dimensions([upper, lower, *ticks, *ext], text, 8.0)
+            self.assertEqual([round(d["length_px"]) for d in dims], [300])
 
 
 class Calibration(unittest.TestCase):
     def dim(self, i, text, length, conf=0.95):
         return {"id": i, "text": text, "raw_value": float(text), "length_px": length, "ocr_conf": conf, "terminators": {"extension_lines": 2, "marks": 2}}
 
-    def test_04_scale_is_the_median_and_a_misread_dimension_is_an_outlier_not_a_vote(self):
-        dims = [self.dim("d0", "5200", 650.0), self.dim("d1", "4200", 525.0), self.dim("d2", "3000", 375.0), self.dim("d3", "9000", 375.0)]   # d3 is misread: 9000 on 375 px
-        cal = R.calibrate(dims, R.DEFAULTS)
-        self.assertAlmostEqual(cal["mm_per_unit"], 8.0, delta=0.01)
-        self.assertEqual(next(d for d in dims if d["id"] == "d3")["status"], "outlier")
-        self.assertIn("dimension.outlier", {d["code"] for d in cal["diagnostics"]})
-
-    def test_05_decimal_values_are_metres_unless_the_unit_is_given_and_no_dimension_means_no_scale(self):
-        d = [self.dim("d0", "5200", 650.0)]
-        d[0].update(text="5.20", raw_value=5.2)
-        self.assertAlmostEqual(R.calibrate(d, R.DEFAULTS)["mm_per_unit"], 8.0, delta=0.01)
-        none = R.calibrate([], R.DEFAULTS)
-        self.assertIsNone(none["mm_per_unit"])
-        self.assertEqual(none["diagnostics"][0]["code"], "scale.none")
+    def test_calibration_scale_dimension(self):
+        with self.subTest("04 scale is the median and a misread dimension is an outlier not a vote"):
+            dims = [self.dim("d0", "5200", 650.0), self.dim("d1", "4200", 525.0), self.dim("d2", "3000", 375.0), self.dim("d3", "9000", 375.0)]   # d3 is misread: 9000 on 375 px
+            cal = R.calibrate(dims, R.DEFAULTS)
+            self.assertAlmostEqual(cal["mm_per_unit"], 8.0, delta=0.01)
+            self.assertEqual(next(d for d in dims if d["id"] == "d3")["status"], "outlier")
+            self.assertIn("dimension.outlier", {d["code"] for d in cal["diagnostics"]})
+        with self.subTest("05 decimal values are metres unless the unit is given and no dimension means no scale"):
+            d = [self.dim("d0", "5200", 650.0)]
+            d[0].update(text="5.20", raw_value=5.2)
+            self.assertAlmostEqual(R.calibrate(d, R.DEFAULTS)["mm_per_unit"], 8.0, delta=0.01)
+            none = R.calibrate([], R.DEFAULTS)
+            self.assertIsNone(none["mm_per_unit"])
+            self.assertEqual(none["diagnostics"][0]["code"], "scale.none")
 
 
 class Alignment(unittest.TestCase):
@@ -108,33 +107,32 @@ class Alignment(unittest.TestCase):
         return {"id": i, "text": f"{value:g}", "raw_value": value, "value_mm": float(value), "axis": "x", "p": [p, 50.0], "q": [q, 50.0], "length_px": q - p, "status": "used", "ocr_conf": conf,
                 "confidence_pre": conf, "terminators": {"extension_lines": 2, "marks": 2}}
 
-    def test_06_a_dimension_to_the_faces_moves_the_centre_lines_to_the_printed_distance(self):
-        walls = self.walls()
-        # outer faces at x = 87.5 and 752.5 (centre lines 100 and 740, half thickness 12.5 px); the printed outer-to-outer value is 5400 mm, i.e. 675 px, not the drawn 665 px
-        d = self.dim("d0", 87.5, 752.5, 5400, 0.95)
-        al = R.align([d], walls, 8.0, R.DEFAULTS)
-        w0, w1 = walls[0], walls[1]
-        self.assertEqual(al["report"]["axes"]["x"]["status"], "well_constrained")
-        self.assertAlmostEqual((-w1["rho"] - -w0["rho"]) * 8.0, 5400 - 25 * 8.0, delta=0.01)       # centre to centre = printed value minus both half-thicknesses
-
-    def test_07_contradicting_dimensions_are_localised_and_the_least_trusted_is_dropped_and_reported(self):
-        walls = self.walls()
-        walls.append({**self.walls()[0], "id": "w3", "rho": -420.0})                                 # a third vertical line between them
-        good1 = self.dim("d0", 87.5, 427.5, 2700, 0.97)
-        good2 = self.dim("d1", 412.5, 752.5, 2700, 0.97)
-        total = self.dim("d2", 87.5, 752.5, 5500, 0.6)                                                # 2700 + 2700 + wall = 5425 or so: this one disagrees
-        al = R.align([good1, good2, total], walls, 8.0, R.DEFAULTS)
-        self.assertEqual(total["status"], "dropped")
-        self.assertEqual([x["dimension"] for x in al["report"]["dropped"]], ["d2"])
-        self.assertIn("dimension.conflict", {d["code"] for d in al["diagnostics"]})
-        self.assertNotEqual(good1["status"], "dropped")
-
-    def test_08_a_dimension_between_the_two_faces_of_one_wall_sets_its_thickness(self):
-        walls = self.walls()
-        d = self.dim("d0", 87.5, 112.5, 220, 0.95)                                                   # 25 px = 200 mm drawn, 220 mm printed
-        R.align([d], walls, 8.0, R.DEFAULTS)
-        self.assertEqual(d["status"], "thickness")
-        self.assertAlmostEqual(walls[0]["t"] * 8.0, 220.0, delta=0.001)
+    def test_alignment(self):
+        with self.subTest("06 a dimension to the faces moves the centre lines to the printed distance"):
+            walls = self.walls()
+            # outer faces at x = 87.5 and 752.5 (centre lines 100 and 740, half thickness 12.5 px); the printed outer-to-outer value is 5400 mm, i.e. 675 px, not the drawn 665 px
+            d = self.dim("d0", 87.5, 752.5, 5400, 0.95)
+            al = R.align([d], walls, 8.0, R.DEFAULTS)
+            w0, w1 = walls[0], walls[1]
+            self.assertEqual(al["report"]["axes"]["x"]["status"], "well_constrained")
+            self.assertAlmostEqual((-w1["rho"] - -w0["rho"]) * 8.0, 5400 - 25 * 8.0, delta=0.01)       # centre to centre = printed value minus both half-thicknesses
+        with self.subTest("07 contradicting dimensions are localised and the least trusted is dropped and reported"):
+            walls = self.walls()
+            walls.append({**self.walls()[0], "id": "w3", "rho": -420.0})                                 # a third vertical line between them
+            good1 = self.dim("d0", 87.5, 427.5, 2700, 0.97)
+            good2 = self.dim("d1", 412.5, 752.5, 2700, 0.97)
+            total = self.dim("d2", 87.5, 752.5, 5500, 0.6)                                                # 2700 + 2700 + wall = 5425 or so: this one disagrees
+            al = R.align([good1, good2, total], walls, 8.0, R.DEFAULTS)
+            self.assertEqual(total["status"], "dropped")
+            self.assertEqual([x["dimension"] for x in al["report"]["dropped"]], ["d2"])
+            self.assertIn("dimension.conflict", {d["code"] for d in al["diagnostics"]})
+            self.assertNotEqual(good1["status"], "dropped")
+        with self.subTest("08 a dimension between the two faces of one wall sets its thickness"):
+            walls = self.walls()
+            d = self.dim("d0", 87.5, 112.5, 220, 0.95)                                                   # 25 px = 200 mm drawn, 220 mm printed
+            R.align([d], walls, 8.0, R.DEFAULTS)
+            self.assertEqual(d["status"], "thickness")
+            self.assertAlmostEqual(walls[0]["t"] * 8.0, 220.0, delta=0.001)
 
 
 @unittest.skipUnless(PDF, "pdfplumber is not installed")

@@ -107,19 +107,19 @@ class Model:
 
     # ---------------------------------------------------------------------------------------------------------------- lookups
     def object(self, oid: str) -> dict:
-        o = self.d["objects"].get(oid)
+        o = self.d["objects"].get(oid) if isinstance(oid, str) else None
         if o is None:
             raise ModellerNotFound("there is no object %s" % oid)
         return o
 
     def body(self, bid: str) -> dict:
-        b = self.d["bodies"].get(bid)
+        b = self.d["bodies"].get(bid) if isinstance(bid, str) else None
         if b is None:
             raise ModellerNotFound("there is no body %s" % bid)
         return b
 
     def modifier(self, mid: str) -> dict:
-        m = self.d["modifiers"].get(mid)
+        m = self.d["modifiers"].get(mid) if isinstance(mid, str) else None
         if m is None:
             raise ModellerNotFound("there is no modifier %s" % mid)
         return m
@@ -229,8 +229,8 @@ def sanitize_name(name: str) -> str:
 
 def finite(v: Any, what: str) -> float:
     try:
-        x = float(v)
-    except (TypeError, ValueError):
+        x = float(None if isinstance(v, bool) else v)                  # a tick is not a size: True would otherwise count as 1
+    except (TypeError, ValueError, OverflowError):
         raise ModellerError("%s must be a number" % what)
     if not math.isfinite(x):
         raise ModellerError("%s must be finite" % what)

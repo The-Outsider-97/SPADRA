@@ -28,24 +28,64 @@ class Recovery(unittest.TestCase):
     def setUpClass(cls):
         cls.two = FX.prism(100, 60, 20, [(30, 30, 6, "through"), (70, 30, 5, "top:8")])
 
-    def test_through_and_blind_holes_are_recovered_with_their_measured_sizes(self):
-        _, r = run(self.two)
-        holes = sorted(r["candidate"]["holes"], key=lambda h: -h["radius"])
-        self.assertEqual([h["kind"] for h in holes], ["through", "blind"])
-        self.assertAlmostEqual(holes[0]["radius"], 6.0, delta=0.01)
-        self.assertAlmostEqual(holes[1]["radius"], 5.0, delta=0.01)
-        self.assertAlmostEqual(holes[1]["depth"], 8.0, delta=0.05)
-        self.assertAlmostEqual(r["candidate"]["base"]["height"], 20.0, delta=1e-6)
-        sc = RF.score_features(r["candidate"], self.two["truth"], r["tolerance"])
-        self.assertEqual((sc["recall"], sc["precision"], sc["fragmentation"], sc["false_merges"]), (1.0, 1.0, 0, 0))
-        self.assertEqual(r["candidate"]["state"], "candidate")
-
-    def test_the_result_does_not_depend_on_the_part_s_orientation_in_space(self):
-        for seed in (1, 2, 3):
-            fx = FX.rotated(self.two, seed)
+    def test_recovery(self):
+        with self.subTest("through and blind holes are recovered with their measured sizes"):
+            _, r = run(self.two)
+            holes = sorted(r["candidate"]["holes"], key=lambda h: -h["radius"])
+            self.assertEqual([h["kind"] for h in holes], ["through", "blind"])
+            self.assertAlmostEqual(holes[0]["radius"], 6.0, delta=0.01)
+            self.assertAlmostEqual(holes[1]["radius"], 5.0, delta=0.01)
+            self.assertAlmostEqual(holes[1]["depth"], 8.0, delta=0.05)
+            self.assertAlmostEqual(r["candidate"]["base"]["height"], 20.0, delta=1e-6)
+            sc = RF.score_features(r["candidate"], self.two["truth"], r["tolerance"])
+            self.assertEqual((sc["recall"], sc["precision"], sc["fragmentation"], sc["false_merges"]), (1.0, 1.0, 0, 0))
+            self.assertEqual(r["candidate"]["state"], "candidate")
+        with self.subTest("the result does not depend on the part s orientation in space"):
+            for seed in (1, 2, 3):
+                fx = FX.rotated(self.two, seed)
+                _, r = run(fx)
+                sc = RF.score_features(r["candidate"], fx["truth"], r["tolerance"])
+                self.assertEqual((sc["recall"], sc["precision"]), (1.0, 1.0), seed)
+        with self.subTest("coaxial blind holes from opposite faces are not merged into a through hole"):
+            fx = FX.prism(80, 50, 30, [(40, 25, 6, "top:10"), (40, 25, 6, "bottom:10")])
             _, r = run(fx)
+            self.assertEqual(len(r["cylinders"]), 1)                                                # one fitted surface ...
+            self.assertEqual([h["kind"] for h in r["candidate"]["holes"]], ["blind", "blind"])    # ... two holes: distance and a shared surface never merge them
+            self.assertTrue(r["not_merged"])
+            self.assertIn("alternatives", r["not_merged"][0])
             sc = RF.score_features(r["candidate"], fx["truth"], r["tolerance"])
-            self.assertEqual((sc["recall"], sc["precision"]), (1.0, 1.0), seed)
+            self.assertEqual((sc["recall"], sc["false_merges"], sc["fragmentation"]), (1.0, 0, 0))
+        with self.subTest("a wrong merge is counted when it happens"):
+            fx = FX.prism(80, 50, 30, [(40, 25, 6, "top:10"), (40, 25, 6, "bottom:10")])
+            _, r = run(fx)
+            merged = copy.deepcopy(r["candidate"])
+            merged["holes"] = [dict(merged["holes"][0], kind="through", depth=30.0, axial_range=[0.0, 30.0])]
+            sc = RF.score_features(merged, fx["truth"], r["tolerance"])
+            self.assertEqual(sc["false_merges"], 1)
+            self.assertEqual(sc["recall"], 0.0)
+        with self.subTest("fragmentation is counted when one hole is reported as two"):
+            _, r = run(self.two)
+            split = copy.deepcopy(r["candidate"])
+            h = next(x for x in split["holes"] if x["kind"] == "through")
+            a, b = dict(h, axial_range=[0.0, 10.0], kind="blind", depth=10.0), dict(h, axial_range=[10.0, 20.0], kind="blind", depth=10.0, id="x")
+            split["holes"] = [a, b] + [x for x in split["holes"] if x is not h]
+            sc = RF.score_features(split, self.two["truth"], r["tolerance"])
+            self.assertEqual(sc["fragmentation"], 1)
+        with self.subTest("a curved wall is reported unsupported with a measurement not invented"):
+            import trimesh
+            cyl = trimesh.creation.cylinder(radius=20, height=15, sections=128)
+            _, r = run({"vertices": cyl.vertices, "faces": cyl.faces, "truth": []})
+            self.assertIsNone(r["candidate"])
+            self.assertTrue(r["unsupported"])
+        with self.subTest("an internal cavity is not turned into a drilled hole"):
+            _, r = run(FX.prism(80, 50, 30, [(40, 25, 6, "mid:10:20")]))
+            self.assertEqual(r["candidate"]["holes"], [])
+            self.assertTrue(any("cavity" in u["reason"] for u in r["unsupported"]))
+        with self.subTest("a mesh with no extrusion axis yields no candidate"):
+            import trimesh
+            s = trimesh.creation.icosphere(subdivisions=3, radius=10)
+            _, r = run({"vertices": s.vertices, "faces": s.faces, "truth": []})
+            self.assertIsNone(r["candidate"])
 
     def test_the_same_seed_gives_the_same_report_and_the_report_records_the_seed(self):
         _, a = run(self.two, seed=7)
@@ -54,34 +94,6 @@ class Recovery(unittest.TestCase):
             r.pop("seconds")
         self.assertEqual(a, b)
         self.assertEqual(a["seed"], 7)
-
-    def test_coaxial_blind_holes_from_opposite_faces_are_not_merged_into_a_through_hole(self):
-        fx = FX.prism(80, 50, 30, [(40, 25, 6, "top:10"), (40, 25, 6, "bottom:10")])
-        _, r = run(fx)
-        self.assertEqual(len(r["cylinders"]), 1)                                                # one fitted surface ...
-        self.assertEqual([h["kind"] for h in r["candidate"]["holes"]], ["blind", "blind"])    # ... two holes: distance and a shared surface never merge them
-        self.assertTrue(r["not_merged"])
-        self.assertIn("alternatives", r["not_merged"][0])
-        sc = RF.score_features(r["candidate"], fx["truth"], r["tolerance"])
-        self.assertEqual((sc["recall"], sc["false_merges"], sc["fragmentation"]), (1.0, 0, 0))
-
-    def test_a_wrong_merge_is_counted_when_it_happens(self):
-        fx = FX.prism(80, 50, 30, [(40, 25, 6, "top:10"), (40, 25, 6, "bottom:10")])
-        _, r = run(fx)
-        merged = copy.deepcopy(r["candidate"])
-        merged["holes"] = [dict(merged["holes"][0], kind="through", depth=30.0, axial_range=[0.0, 30.0])]
-        sc = RF.score_features(merged, fx["truth"], r["tolerance"])
-        self.assertEqual(sc["false_merges"], 1)
-        self.assertEqual(sc["recall"], 0.0)
-
-    def test_fragmentation_is_counted_when_one_hole_is_reported_as_two(self):
-        _, r = run(self.two)
-        split = copy.deepcopy(r["candidate"])
-        h = next(x for x in split["holes"] if x["kind"] == "through")
-        a, b = dict(h, axial_range=[0.0, 10.0], kind="blind", depth=10.0), dict(h, axial_range=[10.0, 20.0], kind="blind", depth=10.0, id="x")
-        split["holes"] = [a, b] + [x for x in split["holes"] if x is not h]
-        sc = RF.score_features(split, self.two["truth"], r["tolerance"])
-        self.assertEqual(sc["fragmentation"], 1)
 
     def test_coplanar_regions_are_grouped_by_evidence_and_the_alternative_is_stated(self):
         _, r = run(FX.prism(120, 80, 15, [(20, 20, 4, "through"), (100, 60, 4, "through")]))
@@ -100,48 +112,29 @@ class Recovery(unittest.TestCase):
         a = [x for x in r2["associations"] if x["kind"] == "coplanar_regions"]
         self.assertTrue(a and a[0]["regions"] == 2 and a[0]["alternatives"])
 
-    def test_a_curved_wall_is_reported_unsupported_with_a_measurement_not_invented(self):
-        import trimesh
-        cyl = trimesh.creation.cylinder(radius=20, height=15, sections=128)
-        _, r = run({"vertices": cyl.vertices, "faces": cyl.faces, "truth": []})
-        self.assertIsNone(r["candidate"])
-        self.assertTrue(r["unsupported"])
-
-    def test_an_internal_cavity_is_not_turned_into_a_drilled_hole(self):
-        _, r = run(FX.prism(80, 50, 30, [(40, 25, 6, "mid:10:20")]))
-        self.assertEqual(r["candidate"]["holes"], [])
-        self.assertTrue(any("cavity" in u["reason"] for u in r["unsupported"]))
-
-    def test_a_mesh_with_no_extrusion_axis_yields_no_candidate(self):
-        import trimesh
-        s = trimesh.creation.icosphere(subdivisions=3, radius=10)
-        _, r = run({"vertices": s.vertices, "faces": s.faces, "truth": []})
-        self.assertIsNone(r["candidate"])
-
 
 class PointClouds(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.fx = FX.prism(100, 60, 20, [(30, 30, 6, "through"), (70, 30, 5, "top:8")])
 
-    def test_oriented_noisy_points_recover_the_same_features(self):
-        src, r = run(self.fx, points=True, noise=0.05, tolerance=0.3, seed=2)
-        sc = RF.score_features(r["candidate"], self.fx["truth"], r["tolerance"])
-        self.assertEqual((sc["recall"], sc["precision"]), (1.0, 1.0))
-        self.assertTrue(all(abs(c["rms"] - 0.05) < 0.01 for c in r["cylinders"]))             # the residual is the injected noise, as it should be
-
-    def test_unoriented_points_decide_polarity_by_the_prism_hypothesis_and_say_so(self):
-        _, r = run(self.fx, points=True, oriented=False, seed=2)
-        self.assertEqual(len(r["candidate"]["holes"]), 2)
-        self.assertTrue(all("prism hypothesis" in h["evidence"]["polarity_basis"] for h in r["candidate"]["holes"]))
-        self.assertFalse(r["input"]["normals_oriented"])
-
-    def test_points_without_normals_get_estimated_normals_and_report_it(self):
-        src = FX.to_source(self.fx, points=True, seed=2)
-        src.pop("normals")
-        r = RF.analyze(src)
-        self.assertIn("estimated", r["input"]["normals"])
-        self.assertEqual(len(r["candidate"]["holes"]), 2)
+    def test_point_clouds_points(self):
+        with self.subTest("oriented noisy points recover the same features"):
+            src, r = run(self.fx, points=True, noise=0.05, tolerance=0.3, seed=2)
+            sc = RF.score_features(r["candidate"], self.fx["truth"], r["tolerance"])
+            self.assertEqual((sc["recall"], sc["precision"]), (1.0, 1.0))
+            self.assertTrue(all(abs(c["rms"] - 0.05) < 0.01 for c in r["cylinders"]))             # the residual is the injected noise, as it should be
+        with self.subTest("unoriented points decide polarity by the prism hypothesis and say so"):
+            _, r = run(self.fx, points=True, oriented=False, seed=2)
+            self.assertEqual(len(r["candidate"]["holes"]), 2)
+            self.assertTrue(all("prism hypothesis" in h["evidence"]["polarity_basis"] for h in r["candidate"]["holes"]))
+            self.assertFalse(r["input"]["normals_oriented"])
+        with self.subTest("points without normals get estimated normals and report it"):
+            src = FX.to_source(self.fx, points=True, seed=2)
+            src.pop("normals")
+            r = RF.analyze(src)
+            self.assertIn("estimated", r["input"]["normals"])
+            self.assertEqual(len(r["candidate"]["holes"]), 2)
 
 
 class Inputs(unittest.TestCase):
@@ -150,30 +143,28 @@ class Inputs(unittest.TestCase):
             RF.analyze(source, **kw)
         return c.exception.details["issues"][0]
 
-    def test_non_finite_and_malformed_input_is_refused_with_the_row_named(self):
-        i = self.issue({"kind": "points", "points": [[0, 0, 0], [1, float("nan"), 0], [2, 2, 2]]})
-        self.assertEqual((i["code"], i["parameter"]), ("numeric.not_finite", "points[1]"))
-        self.assertEqual(self.issue({"kind": "points", "points": [[0, 0]]})["code"], "recon.input_shape")
-        self.assertEqual(self.issue({"kind": "mesh", "vertices": [[0, 0, 0], [1, 0, 0], [0, 1, 0]], "faces": [[0, 1, 5]]})["code"], "recon.face")
-        self.assertEqual(self.issue({"kind": "brep"})["code"], "recon.input_type")
-        self.assertEqual(self.issue({"kind": "points", "points": [[0, 0, 0], [1, 1, 1], [2, 2, 2]]}, tolerance=-1)["code"], "recon.tolerance")
-        self.assertEqual(self.issue({"kind": "points", "points": [[0, 0, 0], [1, 1, 1], [2, 2, 2]]}, unit="parsec")["code"], "recon.unit")
-        self.assertEqual(self.issue({"kind": "points", "points": [[1e13, 0, 0], [0, 0, 0], [1, 1, 1]]})["code"], "numeric.overflow")
-
-    def test_units_are_converted_not_assumed(self):
-        fx = FX.prism(100, 60, 20, [(30, 30, 6, "through")])
-        src = FX.to_source(fx)
-        r = RF.analyze(src, unit="mm", model_unit="cm")
-        self.assertAlmostEqual(r["candidate"]["base"]["height"], 2.0, places=5)
-        self.assertEqual(r["candidate"]["unit"], "cm")
-
-    def test_cancellation_stops_the_analysis(self):
-        with self.assertRaises(RF.Cancelled):
-            RF.analyze(FX.to_source(FX.prism(50, 50, 50, [])), cancel=lambda: True)
-
-    def test_the_time_budget_is_a_stated_limit_not_a_silent_one(self):
-        r = RF.analyze(FX.to_source(FX.prism(100, 60, 20, [(30, 30, 6, "through")])), time_budget=1e-9)
-        self.assertIn("time_budget", r["limits_hit"])
+    def test_inputs(self):
+        with self.subTest("non finite and malformed input is refused with the row named"):
+            i = self.issue({"kind": "points", "points": [[0, 0, 0], [1, float("nan"), 0], [2, 2, 2]]})
+            self.assertEqual((i["code"], i["parameter"]), ("numeric.not_finite", "points[1]"))
+            self.assertEqual(self.issue({"kind": "points", "points": [[0, 0]]})["code"], "recon.input_shape")
+            self.assertEqual(self.issue({"kind": "mesh", "vertices": [[0, 0, 0], [1, 0, 0], [0, 1, 0]], "faces": [[0, 1, 5]]})["code"], "recon.face")
+            self.assertEqual(self.issue({"kind": "brep"})["code"], "recon.input_type")
+            self.assertEqual(self.issue({"kind": "points", "points": [[0, 0, 0], [1, 1, 1], [2, 2, 2]]}, tolerance=-1)["code"], "recon.tolerance")
+            self.assertEqual(self.issue({"kind": "points", "points": [[0, 0, 0], [1, 1, 1], [2, 2, 2]]}, unit="parsec")["code"], "recon.unit")
+            self.assertEqual(self.issue({"kind": "points", "points": [[1e13, 0, 0], [0, 0, 0], [1, 1, 1]]})["code"], "numeric.overflow")
+        with self.subTest("units are converted not assumed"):
+            fx = FX.prism(100, 60, 20, [(30, 30, 6, "through")])
+            src = FX.to_source(fx)
+            r = RF.analyze(src, unit="mm", model_unit="cm")
+            self.assertAlmostEqual(r["candidate"]["base"]["height"], 2.0, places=5)
+            self.assertEqual(r["candidate"]["unit"], "cm")
+        with self.subTest("cancellation stops the analysis"):
+            with self.assertRaises(RF.Cancelled):
+                RF.analyze(FX.to_source(FX.prism(50, 50, 50, [])), cancel=lambda: True)
+        with self.subTest("the time budget is a stated limit not a silent one"):
+            r = RF.analyze(FX.to_source(FX.prism(100, 60, 20, [(30, 30, 6, "through")])), time_budget=1e-9)
+            self.assertIn("time_budget", r["limits_hit"])
 
 
 class Rebuild(unittest.TestCase):
@@ -182,48 +173,45 @@ class Rebuild(unittest.TestCase):
         cls.fx = FX.rotated(FX.prism(100, 60, 20, [(30, 30, 6, "through"), (70, 30, 5, "top:8")]), 5)
         cls.src, cls.r = run(cls.fx)
 
-    def test_the_rebuilt_part_is_validated_against_the_input_and_the_numbers_are_separate(self):
-        v = RA.validate(self.r["candidate"], self.src, unit="mm", model_unit="mm", tolerance=self.r["tolerance"])
-        self.assertTrue(v["passed"], v)
-        self.assertEqual(v["state"], "validated")
-        m = v["metrics"]
-        self.assertGreater(m["iou"], 0.99)
-        self.assertLess(m["chamfer"], self.r["tolerance"])
-        self.assertIn("hausdorff", m)
-        self.assertEqual(v["rebuilt"]["class"], "closed_solid")
-
-    def test_a_candidate_that_lost_a_hole_fails_validation_and_stays_a_candidate(self):
-        bad = copy.deepcopy(self.r["candidate"])
-        bad["holes"] = bad["holes"][:1]
-        v = RA.validate(bad, self.src, unit="mm", model_unit="mm", tolerance=self.r["tolerance"])
-        self.assertFalse(v["passed"])
-        self.assertEqual(v["state"], "candidate")
-        self.assertFalse(v["checks"]["explained"])                                              # the missing hole's walls are observed but not explained
-        self.assertGreater(v["metrics"]["directional_hausdorff_input"], 7.0)                  # by the hole's depth, 8 mm
-
-    def test_a_candidate_with_a_wrong_radius_fails_the_iou_or_distance_gate(self):
-        bad = copy.deepcopy(self.r["candidate"])
-        bad["holes"][0]["radius"] *= 1.3
-        v = RA.validate(bad, self.src, unit="mm", model_unit="mm", tolerance=self.r["tolerance"])
-        self.assertFalse(v["passed"])
-
-    def test_point_input_reports_iou_as_unavailable_not_as_passed(self):
-        src, r = run(self.fx, points=True, seed=2)
-        v = RA.validate(r["candidate"], src, unit="mm", model_unit="mm", tolerance=r["tolerance"])
-        self.assertIsNone(v["metrics"]["iou"])
-        self.assertIn("unavailable", v["metrics"]["iou_note"])
-        self.assertIsNone(v["checks"]["iou"])
-
-    def test_unrepresentable_candidates_are_refused_with_the_reason(self):
-        c = copy.deepcopy(self.r["candidate"])
-        for mutate, text in ((lambda d: d.__setitem__("unit", "m"), "unit"), (lambda d: d["base"].__setitem__("height", float("nan")), "base.height"),
-                             (lambda d: d["holes"][0].__setitem__("depth", 999.0), "deeper"), (lambda d: d["frame"].__setitem__("n", [0, 0, 1.0]), "frame"),
-                             (lambda d: d["holes"][0].__setitem__("radius", -1), "radius")):
-            bad = copy.deepcopy(c)
-            mutate(bad)
-            with self.assertRaises(ModellerError) as e:
-                RA.build(bad, "mm")
-            self.assertIn(text, str(e.exception) + str(getattr(e.exception, "details", "")))
+    def test_rebuild(self):
+        with self.subTest("the rebuilt part is validated against the input and the numbers are separate"):
+            v = RA.validate(self.r["candidate"], self.src, unit="mm", model_unit="mm", tolerance=self.r["tolerance"])
+            self.assertTrue(v["passed"], v)
+            self.assertEqual(v["state"], "validated")
+            m = v["metrics"]
+            self.assertGreater(m["iou"], 0.99)
+            self.assertLess(m["chamfer"], self.r["tolerance"])
+            self.assertIn("hausdorff", m)
+            self.assertEqual(v["rebuilt"]["class"], "closed_solid")
+        with self.subTest("a candidate that lost a hole fails validation and stays a candidate"):
+            bad = copy.deepcopy(self.r["candidate"])
+            bad["holes"] = bad["holes"][:1]
+            v = RA.validate(bad, self.src, unit="mm", model_unit="mm", tolerance=self.r["tolerance"])
+            self.assertFalse(v["passed"])
+            self.assertEqual(v["state"], "candidate")
+            self.assertFalse(v["checks"]["explained"])                                              # the missing hole's walls are observed but not explained
+            self.assertGreater(v["metrics"]["directional_hausdorff_input"], 7.0)                  # by the hole's depth, 8 mm
+        with self.subTest("a candidate with a wrong radius fails the iou or distance gate"):
+            bad = copy.deepcopy(self.r["candidate"])
+            bad["holes"][0]["radius"] *= 1.3
+            v = RA.validate(bad, self.src, unit="mm", model_unit="mm", tolerance=self.r["tolerance"])
+            self.assertFalse(v["passed"])
+        with self.subTest("point input reports iou as unavailable not as passed"):
+            src, r = run(self.fx, points=True, seed=2)
+            v = RA.validate(r["candidate"], src, unit="mm", model_unit="mm", tolerance=r["tolerance"])
+            self.assertIsNone(v["metrics"]["iou"])
+            self.assertIn("unavailable", v["metrics"]["iou_note"])
+            self.assertIsNone(v["checks"]["iou"])
+        with self.subTest("unrepresentable candidates are refused with the reason"):
+            c = copy.deepcopy(self.r["candidate"])
+            for mutate, text in ((lambda d: d.__setitem__("unit", "m"), "unit"), (lambda d: d["base"].__setitem__("height", float("nan")), "base.height"),
+                                 (lambda d: d["holes"][0].__setitem__("depth", 999.0), "deeper"), (lambda d: d["frame"].__setitem__("n", [0, 0, 1.0]), "frame"),
+                                 (lambda d: d["holes"][0].__setitem__("radius", -1), "radius")):
+                bad = copy.deepcopy(c)
+                mutate(bad)
+                with self.assertRaises(ModellerError) as e:
+                    RA.build(bad, "mm")
+                self.assertIn(text, str(e.exception) + str(getattr(e.exception, "details", "")))
 
 
 class Apply(unittest.TestCase):
@@ -232,47 +220,44 @@ class Apply(unittest.TestCase):
         cls.fx = FX.prism(100, 60, 20, [(30, 30, 6, "through"), (70, 30, 5, "top:8")])
         cls.src, cls.r = run(cls.fx)
 
-    def test_apply_is_one_undoable_step_that_makes_named_editable_parameters(self):
-        S = Session(Model("m", "mm"))
-        before = S.model.digest()
-        out = S.run("apply_reconstruction", {"candidate": self.r["candidate"]}, source="reconstruction")
-        self.assertEqual(out["revision"], 1)
-        keys = set(S.model.d["params"])
-        for want in ("BaseHeight", "Overshoot", "Hole1Radius", "Hole2Radius", "Hole2Depth"):
-            self.assertTrue(any(k.endswith(want) or k == want for k in keys), (want, keys))
-        self.assertEqual(S.model.d["provenance"][-1]["source"], "reconstruction")
-        S.undo_one()
-        self.assertEqual(S.model.digest(), before)
-
-    def test_a_recovered_dimension_is_edited_like_any_other_and_the_part_follows(self):
-        S, made = RA.build(self.r["candidate"], "mm")
-        v0, t0 = RA.body_triangles(S, made["body"])
-        vol0 = abs(float(np.einsum("ij,ij->i", v0[t0[:, 0]], np.cross(v0[t0[:, 1]], v0[t0[:, 2]])).sum() / 6))
-        key = next(k for k in S.model.d["params"] if k.endswith("BaseHeight"))
-        S.run("set_param", {"key": key, "value": 40.0})
-        v1, t1 = RA.body_triangles(S, made["body"])
-        vol1 = abs(float(np.einsum("ij,ij->i", v1[t1[:, 0]], np.cross(v1[t1[:, 1]], v1[t1[:, 2]])).sum() / 6))
-        self.assertGreater(vol1, vol0 * 1.9)
-
-    def test_a_refused_candidate_leaves_the_model_untouched(self):
-        S = Session(Model("m", "mm"))
-        before = S.model.digest()
-        bad = copy.deepcopy(self.r["candidate"])
-        bad["holes"][0]["radius"] = float("inf")
-        with self.assertRaises(ModellerError):
-            S.run("apply_reconstruction", {"candidate": bad})
-        self.assertEqual(S.model.digest(), before)
-        self.assertEqual(S.model.d["revision"], 0)
-
-    def test_a_stale_revision_is_a_conflict(self):
-        S = Session(Model("m", "mm"))
-        S.run("apply_reconstruction", {"candidate": self.r["candidate"]})
-        with self.assertRaises(ModellerConflict):
-            S.run("apply_reconstruction", {"candidate": self.r["candidate"]}, expected_revision=0)
-
-    def test_unit_mismatch_is_refused_not_converted(self):
-        with self.assertRaises(ModellerError):
-            Session(Model("m", "m")).run("apply_reconstruction", {"candidate": self.r["candidate"]})
+    def test_apply(self):
+        with self.subTest("apply is one undoable step that makes named editable parameters"):
+            S = Session(Model("m", "mm"))
+            before = S.model.digest()
+            out = S.run("apply_reconstruction", {"candidate": self.r["candidate"]}, source="reconstruction")
+            self.assertEqual(out["revision"], 1)
+            keys = set(S.model.d["params"])
+            for want in ("BaseHeight", "Overshoot", "Hole1Radius", "Hole2Radius", "Hole2Depth"):
+                self.assertTrue(any(k.endswith(want) or k == want for k in keys), (want, keys))
+            self.assertEqual(S.model.d["provenance"][-1]["source"], "reconstruction")
+            S.undo_one()
+            self.assertEqual(S.model.digest(), before)
+        with self.subTest("a recovered dimension is edited like any other and the part follows"):
+            S, made = RA.build(self.r["candidate"], "mm")
+            v0, t0 = RA.body_triangles(S, made["body"])
+            vol0 = abs(float(np.einsum("ij,ij->i", v0[t0[:, 0]], np.cross(v0[t0[:, 1]], v0[t0[:, 2]])).sum() / 6))
+            key = next(k for k in S.model.d["params"] if k.endswith("BaseHeight"))
+            S.run("set_param", {"key": key, "value": 40.0})
+            v1, t1 = RA.body_triangles(S, made["body"])
+            vol1 = abs(float(np.einsum("ij,ij->i", v1[t1[:, 0]], np.cross(v1[t1[:, 1]], v1[t1[:, 2]])).sum() / 6))
+            self.assertGreater(vol1, vol0 * 1.9)
+        with self.subTest("a refused candidate leaves the model untouched"):
+            S = Session(Model("m", "mm"))
+            before = S.model.digest()
+            bad = copy.deepcopy(self.r["candidate"])
+            bad["holes"][0]["radius"] = float("inf")
+            with self.assertRaises(ModellerError):
+                S.run("apply_reconstruction", {"candidate": bad})
+            self.assertEqual(S.model.digest(), before)
+            self.assertEqual(S.model.d["revision"], 0)
+        with self.subTest("a stale revision is a conflict"):
+            S = Session(Model("m", "mm"))
+            S.run("apply_reconstruction", {"candidate": self.r["candidate"]})
+            with self.assertRaises(ModellerConflict):
+                S.run("apply_reconstruction", {"candidate": self.r["candidate"]}, expected_revision=0)
+        with self.subTest("unit mismatch is refused not converted"):
+            with self.assertRaises(ModellerError):
+                Session(Model("m", "m")).run("apply_reconstruction", {"candidate": self.r["candidate"]})
 
 
 class Routes(ServerCase):
@@ -411,24 +396,27 @@ class NonConvex(unittest.TestCase):
                 self.assertTrue(v["passed"], (kind, rot, v["checks"]))
                 self.assertGreater(v["metrics"]["iou"], 0.999)
 
-    def test_a_convex_outline_is_still_read_as_convex_and_costs_no_extra_claim(self):
-        _, r = run(FX.prism(100, 60, 20, [(30, 30, 6, "through")]))
-        self.assertTrue(r["candidate"]["base"]["outline_method"].startswith("convex"))
-        self.assertEqual(len(r["candidate"]["base"]["outline"]), 4)
-
-    def test_the_bounding_hull_of_an_l_is_not_offered_as_the_part(self):
-        fx = FX.prism_outline(FX.non_convex_outline("L", 60, 50, 20, 20), 12, [])
-        _, r = run(fx)
-        self.assertGreater(len(r["candidate"]["base"]["outline"]), 4)                                    # the empty corner is not filled in
-
-    def test_a_rounded_corner_is_refused_with_the_reason_not_closed_by_a_guess(self):
-        import trimesh
-        from shapely.geometry import Polygon
-        m = trimesh.creation.extrude_polygon(Polygon([(0, 0), (60, 0), (60, 20), (20, 20), (20, 50), (0, 50)]).buffer(5).buffer(-5), 15)    # the reflex corner is filleted
-        _, r = run({"vertices": m.vertices, "faces": m.faces, "truth": []})
-        self.assertIsNone(r["candidate"])
-        why = " ".join(u["reason"] for u in r["unsupported"] if u["what"] == "footprint")
-        self.assertIn("no neighbouring wall at a corner", why)
+    def test_non_convex(self):
+        with self.subTest("a convex outline is still read as convex and costs no extra claim"):
+            _, r = run(FX.prism(100, 60, 20, [(30, 30, 6, "through")]))
+            self.assertTrue(r["candidate"]["base"]["outline_method"].startswith("convex"))
+            self.assertEqual(len(r["candidate"]["base"]["outline"]), 4)
+        with self.subTest("the bounding hull of an l is not offered as the part"):
+            fx = FX.prism_outline(FX.non_convex_outline("L", 60, 50, 20, 20), 12, [])
+            _, r = run(fx)
+            self.assertGreater(len(r["candidate"]["base"]["outline"]), 4)                                    # the empty corner is not filled in
+        with self.subTest("a rounded corner is refused with the reason not closed by a guess"):
+            import trimesh
+            from shapely.geometry import Polygon
+            m = trimesh.creation.extrude_polygon(Polygon([(0, 0), (60, 0), (60, 20), (20, 20), (20, 50), (0, 50)]).buffer(5).buffer(-5), 15)    # the reflex corner is filleted
+            _, r = run({"vertices": m.vertices, "faces": m.faces, "truth": []})
+            self.assertIsNone(r["candidate"])
+            why = " ".join(u["reason"] for u in r["unsupported"] if u["what"] == "footprint")
+            self.assertIn("no neighbouring wall at a corner", why)
+        with self.subTest("the outline is checked against a simple polygon rule"):
+            self.assertTrue(RF._segments_cross((0, 0), (2, 2), (0, 2), (2, 0)))
+            self.assertFalse(RF._segments_cross((0, 0), (1, 0), (2, 0), (3, 0)))
+            self.assertFalse(RF._segments_cross((0, 0), (1, 1), (1, 1), (2, 0)))                              # sharing an end is a corner, not a crossing
 
     def test_a_stray_patch_is_ignored_but_a_real_edge_too_short_to_read_makes_the_outline_refuse(self):
         u, v = np.array([1.0, 0.0, 0.0]), np.array([0.0, 1.0, 0.0])
@@ -462,11 +450,6 @@ class NonConvex(unittest.TestCase):
         self.assertIsNone(poly)
         self.assertIn("neighbouring wall", why)
 
-    def test_the_outline_is_checked_against_a_simple_polygon_rule(self):
-        self.assertTrue(RF._segments_cross((0, 0), (2, 2), (0, 2), (2, 0)))
-        self.assertFalse(RF._segments_cross((0, 0), (1, 0), (2, 0), (3, 0)))
-        self.assertFalse(RF._segments_cross((0, 0), (1, 1), (1, 1), (2, 0)))                              # sharing an end is a corner, not a crossing
-
 
 def _three_bosses_part(heights, bottom=True):
     bs = [(20, 25, 6, ("bottom:%.2f" if bottom else "top:%.2f") % heights[0]), (55, 25, 6, ("bottom:%.2f" if bottom else "top:%.2f") % heights[1]), (90, 25, 6, ("bottom:%.2f" if bottom else "top:%.2f") % heights[2])]
@@ -493,50 +476,47 @@ class Bosses(unittest.TestCase):
                 v = RA.validate(c, src, unit="mm", model_unit="mm", tolerance=r["tolerance"])
                 self.assertTrue(v["passed"], (side, rot, v["checks"]))
 
-    def test_bosses_of_nearly_equal_height_share_one_end_plane_and_are_still_three_bosses(self):
-        fx = _three_bosses_part([10.10, 11.84, 12.04])                                                     # 11.84 and 12.04 are within the tolerance of each other
-        src, r = run(fx)
-        self.assertEqual(len(r["candidate"]["bosses"]), 3, r["unsupported"])
-        self.assertTrue(RA.validate(r["candidate"], src, unit="mm", model_unit="mm", tolerance=r["tolerance"])["passed"])
-
-    def test_a_boss_can_be_read_from_unoriented_points_when_it_leaves_the_cap(self):
-        fx = FX.prism(90, 60, 15, [], bosses=[(45, 30, 8, "top:11")])
-        src, r = run(fx, points=True, oriented=False, noise=0.02, tolerance=0.3)
-        self.assertEqual(len(r["candidate"]["bosses"]), 1, r["unsupported"])
-        self.assertEqual(r["candidate"]["holes"], [])                                                       # it is not mistaken for a hole
-
-    def test_a_domed_end_is_refused_because_the_height_is_not_determined(self):
-        import trimesh
-        m = trimesh.boolean.union([FX._box(0, 0, 80, 50, 15), FX._cyl(8, 14, 20, 60, 25)], engine="manifold")
-        cap = trimesh.creation.icosphere(subdivisions=3, radius=8)
-        cap.apply_translation([60, 25, 20])
-        m = trimesh.boolean.union([m, cap], engine="manifold")
-        src, r = run({"vertices": m.vertices, "faces": m.faces, "truth": []})
-        self.assertEqual(r["candidate"]["bosses"], [])
-        self.assertTrue(any("no flat end plane" in u["reason"] for u in r["unsupported"]))
-        self.assertFalse(RA.validate(r["candidate"], src, unit="mm", model_unit="mm", tolerance=r["tolerance"])["passed"])    # and so it is never validated
-
-    def test_a_boss_applied_to_a_model_is_parametric_and_one_undoable_step(self):
-        fx = FX.prism(90, 60, 15, [], bosses=[(45, 30, 8, "top:11")])
-        _, r = run(fx)
-        S = Session(Model("m", "mm"))
-        res = S.run("apply_reconstruction", {"candidate": r["candidate"], "verdict": RA.Verdict("validated", validated=True)}, source="reconstruction")["result"]
-        self.assertEqual(len(res["bosses"]), 1)
-        self.assertTrue({"Boss1Radius", "Boss1Height"} <= {k.split(".")[-1] for k in S.model.d["params"]})
-        v0 = S.state.reports[res["body"]]["volume"]
-        key = next(k for k in S.model.d["params"] if k.endswith("Boss1Height"))
-        S.run("set_param", {"key": key, "value": 20.0})
-        self.assertGreater(S.state.reports[res["body"]]["volume"], v0)                                     # the boss follows its parameter
-        self.assertAlmostEqual(S.state.reports[res["body"]]["volume"] - v0, math.pi * 64 * 9.0, delta=40.0)
-
-    def test_a_malformed_boss_is_refused_with_its_name(self):
-        _, r = run(FX.prism(90, 60, 15, [], bosses=[(45, 30, 8, "top:11")]))
-        for key, bad in (("height", -1.0), ("radius", float("nan")), ("from", "side"), ("center", [1.0])):
-            c = copy.deepcopy(r["candidate"])
-            c["bosses"][0][key] = bad
-            with self.assertRaises(ModellerError) as cm:
-                RA.check_candidate(c, "mm")
-            self.assertIn("bosses[0]", str(cm.exception.details.get("parameter")), key)
+    def test_bosses(self):
+        with self.subTest("bosses of nearly equal height share one end plane and are still three bosses"):
+            fx = _three_bosses_part([10.10, 11.84, 12.04])                                                     # 11.84 and 12.04 are within the tolerance of each other
+            src, r = run(fx)
+            self.assertEqual(len(r["candidate"]["bosses"]), 3, r["unsupported"])
+            self.assertTrue(RA.validate(r["candidate"], src, unit="mm", model_unit="mm", tolerance=r["tolerance"])["passed"])
+        with self.subTest("a boss can be read from unoriented points when it leaves the cap"):
+            fx = FX.prism(90, 60, 15, [], bosses=[(45, 30, 8, "top:11")])
+            src, r = run(fx, points=True, oriented=False, noise=0.02, tolerance=0.3)
+            self.assertEqual(len(r["candidate"]["bosses"]), 1, r["unsupported"])
+            self.assertEqual(r["candidate"]["holes"], [])                                                       # it is not mistaken for a hole
+        with self.subTest("a domed end is refused because the height is not determined"):
+            import trimesh
+            m = trimesh.boolean.union([FX._box(0, 0, 80, 50, 15), FX._cyl(8, 14, 20, 60, 25)], engine="manifold")
+            cap = trimesh.creation.icosphere(subdivisions=3, radius=8)
+            cap.apply_translation([60, 25, 20])
+            m = trimesh.boolean.union([m, cap], engine="manifold")
+            src, r = run({"vertices": m.vertices, "faces": m.faces, "truth": []})
+            self.assertEqual(r["candidate"]["bosses"], [])
+            self.assertTrue(any("no flat end plane" in u["reason"] for u in r["unsupported"]))
+            self.assertFalse(RA.validate(r["candidate"], src, unit="mm", model_unit="mm", tolerance=r["tolerance"])["passed"])    # and so it is never validated
+        with self.subTest("a boss applied to a model is parametric and one undoable step"):
+            fx = FX.prism(90, 60, 15, [], bosses=[(45, 30, 8, "top:11")])
+            _, r = run(fx)
+            S = Session(Model("m", "mm"))
+            res = S.run("apply_reconstruction", {"candidate": r["candidate"], "verdict": RA.Verdict("validated", validated=True)}, source="reconstruction")["result"]
+            self.assertEqual(len(res["bosses"]), 1)
+            self.assertTrue({"Boss1Radius", "Boss1Height"} <= {k.split(".")[-1] for k in S.model.d["params"]})
+            v0 = S.state.reports[res["body"]]["volume"]
+            key = next(k for k in S.model.d["params"] if k.endswith("Boss1Height"))
+            S.run("set_param", {"key": key, "value": 20.0})
+            self.assertGreater(S.state.reports[res["body"]]["volume"], v0)                                     # the boss follows its parameter
+            self.assertAlmostEqual(S.state.reports[res["body"]]["volume"] - v0, math.pi * 64 * 9.0, delta=40.0)
+        with self.subTest("a malformed boss is refused with its name"):
+            _, r = run(FX.prism(90, 60, 15, [], bosses=[(45, 30, 8, "top:11")]))
+            for key, bad in (("height", -1.0), ("radius", float("nan")), ("from", "side"), ("center", [1.0])):
+                c = copy.deepcopy(r["candidate"])
+                c["bosses"][0][key] = bad
+                with self.assertRaises(ModellerError) as cm:
+                    RA.check_candidate(c, "mm")
+                self.assertIn("bosses[0]", str(cm.exception.details.get("parameter")), key)
 
 
 class BossRoutes(ServerCase):

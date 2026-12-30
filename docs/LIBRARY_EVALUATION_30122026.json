@@ -1,0 +1,1166 @@
+{
+ "schema": "spadra.library-evaluation/1",
+ "library": "https://github.com/FreeCAD/FreeCAD-library",
+ "commit": "398e28462638aa1ce4d234d187b169a271d557bf",
+ "seed": 777,
+ "pairs": 2401,
+ "drawn": 40,
+ "outcomes": {
+  "validated": 29,
+  "candidate": 8,
+  "nothing": 3,
+  "refused": 0
+ },
+ "radii_all": {
+  "parts": 39,
+  "true": 100,
+  "found": 64,
+  "precision": 0.828125,
+  "recall": 0.54
+ },
+ "radii_validated": {
+  "parts": 29,
+  "true": 41,
+  "found": 42,
+  "precision": 1.0,
+  "recall": 1.0
+ },
+ "validated_without_agreement": [],
+ "rows": [
+  {
+   "input": "Mechanical Parts/Fasteners/Bolt Clearance Hole Cylinders/Unified/Close/U_5s8/U_5s8CloseMax",
+   "triangles": 200,
+   "outcome": "validated",
+   "reader": "tree",
+   "tolerance": 0.05626288643581806,
+   "seconds": 2.5,
+   "true_radii": [
+    8.4201
+   ],
+   "found_radii": [
+    8.420099932338971
+   ],
+   "right": 1,
+   "seen": 1,
+   "metrics": {
+    "iou": 0.9999999758129391,
+    "chamfer": 0.027888479936425795,
+    "hausdorff": 0.10784998258601301,
+    "chamfer_p95": 0.05464766872681616
+   },
+   "failed_gates": [],
+   "unsupported": [],
+   "limits": []
+  },
+  {
+   "input": "Mechanical Parts/Fasteners/Bolt Clearance Hole Cylinders/Unified/Close/U_1/U_1CloseMax",
+   "triangles": 212,
+   "outcome": "validated",
+   "reader": "tree",
+   "tolerance": 0.08038838019213446,
+   "seconds": 2.3,
+   "true_radii": [
+    13.1953
+   ],
+   "found_radii": [
+    13.195299954970583
+   ],
+   "right": 1,
+   "seen": 1,
+   "metrics": {
+    "iou": 0.9999999871609975,
+    "chamfer": 0.03804867002613395,
+    "hausdorff": 0.14460435945030495,
+    "chamfer_p95": 0.07463361470650011
+   },
+   "failed_gates": [],
+   "unsupported": [],
+   "limits": []
+  },
+  {
+   "input": "Mechanical Parts/Fasteners/Bolt Clearance Hole Cylinders/Metric/Close/M4/M4CloseMean",
+   "triangles": 144,
+   "outcome": "validated",
+   "reader": "tree",
+   "tolerance": 0.032429402641470303,
+   "seconds": 2.3,
+   "true_radii": [
+    2.18
+   ],
+   "found_radii": [
+    2.1800000239042943
+   ],
+   "right": 1,
+   "seen": 1,
+   "metrics": {
+    "iou": 0.9999999995802348,
+    "chamfer": 0.012063935208897307,
+    "hausdorff": 0.04718077128989898,
+    "chamfer_p95": 0.023583702326332993
+   },
+   "failed_gates": [],
+   "unsupported": [],
+   "limits": []
+  },
+  {
+   "input": "Mechanical Parts/Fasteners/Bolt Clearance Hole Cylinders/Metric/Close/M16/M16CloseMin",
+   "triangles": 200,
+   "outcome": "validated",
+   "reader": "tree",
+   "tolerance": 0.056645496244575336,
+   "seconds": 2.4,
+   "true_radii": [
+    8.5
+   ],
+   "found_radii": [
+    8.499999946092878
+   ],
+   "right": 1,
+   "seen": 1,
+   "metrics": {
+    "iou": 0.9999999803230816,
+    "chamfer": 0.027994955154803464,
+    "hausdorff": 0.10558957313320669,
+    "chamfer_p95": 0.054725460912773284
+   },
+   "failed_gates": [],
+   "unsupported": [],
+   "limits": []
+  },
+  {
+   "input": "Mechanical Parts/Fasteners/Washers/Metric/ISO7093DIN9021_M3.5FlatWasher",
+   "triangles": 388,
+   "outcome": "validated",
+   "reader": "tree",
+   "tolerance": 0.031153811967017678,
+   "seconds": 2.4,
+   "true_radii": [
+    1.85,
+    5.5
+   ],
+   "found_radii": [
+    1.8499999951764756,
+    5.500000012391862
+   ],
+   "right": 2,
+   "seen": 2,
+   "metrics": {
+    "iou": 0.999999964013572,
+    "chamfer": 0.01133058038956419,
+    "hausdorff": 0.04300683799593437,
+    "chamfer_p95": 0.022106632200819928
+   },
+   "failed_gates": [],
+   "unsupported": [],
+   "limits": []
+  },
+  {
+   "input": "Mechanical Parts/Fasteners/Bolt Clearance Hole Cylinders/Metric/Close/M64/M64CloseMax",
+   "triangles": 228,
+   "outcome": "validated",
+   "reader": "tree",
+   "tolerance": 0.18977351433874937,
+   "seconds": 2.2,
+   "true_radii": [
+    33.15
+   ],
+   "found_radii": [
+    33.15000037113101
+   ],
+   "right": 1,
+   "seen": 1,
+   "metrics": {
+    "iou": 0.9999999999038462,
+    "chamfer": 0.07895956916943674,
+    "hausdorff": 0.29743156527682957,
+    "chamfer_p95": 0.1543295504179026
+   },
+   "failed_gates": [],
+   "unsupported": [],
+   "limits": []
+  },
+  {
+   "input": "Mechanical Parts/Fasteners/Bolts & Screws/Metric/ISO4762 Hexagon socket head cap screws/Screw M20x180 ISO4762 8,8 A2K",
+   "triangles": 1716,
+   "outcome": "candidate",
+   "reader": "tree",
+   "tolerance": 0.40890096600521747,
+   "seconds": 30.1,
+   "true_radii": [
+    10.0,
+    15.0
+   ],
+   "found_radii": [
+    0.03230406414029225,
+    9.87268955014054,
+    13.060365367301618,
+    15.000000317829628
+   ],
+   "right": 2,
+   "seen": 2,
+   "metrics": {
+    "iou": null,
+    "chamfer": null,
+    "hausdorff": null,
+    "chamfer_p95": null
+   },
+   "failed_gates": [],
+   "unsupported": [
+    "the limit of 60 operations was reached",
+    "the limit of 60 operations was reached",
+    "the limit of 60 operations was reached"
+   ],
+   "limits": [
+    "operations"
+   ]
+  },
+  {
+   "input": "Mechanical Parts/Fasteners/Bolt Clearance Hole Cylinders/Metric/Close/M24/M24CloseMin",
+   "triangles": 212,
+   "outcome": "validated",
+   "reader": "tree",
+   "tolerance": 0.07675642034667748,
+   "seconds": 2.3,
+   "true_radii": [
+    12.5
+   ],
+   "found_radii": [
+    12.500000023546091
+   ],
+   "right": 1,
+   "seen": 1,
+   "metrics": {
+    "iou": 0.9999999995197103,
+    "chamfer": 0.03672512107126183,
+    "hausdorff": 0.1443198939077435,
+    "chamfer_p95": 0.07163235263447612
+   },
+   "failed_gates": [],
+   "unsupported": [],
+   "limits": []
+  },
+  {
+   "input": "Mechanical Parts/Fasteners/Bolt Clearance Hole Cylinders/Unified/Normal/U_1_1s4/U_1_1s4NormalMean",
+   "triangles": 220,
+   "outcome": "validated",
+   "reader": "tree",
+   "tolerance": 0.1016578823205537,
+   "seconds": 2.2,
+   "true_radii": [
+    17.1704
+   ],
+   "found_radii": [
+    17.17040005614074
+   ],
+   "right": 1,
+   "seen": 1,
+   "metrics": {
+    "iou": 0.9999999997905773,
+    "chamfer": 0.04655344406498718,
+    "hausdorff": 0.18078897259723173,
+    "chamfer_p95": 0.09106614879094313
+   },
+   "failed_gates": [],
+   "unsupported": [],
+   "limits": []
+  },
+  {
+   "input": "Mechanical Parts/Profiles EN/EN10219 Rectangular Hollow Sections/Rectangular hollow section 500x300x10 EN10219 S235JRH",
+   "triangles": 544,
+   "outcome": "validated",
+   "reader": "tree",
+   "tolerance": 1.1704699910719627,
+   "seconds": 4.1,
+   "true_radii": [
+    10.0,
+    15.0
+   ],
+   "found_radii": [
+    10.000026520996055,
+    15.000025848205114
+   ],
+   "right": 2,
+   "seen": 2,
+   "metrics": {
+    "iou": 0.9999999126194884,
+    "chamfer": 0.33965800591996975,
+    "hausdorff": 1.3617769795257704,
+    "chamfer_p95": 0.663652639556471
+   },
+   "failed_gates": [],
+   "unsupported": [],
+   "limits": []
+  },
+  {
+   "input": "Mechanical Parts/Profiles EN/EN10058 Flat steel bars/Flat Bar 120x6 EN10058 S235JR",
+   "triangles": 12,
+   "outcome": "validated",
+   "reader": "plate",
+   "tolerance": 0.2602767757599591,
+   "seconds": 2.0,
+   "true_radii": [],
+   "found_radii": [],
+   "right": 0,
+   "seen": 0,
+   "metrics": {
+    "iou": 0.9999999999999992,
+    "chamfer": 0.09364001263368102,
+    "hausdorff": 0.3648842953762987,
+    "chamfer_p95": 0.1827781896651656
+   },
+   "failed_gates": [],
+   "unsupported": [],
+   "limits": []
+  },
+  {
+   "input": "Mechanical Parts/Fasteners/Bolt Clearance Hole Cylinders/Unified/Normal/U_Number_3/U_Number_3NormalMean",
+   "triangles": 128,
+   "outcome": "validated",
+   "reader": "tree",
+   "tolerance": 0.031190396936778105,
+   "seconds": 2.2,
+   "true_radii": [
+    1.5113
+   ],
+   "found_radii": [
+    1.5113000118625508
+   ],
+   "right": 1,
+   "seen": 1,
+   "metrics": {
+    "iou": 0.9999999929351198,
+    "chamfer": 0.009862030924488781,
+    "hausdorff": 0.03999341359949448,
+    "chamfer_p95": 0.019356026725054876
+   },
+   "failed_gates": [],
+   "unsupported": [],
+   "limits": []
+  },
+  {
+   "input": "Mechanical Parts/Fasteners/Bolts & Screws/Metric/ISO4762 Hexagon socket head cap screws/Screw M30x180 ISO4762 8,8 A2K",
+   "triangles": 2112,
+   "outcome": "candidate",
+   "reader": "tree",
+   "tolerance": 0.43885186029582135,
+   "seconds": 55.9,
+   "true_radii": [
+    15.0,
+    22.5
+   ],
+   "found_radii": [
+    0.032304107554277504,
+    12.78830818141647,
+    16.44112289206841,
+    16.917364634464295,
+    22.499999860926625
+   ],
+   "right": 1,
+   "seen": 1,
+   "metrics": {
+    "iou": null,
+    "chamfer": null,
+    "hausdorff": null,
+    "chamfer_p95": null
+   },
+   "failed_gates": [],
+   "unsupported": [
+    "the limit of 60 operations was reached",
+    "the limit of 60 operations was reached",
+    "the limit of 60 operations was reached"
+   ],
+   "limits": [
+    "operations"
+   ]
+  },
+  {
+   "input": "Mechanical Parts/Fasteners/Shaft Couplers & Dowel Pins/ShaftCoupler_4mm_to_3mm_setscrew_M3",
+   "triangles": 718,
+   "outcome": "candidate",
+   "reader": "tree",
+   "tolerance": 0.02622047231671285,
+   "seconds": 18.8,
+   "true_radii": [
+    1.5,
+    2.0,
+    3.0
+   ],
+   "found_radii": [
+    1.5071854018352497,
+    2.59733289772621,
+    3.082239586202967,
+    3.151554424239119,
+    3.1885096256539813,
+    3.2635355646525617
+   ],
+   "right": 1,
+   "seen": 1,
+   "metrics": {
+    "iou": null,
+    "chamfer": null,
+    "hausdorff": null,
+    "chamfer_p95": null
+   },
+   "failed_gates": [],
+   "unsupported": [
+    "the best single extrusion or revolution explains only 17% of it",
+    "the best single extrusion or revolution explains only 40% of it",
+    "the limit of 60 operations was reached"
+   ],
+   "limits": [
+    "operations"
+   ]
+  },
+  {
+   "input": "Mechanical Parts/Profiles EN/EN10058 Flat steel bars/Flat Bar 45x20 EN10058 S235JR",
+   "triangles": 12,
+   "outcome": "validated",
+   "reader": "plate",
+   "tolerance": 0.14035668847618205,
+   "seconds": 2.2,
+   "true_radii": [],
+   "found_radii": [],
+   "right": 0,
+   "seen": 0,
+   "metrics": {
+    "iou": 1.0,
+    "chamfer": 0.0718625989323263,
+    "hausdorff": 0.2729309506252179,
+    "chamfer_p95": 0.14090959255939386
+   },
+   "failed_gates": [],
+   "unsupported": [],
+   "limits": []
+  },
+  {
+   "input": "HVAC/Ducts/Rectangular/Conections/Extended_retangular_bend",
+   "triangles": 3152,
+   "outcome": "nothing",
+   "reader": "plate",
+   "tolerance": 2.3026515386898057,
+   "seconds": 3.9,
+   "true_radii": [
+    124.6,
+    150.0,
+    152.0,
+    648.0,
+    650.0,
+    675.4
+   ],
+   "found_radii": [],
+   "right": 0,
+   "seen": 0,
+   "metrics": {
+    "iou": null,
+    "chamfer": null,
+    "hausdorff": null,
+    "chamfer_p95": null
+   },
+   "failed_gates": [],
+   "unsupported": [
+    "points lie 27.5 outside the planar side walls (curved or non-convex outline); the footprint would not explain the part; "
+   ],
+   "limits": []
+  },
+  {
+   "input": "Computing/SingleBoardComputers/Shields/cubieboard2",
+   "triangles": 24570,
+   "outcome": "nothing",
+   "reader": "plate",
+   "tolerance": 0.24846535265430844,
+   "seconds": 5.6,
+   "true_radii": [
+    0.03000000000469,
+    0.06999999999538,
+    0.100000000005,
+    0.15,
+    0.17,
+    0.175,
+    0.195,
+    0.225,
+    0.25,
+    0.275,
+    0.3,
+    0.315,
+    0.325,
+    0.4,
+    0.425,
+    0.430000000005,
+    0.445,
+    0.45,
+    0.469999999995,
+    0.5,
+    0.525,
+    0.55,
+    0.565,
+    0.57,
+    0.575,
+    0.65,
+    0.7,
+    0.8,
+    0.85,
+    0.9,
+    1.0,
+    1.5,
+    1.95,
+    2.5
+   ],
+   "found_radii": [],
+   "right": 0,
+   "seen": 0,
+   "metrics": {
+    "iou": null,
+    "chamfer": null,
+    "hausdorff": null,
+    "chamfer_p95": null
+   },
+   "failed_gates": [],
+   "unsupported": [
+    "points lie 1.3 outside the planar side walls (curved or non-convex outline); the footprint would not explain the part; r"
+   ],
+   "limits": []
+  },
+  {
+   "input": "Industrial Design/Hinge/Rustic hinge/Hinge_200",
+   "triangles": 4028,
+   "outcome": "candidate",
+   "reader": "tree",
+   "tolerance": 0.7180991183394231,
+   "seconds": 18.1,
+   "true_radii": [
+    3.5,
+    4.9,
+    5.05,
+    7.5,
+    8.0,
+    9.0,
+    15.693749343192
+   ],
+   "found_radii": [
+    3.4999998845150624,
+    5.049999992161993,
+    7.499975390698545,
+    8.999082900898221,
+    15.693748728729053
+   ],
+   "right": 5,
+   "seen": 7,
+   "metrics": {
+    "iou": 0.5276823773044109,
+    "chamfer": 6.556317300813846,
+    "hausdorff": 82.35904237428718,
+    "chamfer_p95": 57.628821262943426
+   },
+   "failed_gates": [
+    "chamfer",
+    "chamfer_p95",
+    "explained",
+    "iou",
+    "size"
+   ],
+   "unsupported": [
+    "the input is 3 separate solids; only the largest was read",
+    "a second solid in the same input; recover it on its own",
+    "a second solid in the same input; recover it on its own"
+   ],
+   "limits": []
+  },
+  {
+   "input": "Architectural Parts/Doors/Metal/Slinding door 3 sheets with glass",
+   "triangles": 256,
+   "outcome": "candidate",
+   "reader": "tree",
+   "tolerance": 8.086680406693466,
+   "seconds": 93.3,
+   "true_radii": [],
+   "found_radii": [],
+   "right": 0,
+   "seen": 0,
+   "metrics": {
+    "iou": 0.3456579863018677,
+    "chamfer": 250.73611314047722,
+    "hausdorff": 1674.8446374879477,
+    "chamfer_p95": 1340.1559004111841
+   },
+   "failed_gates": [
+    "chamfer",
+    "chamfer_p95",
+    "explained",
+    "iou"
+   ],
+   "unsupported": [
+    "the input is 10 separate solids; only the largest was read",
+    "a second solid in the same input; recover it on its own",
+    "a second solid in the same input; recover it on its own"
+   ],
+   "limits": []
+  },
+  {
+   "input": "Mechanical Parts/Mountings/Joining_plate/L_shaped_5_holes-Plate",
+   "triangles": 3606,
+   "outcome": "validated",
+   "reader": "plate",
+   "tolerance": 0.16989408465276246,
+   "seconds": 5.3,
+   "true_radii": [
+    2.75
+   ],
+   "found_radii": [
+    2.7339434950282437,
+    2.737012027801014
+   ],
+   "right": 2,
+   "seen": 1,
+   "metrics": {
+    "iou": 0.9951488109876601,
+    "chamfer": 0.07004024109710369,
+    "hausdorff": 0.3874118079028092,
+    "chamfer_p95": 0.15085840922958219
+   },
+   "failed_gates": [],
+   "unsupported": [],
+   "limits": []
+  },
+  {
+   "input": "Mechanical Parts/Profiles EN/EN10219 Rectangular Hollow Sections/Rectangular hollow section 150x100x12.5 EN10219 S235JRH",
+   "triangles": 608,
+   "outcome": "validated",
+   "reader": "tree",
+   "tolerance": 0.37416573867739417,
+   "seconds": 5.1,
+   "true_radii": [
+    12.5,
+    18.75
+   ],
+   "found_radii": [
+    12.500015179107592,
+    18.75000601593952
+   ],
+   "right": 2,
+   "seen": 2,
+   "metrics": {
+    "iou": 0.9999998860156194,
+    "chamfer": 0.1824098051565507,
+    "hausdorff": 0.6617271776725652,
+    "chamfer_p95": 0.35721488686652964
+   },
+   "failed_gates": [],
+   "unsupported": [],
+   "limits": []
+  },
+  {
+   "input": "Industrial Design/Connectors/Ironsmith Parts/SAIT250_L64_H93",
+   "triangles": 2056,
+   "outcome": "validated",
+   "reader": "tree",
+   "tolerance": 0.2828214984756287,
+   "seconds": 19.9,
+   "true_radii": [
+    2.0,
+    2.6,
+    5.0
+   ],
+   "found_radii": [
+    1.9999999832422493,
+    2.5999994900749606,
+    5.0000002165634365
+   ],
+   "right": 3,
+   "seen": 3,
+   "metrics": {
+    "iou": 0.9999999902238974,
+    "chamfer": 0.1583732850749685,
+    "hausdorff": 0.589563147477418,
+    "chamfer_p95": 0.30803710418326763
+   },
+   "failed_gates": [],
+   "unsupported": [],
+   "limits": []
+  },
+  {
+   "input": "Electronics Parts/IC/SMD/PVQFN16",
+   "triangles": 1020,
+   "outcome": "candidate",
+   "reader": "tree",
+   "tolerance": 0.011364664718609713,
+   "seconds": 8.3,
+   "true_radii": null,
+   "found_radii": [
+    0.14999999631813365
+   ],
+   "right": null,
+   "seen": null,
+   "metrics": {
+    "iou": 0.9650196662009856,
+    "chamfer": 0.014228934547232999,
+    "hausdorff": 0.10520256123517949,
+    "chamfer_p95": 0.10018961038815245
+   },
+   "failed_gates": [
+    "chamfer",
+    "chamfer_p95",
+    "explained",
+    "iou",
+    "size"
+   ],
+   "unsupported": [
+    "the input is 18 separate solids; only the largest was read",
+    "a second solid in the same input; recover it on its own",
+    "a second solid in the same input; recover it on its own"
+   ],
+   "limits": []
+  },
+  {
+   "input": "Mechanical Parts/Fasteners/Bolt Clearance Hole Cylinders/Metric/Normal/M30/M30NormalMin",
+   "triangles": 216,
+   "outcome": "validated",
+   "reader": "tree",
+   "tolerance": 0.09798646181724073,
+   "seconds": 2.3,
+   "true_radii": [
+    16.5
+   ],
+   "found_radii": [
+    16.50000016352563
+   ],
+   "right": 1,
+   "seen": 1,
+   "metrics": {
+    "iou": 0.9999999914165804,
+    "chamfer": 0.0451909780073731,
+    "hausdorff": 0.17310032898692787,
+    "chamfer_p95": 0.08830105845612302
+   },
+   "failed_gates": [],
+   "unsupported": [],
+   "limits": []
+  },
+  {
+   "input": "Mechanical Parts/Fasteners/Washers/Metric/DIN463_M36TabWasher",
+   "triangles": 704,
+   "outcome": "validated",
+   "reader": "tree",
+   "tolerance": 0.23402612837080497,
+   "seconds": 3.3,
+   "true_radii": [
+    1.0,
+    10.0,
+    18.5,
+    33.0
+   ],
+   "found_radii": [
+    1.0000062977049156,
+    10.000004148881006,
+    18.500000216714813,
+    32.999953928675694
+   ],
+   "right": 4,
+   "seen": 4,
+   "metrics": {
+    "iou": 0.9999182871946596,
+    "chamfer": 0.06780410909090745,
+    "hausdorff": 0.26969770726197684,
+    "chamfer_p95": 0.13334757390518634
+   },
+   "failed_gates": [],
+   "unsupported": [],
+   "limits": []
+  },
+  {
+   "input": "Mechanical Parts/Profiles EN/DIN1025-2 HE-B-Profiles/HE-B-Profile 280 DIN1025-2 S235JR",
+   "triangles": 428,
+   "outcome": "validated",
+   "reader": "tree",
+   "tolerance": 0.7982480817390042,
+   "seconds": 3.5,
+   "true_radii": [
+    24.0
+   ],
+   "found_radii": [
+    23.999985476524504
+   ],
+   "right": 1,
+   "seen": 1,
+   "metrics": {
+    "iou": 0.9999999619074877,
+    "chamfer": 0.25901862463036796,
+    "hausdorff": 1.0244952000908252,
+    "chamfer_p95": 0.5069034028724823
+   },
+   "failed_gates": [],
+   "unsupported": [],
+   "limits": []
+  },
+  {
+   "input": "Mechanical Parts/Profiles EN/EN10056 Unequal Angle Bars/Angle Bar 140x90x14 EN10056 S235JR",
+   "triangles": 132,
+   "outcome": "validated",
+   "reader": "tree",
+   "tolerance": 0.3475629439396553,
+   "seconds": 2.8,
+   "true_radii": [
+    5.5,
+    11.0
+   ],
+   "found_radii": [
+    5.499995300924088,
+    11.00000084559748
+   ],
+   "right": 2,
+   "seen": 2,
+   "metrics": {
+    "iou": 0.9999999851951027,
+    "chamfer": 0.13349911978281784,
+    "hausdorff": 0.5340779539713623,
+    "chamfer_p95": 0.2608539402257948
+   },
+   "failed_gates": [],
+   "unsupported": [],
+   "limits": []
+  },
+  {
+   "input": "Mechanical Parts/Fasteners/Bolt Clearance Hole Cylinders/Unified/Loose/U_1/U_1LooseMean",
+   "triangles": 216,
+   "outcome": "validated",
+   "reader": "tree",
+   "tolerance": 0.08909856431776188,
+   "seconds": 2.4,
+   "true_radii": [
+    14.83995
+   ],
+   "found_radii": [
+    14.83995008706232
+   ],
+   "right": 1,
+   "seen": 1,
+   "metrics": {
+    "iou": 0.999999999993215,
+    "chamfer": 0.04161818336930595,
+    "hausdorff": 0.15775468343013735,
+    "chamfer_p95": 0.08151862832805389
+   },
+   "failed_gates": [],
+   "unsupported": [],
+   "limits": []
+  },
+  {
+   "input": "Mechanical Parts/Bearings/linear_bearings/LinearSlide-MGN7H",
+   "triangles": 580,
+   "outcome": "validated",
+   "reader": "tree",
+   "tolerance": 0.07155109930680116,
+   "seconds": 11.3,
+   "true_radii": [
+    0.75,
+    1.0
+   ],
+   "found_radii": [
+    0.7500002320674923,
+    1.0000000657424948
+   ],
+   "right": 2,
+   "seen": 2,
+   "metrics": {
+    "iou": 0.999980045998097,
+    "chamfer": 0.03437405654798019,
+    "hausdorff": 0.1494367234775076,
+    "chamfer_p95": 0.06723223417385031
+   },
+   "failed_gates": [],
+   "unsupported": [],
+   "limits": []
+  },
+  {
+   "input": "Generic objects/Scale Models/Cement mixer truck/tire",
+   "triangles": 392,
+   "outcome": "validated",
+   "reader": "tree",
+   "tolerance": 0.1130877421306284,
+   "seconds": 4.3,
+   "true_radii": [
+    2.5,
+    10.0,
+    16.5
+   ],
+   "found_radii": [
+    2.4999999779190953,
+    10.00000000661641,
+    16.49999994849199
+   ],
+   "right": 3,
+   "seen": 3,
+   "metrics": {
+    "iou": 0.9999999952606591,
+    "chamfer": 0.05060373145514339,
+    "hausdorff": 0.19975088064647303,
+    "chamfer_p95": 0.0988767248554866
+   },
+   "failed_gates": [],
+   "unsupported": [],
+   "limits": []
+  },
+  {
+   "input": "Mechanical Parts/Profiles EN/EN10060 Round steel bars/Round Bar 15 EN10060 S235JR",
+   "triangles": 204,
+   "outcome": "validated",
+   "reader": "tree",
+   "tolerance": 0.10755463727799001,
+   "seconds": 2.5,
+   "true_radii": [
+    7.0
+   ],
+   "found_radii": [
+    7.000000020677093
+   ],
+   "right": 1,
+   "seen": 1,
+   "metrics": {
+    "iou": 0.9999999999898828,
+    "chamfer": 0.039596573291791455,
+    "hausdorff": 0.16733766713814555,
+    "chamfer_p95": 0.0775875023672182
+   },
+   "failed_gates": [],
+   "unsupported": [],
+   "limits": []
+  },
+  {
+   "input": "Mechanical Parts/Profiles EN/EN10219 Square Hollow Sections/Square hollow section 160x160x6 EN10219 S235JRH",
+   "triangles": 448,
+   "outcome": "validated",
+   "reader": "tree",
+   "tolerance": 0.4634652090502587,
+   "seconds": 5.0,
+   "true_radii": [
+    6.0,
+    9.0
+   ],
+   "found_radii": [
+    5.999999683022275,
+    8.999975374600037
+   ],
+   "right": 2,
+   "seen": 2,
+   "metrics": {
+    "iou": 0.9999999181466727,
+    "chamfer": 0.2050033857918822,
+    "hausdorff": 0.7781407311757302,
+    "chamfer_p95": 0.40270815749708166
+   },
+   "failed_gates": [],
+   "unsupported": [],
+   "limits": []
+  },
+  {
+   "input": "Mechanical Parts/Profiles EN/EN10219 Square Hollow Sections/Square hollow section 300x300x12 EN10219 S235JRH",
+   "triangles": 608,
+   "outcome": "validated",
+   "reader": "tree",
+   "tolerance": 0.8544003745317531,
+   "seconds": 7.0,
+   "true_radii": [
+    12.0,
+    18.0
+   ],
+   "found_radii": [
+    12.000013055073023,
+    17.999929785369414
+   ],
+   "right": 2,
+   "seen": 2,
+   "metrics": {
+    "iou": 0.999999809422024,
+    "chamfer": 0.29506203472921777,
+    "hausdorff": 1.0745509898322412,
+    "chamfer_p95": 0.5751962281800078
+   },
+   "failed_gates": [],
+   "unsupported": [],
+   "limits": []
+  },
+  {
+   "input": "Architectural Parts/Windows/Sliding/Sliding 2-panes window",
+   "triangles": 120,
+   "outcome": "candidate",
+   "reader": "tree",
+   "tolerance": 5.949789912257407,
+   "seconds": 50.1,
+   "true_radii": [],
+   "found_radii": [],
+   "right": 0,
+   "seen": 0,
+   "metrics": {
+    "iou": 0.42960727608029964,
+    "chamfer": 130.83234127948623,
+    "hausdorff": 949.9599675282805,
+    "chamfer_p95": 769.0554085837728
+   },
+   "failed_gates": [
+    "chamfer",
+    "chamfer_p95",
+    "explained",
+    "iou"
+   ],
+   "unsupported": [
+    "the input is 5 separate solids; only the largest was read",
+    "a second solid in the same input; recover it on its own",
+    "a second solid in the same input; recover it on its own"
+   ],
+   "limits": []
+  },
+  {
+   "input": "Mechanical Parts/Mountings/2020_V-slot_Al_extrusion/2020x50_V_slot_profile-Part",
+   "triangles": 440,
+   "outcome": "candidate",
+   "reader": "tree",
+   "tolerance": 0.11489125293076059,
+   "seconds": 8.3,
+   "true_radii": [
+    0.5,
+    2.1
+   ],
+   "found_radii": [
+    0.5000001503516616,
+    2.1000000027230175
+   ],
+   "right": 2,
+   "seen": 2,
+   "metrics": {
+    "iou": null,
+    "chamfer": null,
+    "hausdorff": null,
+    "chamfer_p95": null
+   },
+   "failed_gates": [],
+   "unsupported": [],
+   "limits": []
+  },
+  {
+   "input": "Pipes and tubes/PVC 90d Elbow 32mm",
+   "triangles": 18698,
+   "outcome": "nothing",
+   "reader": "tree",
+   "tolerance": 0.209420637375624,
+   "seconds": 17.2,
+   "true_radii": [
+    14.0,
+    16.0,
+    19.0
+   ],
+   "found_radii": [],
+   "right": 0,
+   "seen": 0,
+   "metrics": {
+    "iou": null,
+    "chamfer": null,
+    "hausdorff": null,
+    "chamfer_p95": null
+   },
+   "failed_gates": [],
+   "unsupported": [
+    "the best single extrusion or revolution explains only 20% of it"
+   ],
+   "limits": []
+  },
+  {
+   "input": "Mechanical Parts/Profiles EN/DIN1025-2 HE-B-Profiles/HE-B-Profile 700 DIN1025-2 S235JR",
+   "triangles": 428,
+   "outcome": "validated",
+   "reader": "tree",
+   "tolerance": 1.5264337522473748,
+   "seconds": 3.9,
+   "true_radii": [
+    27.0
+   ],
+   "found_radii": [
+    26.99989363388838
+   ],
+   "right": 1,
+   "seen": 1,
+   "metrics": {
+    "iou": 0.9999998402541543,
+    "chamfer": 0.34181035354155026,
+    "hausdorff": 1.37892343338563,
+    "chamfer_p95": 0.6671703745707656
+   },
+   "failed_gates": [],
+   "unsupported": [],
+   "limits": []
+  },
+  {
+   "input": "Mechanical Parts/Fasteners/Bolt Clearance Hole Cylinders/Metric/Normal/M8/M8NormalMax",
+   "triangles": 180,
+   "outcome": "validated",
+   "reader": "tree",
+   "tolerance": 0.03973013587151404,
+   "seconds": 2.9,
+   "true_radii": [
+    4.61
+   ],
+   "found_radii": [
+    4.610000050991325
+   ],
+   "right": 1,
+   "seen": 1,
+   "metrics": {
+    "iou": 1.0000000030183238,
+    "chamfer": 0.018837448671768918,
+    "hausdorff": 0.07051294562674108,
+    "chamfer_p95": 0.03684456964139181
+   },
+   "failed_gates": [],
+   "unsupported": [],
+   "limits": []
+  },
+  {
+   "input": "Mechanical Parts/Profiles EN/DIN1025-4 HE-M-Profiles/HE-M-Profile 320x305 DIN1025-4 S235JR",
+   "triangles": 428,
+   "outcome": "validated",
+   "reader": "tree",
+   "tolerance": 0.8897752525216691,
+   "seconds": 3.7,
+   "true_radii": [
+    27.0
+   ],
+   "found_radii": [
+    27.000063054696298
+   ],
+   "right": 1,
+   "seen": 1,
+   "metrics": {
+    "iou": 0.9999998732825851,
+    "chamfer": 0.28994245443719335,
+    "hausdorff": 1.1162215922933953,
+    "chamfer_p95": 0.5666544684498639
+   },
+   "failed_gates": [],
+   "unsupported": [],
+   "limits": []
+  },
+  {
+   "input": "Mechanical Parts/Fasteners/Bolt Clearance Hole Cylinders/Metric/Loose/M48/M48LooseMax",
+   "triangles": 228,
+   "outcome": "validated",
+   "reader": "tree",
+   "tolerance": 0.16314924419345475,
+   "seconds": 2.4,
+   "true_radii": [
+    28.37
+   ],
+   "found_radii": [
+    28.37000019423707
+   ],
+   "right": 1,
+   "seen": 1,
+   "metrics": {
+    "iou": 0.9999999818308959,
+    "chamfer": 0.0695276567806952,
+    "hausdorff": 0.2676207930751563,
+    "chamfer_p95": 0.13619260761026897
+   },
+   "failed_gates": [],
+   "unsupported": [],
+   "limits": []
+  }
+ ]
+}

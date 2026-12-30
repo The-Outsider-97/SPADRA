@@ -16,10 +16,44 @@ def close(test: unittest.TestCase, a, b, places=6):
 
 
 class GeometryFunctions(unittest.TestCase):
-    def test_offset_open_chain_mitres_the_corner(self):
-        out = G.offset_chain([(0, 0), (10, 0), (10, 10)], False, 1.0)      # left of the direction = inside the L
-        self.assertEqual(len(out), 3)
-        close(self, out[0], (0, 1)); close(self, out[1], (9, 1)); close(self, out[2], (9, 10))
+    def test_geometry_functions(self):
+        with self.subTest("offset open chain mitres the corner"):
+            out = G.offset_chain([(0, 0), (10, 0), (10, 10)], False, 1.0)      # left of the direction = inside the L
+            self.assertEqual(len(out), 3)
+            close(self, out[0], (0, 1)); close(self, out[1], (9, 1)); close(self, out[2], (9, 10))
+        with self.subTest("offset that collapses is refused"):
+            with self.assertRaises(G.GeometryError):
+                G.offset_chain([(0, 0), (10, 0), (10, 10), (0, 10)], True, 6.0)
+        with self.subTest("trim open line between two cuts leaves both ends"):
+            cutters = [("seg", (40, -5), (40, 5)), ("seg", (70, -5), (70, 5))]
+            pieces = G.trim_chain([(0, 0), (100, 0)], False, (55, 0), cutters)
+            self.assertEqual(len(pieces), 2)
+            close(self, pieces[0][0], (0, 0)); close(self, pieces[0][-1], (40, 0))
+            close(self, pieces[1][0], (70, 0)); close(self, pieces[1][-1], (100, 0))
+        with self.subTest("trim to the end when only one side is cut"):
+            pieces = G.trim_chain([(0, 0), (100, 0)], False, (80, 0), [("seg", (40, -5), (40, 5))])
+            self.assertEqual(len(pieces), 1)
+            close(self, pieces[0][-1], (40, 0))
+        with self.subTest("trim without a crossing edge is refused"):
+            with self.assertRaises(G.GeometryError):
+                G.trim_chain([(0, 0), (100, 0)], False, (50, 0), [("seg", (40, 5), (40, 15))])
+        with self.subTest("trim polyline around a corner keeps the corner side"):
+            pieces = G.trim_chain([(0, 0), (10, 0), (10, 10)], False, (10, 8), [("seg", (5, -1), (5, 1))])
+            self.assertEqual(len(pieces), 1)                                    # the click is on the far leg; the cut at x=5 is behind the corner
+            close(self, pieces[0][0], (0, 0)); close(self, pieces[0][-1], (5, 0))
+        with self.subTest("trim closed shape opens it between cuts"):
+            sq = [(0, 0), (10, 0), (10, 10), (0, 10)]
+            cutters = [("seg", (5, -1), (5, 1)), ("seg", (5, 9), (5, 11))]
+            pieces = G.trim_chain(sq, True, (2, 0), cutters)                    # remove the bottom-left stretch from x=5 round to x=5 on the bottom
+            self.assertEqual(len(pieces), 1)
+            self.assertGreater(len(pieces[0]), 2)
+        with self.subTest("fillet square corner radius zero and radius two"):
+            sharp = G.fillet_lines(((0, 0), (10, 0)), ((0, 0), (0, 10)), (8, 0), (0, 8), 0)
+            close(self, sharp[0][0], (0, 0)); close(self, sharp[0][1], (10, 0)); self.assertIsNone(sharp[2])
+            l1, l2, arc = G.fillet_lines(((0, 0), (10, 0)), ((0, 0), (0, 10)), (8, 0), (0, 8), 2.0)
+            close(self, l1[0], (2, 0)); close(self, l2[0], (0, 2))
+            close(self, arc[0], (2, 2)); self.assertAlmostEqual(arc[1], 2.0)
+            self.assertAlmostEqual(arc[3] - arc[2], math.pi / 2)                # a quarter turn
 
     def test_offset_closed_square_inward_and_outward(self):
         sq = [(0, 0), (10, 0), (10, 10), (0, 10)]
@@ -27,38 +61,6 @@ class GeometryFunctions(unittest.TestCase):
         close(self, inner[0], (2, 2)); close(self, inner[2], (8, 8))
         outer = G.offset_chain(sq, True, -2.0)
         close(self, outer[0], (-2, -2)); close(self, outer[2], (12, 12))
-
-    def test_offset_that_collapses_is_refused(self):
-        with self.assertRaises(G.GeometryError):
-            G.offset_chain([(0, 0), (10, 0), (10, 10), (0, 10)], True, 6.0)
-
-    def test_trim_open_line_between_two_cuts_leaves_both_ends(self):
-        cutters = [("seg", (40, -5), (40, 5)), ("seg", (70, -5), (70, 5))]
-        pieces = G.trim_chain([(0, 0), (100, 0)], False, (55, 0), cutters)
-        self.assertEqual(len(pieces), 2)
-        close(self, pieces[0][0], (0, 0)); close(self, pieces[0][-1], (40, 0))
-        close(self, pieces[1][0], (70, 0)); close(self, pieces[1][-1], (100, 0))
-
-    def test_trim_to_the_end_when_only_one_side_is_cut(self):
-        pieces = G.trim_chain([(0, 0), (100, 0)], False, (80, 0), [("seg", (40, -5), (40, 5))])
-        self.assertEqual(len(pieces), 1)
-        close(self, pieces[0][-1], (40, 0))
-
-    def test_trim_without_a_crossing_edge_is_refused(self):
-        with self.assertRaises(G.GeometryError):
-            G.trim_chain([(0, 0), (100, 0)], False, (50, 0), [("seg", (40, 5), (40, 15))])
-
-    def test_trim_polyline_around_a_corner_keeps_the_corner_side(self):
-        pieces = G.trim_chain([(0, 0), (10, 0), (10, 10)], False, (10, 8), [("seg", (5, -1), (5, 1))])
-        self.assertEqual(len(pieces), 1)                                    # the click is on the far leg; the cut at x=5 is behind the corner
-        close(self, pieces[0][0], (0, 0)); close(self, pieces[0][-1], (5, 0))
-
-    def test_trim_closed_shape_opens_it_between_cuts(self):
-        sq = [(0, 0), (10, 0), (10, 10), (0, 10)]
-        cutters = [("seg", (5, -1), (5, 1)), ("seg", (5, 9), (5, 11))]
-        pieces = G.trim_chain(sq, True, (2, 0), cutters)                    # remove the bottom-left stretch from x=5 round to x=5 on the bottom
-        self.assertEqual(len(pieces), 1)
-        self.assertGreater(len(pieces[0]), 2)
 
     def test_extend_end_to_nearest_boundary_only(self):
         out = G.extend_chain([(0, 0), (10, 0)], (9, 0), [("seg", (30, -5), (30, 5)), ("seg", (20, -5), (20, 5)), ("seg", (-5, -5), (-5, 5))])
@@ -70,60 +72,48 @@ class GeometryFunctions(unittest.TestCase):
         out = G.extend_chain([(0, 0), (1, 0)], (1, 0), [("circle", (10, 0), 3.0)])
         close(self, out[-1], (7, 0))
 
-    def test_fillet_square_corner_radius_zero_and_radius_two(self):
-        sharp = G.fillet_lines(((0, 0), (10, 0)), ((0, 0), (0, 10)), (8, 0), (0, 8), 0)
-        close(self, sharp[0][0], (0, 0)); close(self, sharp[0][1], (10, 0)); self.assertIsNone(sharp[2])
-        l1, l2, arc = G.fillet_lines(((0, 0), (10, 0)), ((0, 0), (0, 10)), (8, 0), (0, 8), 2.0)
-        close(self, l1[0], (2, 0)); close(self, l2[0], (0, 2))
-        close(self, arc[0], (2, 2)); self.assertAlmostEqual(arc[1], 2.0)
-        self.assertAlmostEqual(arc[3] - arc[2], math.pi / 2)                # a quarter turn
-
     def test_fillet_extends_short_lines_to_their_corner(self):
         l1, l2, _ = G.fillet_lines(((5, 0), (10, 0)), ((0, 5), (0, 10)), (8, 0), (0, 8), 0)
         close(self, l1[0], (0, 0)); close(self, l2[0], (0, 0))
 
-    def test_fillet_refuses_parallel_lines_and_oversized_radius(self):
-        with self.assertRaises(G.GeometryError):
-            G.fillet_lines(((0, 0), (10, 0)), ((0, 5), (10, 5)), (5, 0), (5, 5), 1)
-        with self.assertRaises(G.GeometryError):
-            G.fillet_lines(((0, 0), (10, 0)), ((0, 0), (0, 10)), (8, 0), (0, 8), 20)
+    def test_geometry_functions_2(self):
+        with self.subTest("fillet refuses parallel lines and oversized radius"):
+            with self.assertRaises(G.GeometryError):
+                G.fillet_lines(((0, 0), (10, 0)), ((0, 5), (10, 5)), (5, 0), (5, 5), 1)
+            with self.assertRaises(G.GeometryError):
+                G.fillet_lines(((0, 0), (10, 0)), ((0, 0), (0, 10)), (8, 0), (0, 8), 20)
+        with self.subTest("hatch strokes cover the outline only"):
+            lines = hatch_strokes(self.square(0, 0, 10, 10, spacing=2.0))
+            self.assertTrue(lines)
+            for a, b in lines:
+                self.assertGreater(a[0], -1e-9); self.assertLess(b[0], 10 + 1e-9); self.assertAlmostEqual(a[1], b[1], places=5)
+                self.assertTrue(0 < a[1] < 10)                                  # strokes lie inside, none on the edges
+            ys = sorted({round(a[1], 4) for a, _ in lines})
+            gaps = {round(y2 - y1, 4) for y1, y2 in zip(ys, ys[1:])}
+            self.assertEqual(gaps, {2.0})                                       # evenly spaced as asked
+        with self.subTest("hatch holes are left open"):
+            g = self.square(0, 0, 10, 10, spacing=1.0)
+            g["boundary"].append({"kind": "polygon", "points": [[4, 4], [6, 4], [6, 6], [4, 6]]})
+            lines = hatch_strokes(g)
+            inside = [(a, b) for a, b in lines if 4 < a[1] < 6]
+            self.assertTrue(inside)
+            for a, b in inside:                                                 # every stroke at that height stops at the hole or starts after it
+                lo, hi = sorted((a[0], b[0]))
+                self.assertTrue(hi <= 4 + 1e-9 or lo >= 6 - 1e-9, (a, b))
+        with self.subTest("a circle outline is hatched and cross doubles the strokes"):
+            circle = {"pattern": "lines", "spacing": 1.0, "angle": 0.0, "boundary": [{"kind": "circle", "center": [0, 0], "radius": 5}]}
+            lines = hatch_strokes(circle)
+            self.assertTrue(all(abs(math.hypot(*a)) <= 5.01 and abs(math.hypot(*b)) <= 5.01 for a, b in lines))
+            cross = hatch_strokes({**circle, "pattern": "cross"})
+            self.assertAlmostEqual(len(cross) / len(lines), 2, delta=0.3)
+        with self.subTest("a solid hatch has no strokes"):
+            self.assertEqual(hatch_strokes({**self.square(0, 0, 10, 10, spacing=2.0), "pattern": "solid"}), [])
+        with self.subTest("hatch spacing guard"):
+            with self.assertRaises(BadRequest):
+                hatch_strokes(self.square(0, 0, 1000, 1000, spacing=0.01))
 
     def test_reflect_across_diagonal(self):
         close(self, G.reflect((3, 1), (0, 0), (1, 1)), (1, 3))
-
-    def test_hatch_strokes_cover_the_outline_only(self):
-        lines = hatch_strokes(self.square(0, 0, 10, 10, spacing=2.0))
-        self.assertTrue(lines)
-        for a, b in lines:
-            self.assertGreater(a[0], -1e-9); self.assertLess(b[0], 10 + 1e-9); self.assertAlmostEqual(a[1], b[1], places=5)
-            self.assertTrue(0 < a[1] < 10)                                  # strokes lie inside, none on the edges
-        ys = sorted({round(a[1], 4) for a, _ in lines})
-        gaps = {round(y2 - y1, 4) for y1, y2 in zip(ys, ys[1:])}
-        self.assertEqual(gaps, {2.0})                                       # evenly spaced as asked
-
-    def test_hatch_holes_are_left_open(self):
-        g = self.square(0, 0, 10, 10, spacing=1.0)
-        g["boundary"].append({"kind": "polygon", "points": [[4, 4], [6, 4], [6, 6], [4, 6]]})
-        lines = hatch_strokes(g)
-        inside = [(a, b) for a, b in lines if 4 < a[1] < 6]
-        self.assertTrue(inside)
-        for a, b in inside:                                                 # every stroke at that height stops at the hole or starts after it
-            lo, hi = sorted((a[0], b[0]))
-            self.assertTrue(hi <= 4 + 1e-9 or lo >= 6 - 1e-9, (a, b))
-
-    def test_a_circle_outline_is_hatched_and_cross_doubles_the_strokes(self):
-        circle = {"pattern": "lines", "spacing": 1.0, "angle": 0.0, "boundary": [{"kind": "circle", "center": [0, 0], "radius": 5}]}
-        lines = hatch_strokes(circle)
-        self.assertTrue(all(abs(math.hypot(*a)) <= 5.01 and abs(math.hypot(*b)) <= 5.01 for a, b in lines))
-        cross = hatch_strokes({**circle, "pattern": "cross"})
-        self.assertAlmostEqual(len(cross) / len(lines), 2, delta=0.3)
-
-    def test_a_solid_hatch_has_no_strokes(self):
-        self.assertEqual(hatch_strokes({**self.square(0, 0, 10, 10, spacing=2.0), "pattern": "solid"}), [])
-
-    def test_hatch_spacing_guard(self):
-        with self.assertRaises(BadRequest):
-            hatch_strokes(self.square(0, 0, 1000, 1000, spacing=0.01))
 
     @staticmethod
     def square(x0, y0, x1, y1, *, spacing, pattern="lines"):

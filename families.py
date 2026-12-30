@@ -246,7 +246,7 @@ def define(project: Any, p: Mapping[str, Any]) -> str:
         raise BadRequest(f"A project holds at most {MAX_FAMILIES} families")
     name = _unique_name(project, p.get("name"))
     shape = p.get("shape", "box")
-    if shape not in SHAPES:
+    if not isinstance(shape, str) or shape not in SHAPES:
         raise BadRequest(f"shape must be one of {', '.join(SHAPES)}")
     generator, required = SHAPES[shape]
     raw = p.get("parameters")
@@ -655,6 +655,8 @@ def type_delete(project: Any, p: Mapping[str, Any]) -> dict[str, Any]:
 def assign_type(project: Any, oid: str, type_name: Any) -> None:
     """Put an element on a named type (``""``/``None`` returns it to the family defaults). Its own overrides are kept."""
     obj = project.model.get(oid)
+    if not obj.get("family_id"):
+        raise BadRequest(f"{obj['name']} was not made from a family, so it has no types to choose from")
     fam = family(project, obj["family_id"])
     name = None if type_name in (None, "") else text(type_name, "type", 80)
     if name is not None and name not in (fam.get("types") or {}):
@@ -670,6 +672,8 @@ def reset_overrides(project: Any, oid: str, names: Any = None) -> list[str]:
     """Give the element's own values back to its type (all of them, or the ``names`` listed). Returns what was reset."""
     obj = project.model.get(oid)
     current = dict(obj.get("parameters", {}))
+    if names is not None and not isinstance(names, (list, tuple)):
+        raise BadRequest("names must be a list of parameter names")
     chosen = list(current) if names in (None, []) else [text(n, "parameter", 40) for n in names]
     reset = [n for n in chosen if n in current]
     for n in reset:

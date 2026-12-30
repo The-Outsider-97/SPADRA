@@ -78,6 +78,8 @@ def _facade_params(raw: Mapping[str, Any], base: Mapping[str, Any] | None = None
         raise BadRequest(f"Unknown façade parameter(s): {', '.join(unknown)}", details={"parameters": sorted(known)})
     if "wall" in raw:
         out["wall"] = text(raw["wall"], "wall", 80)
+    if not out.get("wall"):
+        raise BadRequest("Say which wall the façade is for (wall)")
     for key, lo, hi in (("panel_width", 50, 20000), ("panel_height", 50, 20000), ("joint", 0, 200), ("thickness", 1, 2000), ("offset", -2000, 5000), ("opening_margin", 0, 2000)):
         if key in raw:
             out[key] = number(raw[key], key, lo, hi) / 1000.0

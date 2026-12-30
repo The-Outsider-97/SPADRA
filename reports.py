@@ -241,7 +241,7 @@ def create(project: Any, p: Mapping[str, Any]) -> dict[str, Any]:
     if len(entries) >= MAX_REPORTS:
         raise LimitExceeded(f"A project holds at most {MAX_REPORTS} reports; delete one first")
     sections = list(SECTIONS) if p.get("sections") is None else p["sections"]
-    if not isinstance(sections, list) or not sections or any(s not in SECTIONS for s in sections):
+    if not isinstance(sections, list) or not sections or any(not isinstance(s, str) or s not in SECTIONS for s in sections):
         raise BadRequest(f"sections must be a list of: {', '.join(SECTIONS)}")
     sections = [s for s in SECTIONS if s in sections]
     name = text(p.get("name") or f"{project.name} report {len(entries) + 1}", "name", 80)

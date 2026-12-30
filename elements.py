@@ -171,10 +171,13 @@ def _refresh_meta(project: Any, oid: str, values: Mapping[str, Any]) -> None:
 def _refresh_solid(project: Any, oid: str, geometry: Mapping[str, Any], transform: list[float] | None = None) -> None:
     """Store a rebuilt solid and, when given, its transform: only the parts that differ from what is stored."""
     have = project.model.get(oid)
+    changes: list[dict[str, Any]] = []
     if have.get("geometry") != geometry:
-        project.model.set_geometry(oid, dict(geometry))
+        changes.append({"op": "geometry", "id": oid, "value": dict(geometry)})
     if transform is not None and list(have.get("transform") or IDENTITY) != list(transform):
-        project.model.set_transform(oid, transform)
+        changes.append({"op": "transform", "id": oid, "value": list(transform)})
+    if changes:                                                                 # one write: each one validates the whole model
+        project.model.apply(changes)
 
 
 def _rot(angle: float, cx: float, cy: float, cz: float) -> list[float]:
@@ -1232,6 +1235,8 @@ def door_panels(meta: Mapping[str, Any]) -> list[dict[str, Any]]:
         return [{"id": str(q["id"]), "name": str(q.get("name") or ""), "width": float(q["width"]), "hinge": str(q.get("hinge", "start")),
                  "swing": int(q.get("swing", 1)), "operation": str(q.get("operation", "swing")), "slide": str(q.get("slide", "end")), "layer": int(q.get("layer", 0))}
                 for q in stored]
+    if m(meta, "width") is None:
+        raise BadRequest("Only a door has panels")
     return [{"id": "p1", "name": "Panel 1", "width": float(m(meta, "width")), "hinge": str(m(meta, "hinge", "start")), "swing": int(m(meta, "swing", 1)), "operation": "swing", "slide": "end", "layer": 0}]
 
 

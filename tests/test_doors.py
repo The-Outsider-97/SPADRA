@@ -25,24 +25,22 @@ LEAF = [(0, -0.025), (0.9, -0.025), (0.9, 0.025), (0, 0.025)]
 
 
 class Geometry(unittest.TestCase):
-    def test_turn_sign_follows_hinge_and_swing_side(self):
-        self.assertEqual([D.turn_sign(h, s) for h in ("start", "end") for s in (1, -1)], [1, -1, -1, 1])
-
-    def test_sweep_stops_before_a_wall_at_the_right_angle(self):
-        wall = [(-1, 0.5), (2, 0.5), (2, 0.7), (-1, 0.7)]
-        r = D.sweep(LEAF, (0, 0), 90, {"w": wall})
-        self.assertEqual(r["obstructions"], ["w"])
-        self.assertEqual((r["clear_to"], r["obstructed_at"]), (32.0, 33.0))          # tip height 0.498 m at 32 degrees, 0.512 m at 33 (wall face at 0.5)
-
-    def test_sweeping_the_other_way_is_clear(self):
-        wall = [(-1, 0.5), (2, 0.5), (2, 0.7), (-1, 0.7)]
-        r = D.sweep(LEAF, (0, 0), -90, {"w": wall})
-        self.assertEqual((r["clear_to"], r["obstructions"]), (-90, []))
-
-    def test_touching_is_not_hitting(self):
-        wall = [(-1, -1), (2, -1), (2, -0.025), (-1, -0.025)]                       # flush against the leaf's lower face at rest; the leaf turns away from it
-        self.assertEqual(D.sweep(LEAF, (0, 0), 60, {"w": wall})["obstructions"], [])
-        self.assertEqual(D.sweep(LEAF, (0, 0), -2, {"w": wall}, step=0.5)["obstructions"], ["w"])      # turned the other way it moves into it
+    def test_geometry(self):
+        with self.subTest("turn sign follows hinge and swing side"):
+            self.assertEqual([D.turn_sign(h, s) for h in ("start", "end") for s in (1, -1)], [1, -1, -1, 1])
+        with self.subTest("sweep stops before a wall at the right angle"):
+            wall = [(-1, 0.5), (2, 0.5), (2, 0.7), (-1, 0.7)]
+            r = D.sweep(LEAF, (0, 0), 90, {"w": wall})
+            self.assertEqual(r["obstructions"], ["w"])
+            self.assertEqual((r["clear_to"], r["obstructed_at"]), (32.0, 33.0))          # tip height 0.498 m at 32 degrees, 0.512 m at 33 (wall face at 0.5)
+        with self.subTest("sweeping the other way is clear"):
+            wall = [(-1, 0.5), (2, 0.5), (2, 0.7), (-1, 0.7)]
+            r = D.sweep(LEAF, (0, 0), -90, {"w": wall})
+            self.assertEqual((r["clear_to"], r["obstructions"]), (-90, []))
+        with self.subTest("touching is not hitting"):
+            wall = [(-1, -1), (2, -1), (2, -0.025), (-1, -0.025)]                       # flush against the leaf's lower face at rest; the leaf turns away from it
+            self.assertEqual(D.sweep(LEAF, (0, 0), 60, {"w": wall})["obstructions"], [])
+            self.assertEqual(D.sweep(LEAF, (0, 0), -2, {"w": wall}, step=0.5)["obstructions"], ["w"])      # turned the other way it moves into it
 
 
 class Planning(unittest.TestCase):
@@ -695,20 +693,19 @@ def door_project(*, angle: float = 0.0, hinge: str = "start", swing: str = "left
 
 
 class Law(unittest.TestCase):
-    def test_smoothstep_values_for_a_90_degree_swing_over_two_seconds(self):
-        got = [D.eased_angle(t, 0.0, 2.0, 90.0) for t in (0.0, 0.5, 1.0, 1.5, 2.0)]
-        for g, want in zip(got, (0.0, 14.0625, 45.0, 75.9375, 90.0)):
-            self.assertAlmostEqual(g, want, places=9)
-
-    def test_smoothstep_is_clamped_and_has_zero_end_slopes(self):
-        self.assertEqual((D.smoothstep(-1), D.smoothstep(2)), (0.0, 1.0))
-        h = 1e-6
-        self.assertAlmostEqual((D.smoothstep(h) - D.smoothstep(0)) / h, 0.0, places=4)
-        self.assertAlmostEqual((D.smoothstep(1) - D.smoothstep(1 - h)) / h, 0.0, places=4)
-
-    def test_an_empty_time_span_is_refused(self):
-        with self.assertRaises(BadRequest):
-            D.eased_angle(1.0, 1.0, 1.0, 90.0)
+    def test_law(self):
+        with self.subTest("smoothstep values for a 90 degree swing over two seconds"):
+            got = [D.eased_angle(t, 0.0, 2.0, 90.0) for t in (0.0, 0.5, 1.0, 1.5, 2.0)]
+            for g, want in zip(got, (0.0, 14.0625, 45.0, 75.9375, 90.0)):
+                self.assertAlmostEqual(g, want, places=9)
+        with self.subTest("smoothstep is clamped and has zero end slopes"):
+            self.assertEqual((D.smoothstep(-1), D.smoothstep(2)), (0.0, 1.0))
+            h = 1e-6
+            self.assertAlmostEqual((D.smoothstep(h) - D.smoothstep(0)) / h, 0.0, places=4)
+            self.assertAlmostEqual((D.smoothstep(1) - D.smoothstep(1 - h)) / h, 0.0, places=4)
+        with self.subTest("an empty time span is refused"):
+            with self.assertRaises(BadRequest):
+                D.eased_angle(1.0, 1.0, 1.0, 90.0)
 
 
 @unittest.skipUnless(AVAILABLE_doorkinematics, SKIP_doorkinematics)
@@ -756,53 +753,49 @@ class Verified(unittest.TestCase):
 
 
 class HingedResize(unittest.TestCase):
-    def test_hinge_anchor_keeps_the_hinge_and_moves_the_free_edge(self):
-        for hinge in ("start", "end"):
-            for angle in (0.0, 37.0):
-                with self.subTest(hinge=hinge, angle=angle):
-                    p, _, door = door_project(hinge=hinge, angle=angle)
-                    before = D.hinge_position(p, door)
-                    r = p.execute("model.resize_door", {"id": door, "width": 1200})["result"]
-                    after = D.hinge_position(p, door)
-                    self.assertAlmostEqual(r["hinge_moved_m"], 0.0, places=9)
-                    self.assertAlmostEqual(math.dist(before, after), 0.0, places=9)
-                    self.assertAlmostEqual(r["width"], 1.2, places=9)
-                    expected = 3.0 - 0.45 + 0.6 if hinge == "start" else 3.0 + 0.45 - 0.6
-                    self.assertAlmostEqual(r["offset"], expected, places=9)
-
-    def test_shrinking_also_keeps_the_hinge(self):
-        p, _, door = door_project(hinge="end")
-        before = D.hinge_position(p, door)
-        p.execute("model.resize_door", {"id": door, "width": 700})
-        self.assertAlmostEqual(math.dist(before, D.hinge_position(p, door)), 0.0, places=9)
-
-    def test_centre_anchor_is_what_a_plain_width_edit_does(self):
-        p, _, door = door_project()
-        r = p.execute("model.resize_door", {"id": door, "width": 800, "anchor": "centre"})["result"]
-        self.assertAlmostEqual(r["offset"], 3.0, places=9)
-        self.assertAlmostEqual(r["hinge_moved_m"], 0.05, places=9)             # hinge at 2.55 -> 2.60: the centre stays, so the hinge edge moves by half the change
-
-    def test_a_door_too_wide_for_the_wall_is_refused_and_left_alone(self):
-        p, wall, door = door_project()
-        before_hinge, before_rev = D.hinge_position(p, door), p.manifest.get("revision")
-        with self.assertRaises(BadRequest):
-            p.execute("model.resize_door", {"id": door, "width": 20000})
-        self.assertEqual(D.hinge_position(p, door), before_hinge)
-        self.assertEqual(p.manifest.get("revision"), before_rev)
-
-    def test_only_a_door_and_known_anchors_are_accepted(self):
-        p, wall, door = door_project()
-        with self.assertRaises(BadRequest):
-            p.execute("model.resize_door", {"id": door, "width": 900, "anchor": "left"})
-        with self.assertRaises(BadRequest):
-            p.execute("model.resize_door", {"id": wall, "width": 900})
-
-    def test_undo_restores_the_door(self):
-        p, _, door = door_project()
-        before = D.hinge_position(p, door)
-        p.execute("model.resize_door", {"id": door, "width": 1100})
-        p.undo()
-        self.assertEqual(D.hinge_position(p, door), before)
+    def test_hinged_resize(self):
+        with self.subTest("hinge anchor keeps the hinge and moves the free edge"):
+            for hinge in ("start", "end"):
+                for angle in (0.0, 37.0):
+                    with self.subTest(hinge=hinge, angle=angle):
+                        p, _, door = door_project(hinge=hinge, angle=angle)
+                        before = D.hinge_position(p, door)
+                        r = p.execute("model.resize_door", {"id": door, "width": 1200})["result"]
+                        after = D.hinge_position(p, door)
+                        self.assertAlmostEqual(r["hinge_moved_m"], 0.0, places=9)
+                        self.assertAlmostEqual(math.dist(before, after), 0.0, places=9)
+                        self.assertAlmostEqual(r["width"], 1.2, places=9)
+                        expected = 3.0 - 0.45 + 0.6 if hinge == "start" else 3.0 + 0.45 - 0.6
+                        self.assertAlmostEqual(r["offset"], expected, places=9)
+        with self.subTest("shrinking also keeps the hinge"):
+            p, _, door = door_project(hinge="end")
+            before = D.hinge_position(p, door)
+            p.execute("model.resize_door", {"id": door, "width": 700})
+            self.assertAlmostEqual(math.dist(before, D.hinge_position(p, door)), 0.0, places=9)
+        with self.subTest("centre anchor is what a plain width edit does"):
+            p, _, door = door_project()
+            r = p.execute("model.resize_door", {"id": door, "width": 800, "anchor": "centre"})["result"]
+            self.assertAlmostEqual(r["offset"], 3.0, places=9)
+            self.assertAlmostEqual(r["hinge_moved_m"], 0.05, places=9)             # hinge at 2.55 -> 2.60: the centre stays, so the hinge edge moves by half the change
+        with self.subTest("a door too wide for the wall is refused and left alone"):
+            p, wall, door = door_project()
+            before_hinge, before_rev = D.hinge_position(p, door), p.manifest.get("revision")
+            with self.assertRaises(BadRequest):
+                p.execute("model.resize_door", {"id": door, "width": 20000})
+            self.assertEqual(D.hinge_position(p, door), before_hinge)
+            self.assertEqual(p.manifest.get("revision"), before_rev)
+        with self.subTest("only a door and known anchors are accepted"):
+            p, wall, door = door_project()
+            with self.assertRaises(BadRequest):
+                p.execute("model.resize_door", {"id": door, "width": 900, "anchor": "left"})
+            with self.assertRaises(BadRequest):
+                p.execute("model.resize_door", {"id": wall, "width": 900})
+        with self.subTest("undo restores the door"):
+            p, _, door = door_project()
+            before = D.hinge_position(p, door)
+            p.execute("model.resize_door", {"id": door, "width": 1100})
+            p.undo()
+            self.assertEqual(D.hinge_position(p, door), before)
 
     @unittest.skipUnless(AVAILABLE_doorkinematics, SKIP_doorkinematics)
     def test_the_swing_still_verifies_and_stays_on_its_pivot_after_a_hinged_resize(self):

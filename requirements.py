@@ -521,16 +521,20 @@ def set_ils(project: Any, p: Mapping[str, Any]) -> dict[str, Any]:
     if "edition" in p:
         cfg["edition"] = text(p["edition"], "edition", 200)
     if "disabled" in p:
+        if not isinstance(p["disabled"], (list, tuple)) or not all(isinstance(r, str) for r in p["disabled"]):
+            raise BadRequest("disabled must be a list of rule ids")
         bad = [r for r in p["disabled"] if r not in BY_ID and r not in {x["id"] for x in cfg.get("project_rules") or []}]
         if bad:
             raise BadRequest(f"Unknown rule: {bad[0]}")
         cfg["disabled"] = sorted(set(p["disabled"]))
     if "severity" in p:
         sev = {}
-        for k, v in dict(p["severity"]).items():
+        if not isinstance(p["severity"], Mapping):
+            raise BadRequest("severity must be an object of rule ids and error, warning or info")
+        for k, v in p["severity"].items():
             if k not in BY_ID and k not in {x["id"] for x in cfg.get("project_rules") or []}:
                 raise BadRequest(f"Unknown rule: {k}")
-            if v not in SEVERITIES:
+            if not isinstance(v, str) or v not in SEVERITIES:
                 raise BadRequest("severity must be error, warning or info")
             sev[k] = v
         cfg["severity"] = sev

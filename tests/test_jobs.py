@@ -26,18 +26,18 @@ def b64(raw: bytes) -> str:
 
 
 class Diagnose(unittest.TestCase):
-    def test_every_code_has_a_category_and_a_recovery(self):
-        for code, info in DG.CATEGORIES.items():
-            self.assertTrue(info["category"] and info["recovery"], code)
-        self.assertEqual(DG.classify("storage_disk_full")["category"], "Disk")
-        self.assertEqual(DG.classify("something_new"), DG.FALLBACK)
-
-    def test_an_application_error_keeps_its_message_and_hint_and_a_stray_one_leaks_nothing(self):
-        mine = DG.describe(NotFound("No such wall", hint="Pick another"))
-        self.assertEqual((mine["code"], mine["category"], mine["message"], mine["recovery"]), ("not_found", "Missing", "No such wall", "Pick another"))
-        stray = DG.describe(KeyError("/secret/path"))
-        self.assertEqual(stray["code"], "error")
-        self.assertNotIn("secret", json.dumps(stray))
+    def test_diagnose(self):
+        with self.subTest("every code has a category and a recovery"):
+            for code, info in DG.CATEGORIES.items():
+                self.assertTrue(info["category"] and info["recovery"], code)
+            self.assertEqual(DG.classify("storage_disk_full")["category"], "Disk")
+            self.assertEqual(DG.classify("something_new"), DG.FALLBACK)
+        with self.subTest("an application error keeps its message and hint and a stray one leaks nothing"):
+            mine = DG.describe(NotFound("No such wall", hint="Pick another"))
+            self.assertEqual((mine["code"], mine["category"], mine["message"], mine["recovery"]), ("not_found", "Missing", "No such wall", "Pick another"))
+            stray = DG.describe(KeyError("/secret/path"))
+            self.assertEqual(stray["code"], "error")
+            self.assertNotIn("secret", json.dumps(stray))
 
     def test_the_log_is_json_lines_newest_first_rotated_and_never_raises(self):
         with tempfile.TemporaryDirectory() as tmp:

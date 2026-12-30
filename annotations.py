@@ -16,7 +16,7 @@ from __future__ import annotations
 from typing import Any, Mapping
 
 from ..tools.errors import BadRequest, NotFound
-from ..tools.validation import text
+from ..tools.validation import number, text
 from . import elements as E
 from . import sfb as SF
 from . import classifications as CL
@@ -90,10 +90,11 @@ def add_tag(project: Any, view_id: str, p: Mapping[str, Any], to_mm: float) -> d
     q = p.get("point")
     if not isinstance(q, (list, tuple)) or len(q) != 2:
         raise BadRequest("point must be [x, y]")
+    x, y = (number(c, "point", -1e9, 1e9) for c in q)
     doc = project.drawing(view_id)
     label = tag_text(project, oid, field)
     height = DEFAULT_TEXT_MM / to_mm
-    eid = doc.add_text((float(q[0]), float(q[1])), label, height, layer=LAYER, create_layer=True)
+    eid = doc.add_text((float(x), float(y)), label, height, layer=LAYER, create_layer=True)
     doc.attach_semantics(eid, {"tag_of": oid, "tag_field": field, "detached": False}, namespace="spadra")
     return {"id": eid, "text": label, "field": field}
 
