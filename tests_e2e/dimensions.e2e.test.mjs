@@ -237,6 +237,26 @@ describe("associative dimensions in a browser", () => {
     await undo();
   });
 
+  it("takes a click through the text of the option strip, which can cover the drawing when it wraps onto more lines", async () => {
+    await page.getByRole("button", { name: "Zoom to fit", exact: true }).first().click(); await settle();
+    await dimensionTool();
+    const enlarge = (size) => page.evaluate((v) => { for (const el of document.querySelectorAll(".wall-hud .muted")) el.style.fontSize = v; }, size);
+    await enlarge("40px");
+    const count = (await dimensions()).length, target = await screen([3000, 3875]);
+    const text = await page.locator(".wall-hud:visible .muted").first().boundingBox();
+    assert.ok(target[0] > text.x && target[0] < text.x + text.width && target[1] > text.y && target[1] < text.y + text.height, "the strip lies over the upper wall");
+    await clickAt([3000, 125]); await clickAt([3000, 3875]); await clickAt([4000, 2000]);
+    assert.equal((await dimensions()).length, count + 1);
+    assert.ok(Math.abs(measured((await dimensions()).at(-1)) - 3750) < 1e-6);
+    await page.getByRole("combobox", { name: "Dimension direction" }).selectOption("aligned");      // its controls still take the mouse and keyboard
+    await page.getByRole("checkbox", { name: "Chain of dimensions" }).click();
+    assert.equal(await page.getByRole("checkbox", { name: "Chain of dimensions" }).isChecked(), true);
+    await page.getByRole("checkbox", { name: "Chain of dimensions" }).click();
+    await enlarge("");
+    await undo();
+    await selectTool();
+  });
+
   it("keeps following the model after a save and a restart of SPADRA", async () => {
     const saved = (await api("/project/save", {}));
     const path = saved.path ?? saved.project?.path;

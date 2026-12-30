@@ -117,7 +117,7 @@ export class DrawingView {
             this.draw();
         } });
         this.wallFields = { height, thickness, reference, offset };
-        this.wallHud = h("div", { class: "wall-hud", hidden: true }, heightLabel, thicknessLabel, h("label", {}, "Reference line", reference), h("label", {}, "Offset (mm)", offset), h("span", { class: "muted", text: "Click each corner · Shift keeps it straight · Esc ends", attrs: { title: "The path you draw is the reference line (near face = right of the path). Shift keeps it straight. Double-click or Esc ends." } }));
+        this.wallHud = h("div", { class: "wall-hud", hidden: true, attrs: { title: "The path you draw is the reference line (near face = right of the path). Shift keeps it straight. Double-click or Esc ends." } }, heightLabel, thicknessLabel, h("label", {}, "Reference line", reference), h("label", {}, "Offset (mm)", offset), h("span", { class: "muted", text: "Click each corner · Shift keeps it straight · Esc ends" }));
         const dimOpts = this.store.dimensionOptions;
         const dimDirection = h("select", { attrs: { "aria-label": "Dimension direction" } }, h("option", { value: "aligned", text: "Aligned" }), h("option", { value: "horizontal", text: "Horizontal" }), h("option", { value: "vertical", text: "Vertical" }));
         dimDirection.value = dimOpts.orientation;
@@ -128,7 +128,7 @@ export class DrawingView {
         const dimOverall = h("input", { type: "checkbox", attrs: { "aria-label": "Overall dimension of a chain" } });
         dimOverall.checked = dimOpts.overall;
         dimOverall.addEventListener("change", () => { dimOpts.overall = dimOverall.checked; });
-        this.dimHud = h("div", { class: "wall-hud", hidden: true }, h("label", {}, "Direction", dimDirection), h("label", {}, "Chain", dimChain), h("label", {}, "Overall", dimOverall), h("span", { class: "muted", text: "Click two points, then where the line goes · Tab changes what a point attaches to · Double-click a figure to change it", attrs: { title: "A point on a wall face, corner, centre line, column or grid follows it. Tab chooses between the things under the pointer, or an independent point. Chain: click each point, double-click or Enter, then click for the line." } }));
+        this.dimHud = h("div", { class: "wall-hud", hidden: true, attrs: { title: "A point on a wall face, corner, centre line, column or grid follows it. Tab chooses between the things under the pointer, or an independent point. Chain: click each point, double-click or Enter, then click for the line." } }, h("label", {}, "Direction", dimDirection), h("label", {}, "Chain", dimChain), h("label", {}, "Overall", dimOverall), h("span", { class: "muted", text: "Click two points, then where the line goes · Tab changes what a point attaches to · Double-click a figure to change it" }));
         this.buildFormHuds();
         this.el = h("div", { class: "canvas-wrap" }, this.canvas, this.layerControls, this.junctionControls, this.contextAnchor, this.wallHud, this.dimHud, ...[...this.formHuds.values()].map((x) => x.el), this.hint);
         this.dimEditor = new DimensionEditor(this.store, this.el);

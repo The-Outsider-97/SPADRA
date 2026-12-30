@@ -111,6 +111,9 @@ button { font: inherit; }
 .rail-btn[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent-ink); }
 .wall-hud { position: absolute; left: .8rem; top: .8rem; display: flex; flex-wrap: wrap; align-items: end; gap: .7rem; padding: .5rem .7rem; border-radius: 10px; background: var(--panel); border: 1px solid var(--hairline); }
 .wall-hud[hidden] { display: none; }
+/* The strip lies over the drawing and wraps onto more lines in a narrow window or with a wide font: only its controls take the mouse, a click on its text or background reaches the drawing under it. */
+.wall-hud { pointer-events: none; }
+.wall-hud label, .wall-hud input, .wall-hud select, .wall-hud button { pointer-events: auto; }
 .wall-hud label { display: grid; gap: .15rem; font-size: .8em; color: var(--muted); }
 .wall-hud input, .wall-hud select { padding: .3rem .4rem; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); width: 6.5rem; }
 .wall-hud select { width: 9rem; }

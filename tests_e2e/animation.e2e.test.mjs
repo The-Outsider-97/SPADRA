@@ -301,7 +301,7 @@ describe("making an animation", () => {
     assert.equal(last, "frame_0061.png");
     assert.ok(Number(distinct) > 10, `frames differ (${distinct} distinct)`);
     assert.ok(Number(size) > 1000);
-    assert.equal(await page.locator("#anim-export").innerText(), "Export", "the button is back to normal");
+    await page.waitForFunction(() => document.querySelector("#anim-export")?.innerText === "Export", null, { timeout: 15000 });      // back to normal; the file can arrive a moment before
   }));
 
   it("exports a WebM video when the browser can record one", async (t) => {

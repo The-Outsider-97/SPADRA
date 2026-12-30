@@ -1,6 +1,6 @@
 {
  "format": 1,
- "built": "2026-12-30T07:23:10+00:00",
+ "built": "2026-12-30T11:12:17+00:00",
  "files": {
   "SPADRA/src/client/agents_ui.ts": "e63795bb2c41d32e4241d17fede3a63daee05ac2d86df6b6ae288c06402a39b1",
   "SPADRA/src/client/animation_export.ts": "42457bbe2f09d4ef8419360a7cbdc274fc61e84f778b5fb0b4ce68b3f9f5c998",
@@ -76,12 +76,12 @@
   "SPADRA/src/client/shortcuts.ts": "64b231caff1431b4e8c8e12e06bd52673cd8441461087fb0211ba68c21d16bbe",
   "SPADRA/src/client/snapshot_render.ts": "d823a06f2bc6ebd152e70d8ad17736fb67d779a6dac2e890fd2df4aa7126cb0e",
   "SPADRA/src/client/snapshot_ui.ts": "84dbf49f56a3cb6d295ddabc4e81bd34055517570958868544659b9c235fab9c",
-  "SPADRA/src/client/spadra.css": "bc0a542f9b7ef91f387a11f49af84f875797a7a4f978d56828e55ceb275719b9",
+  "SPADRA/src/client/spadra.css": "ef8fb9b1f58beeef4f2ca0783536ad8e4527758e520a2790fb746dacab80cae5",
   "SPADRA/src/client/store.ts": "46f59b67aba23bcf076e9d89ff29733b67d7ae933b87e23b06d293f04a8b9e6d",
   "SPADRA/src/client/timeline.ts": "6527a6f2d818b34dd1c08ccbc67296a2a562f3b06419a16acf372bb30e57ef83",
   "SPADRA/src/client/transfer_ui.ts": "0d9cbd8099bedbb8b49c83d3cd395db18353ca51d5c2ff973f58a7a03ec5d39e",
   "SPADRA/src/client/types.ts": "6cfaa624b24f676a83c20fb61c2fa0d0bc60cab75985982430a9b5b7ad35663a",
-  "SPADRA/src/client/view2d.ts": "5d5ac11efc975ba02a957d48fcd87afdb47e64720380d9b327cac7325f7be047",
+  "SPADRA/src/client/view2d.ts": "f7ea22aa8d8244486f6004ba8c67f9e889e7ee1d2b632defa69713432275ecb7",
   "SPADRA/src/client/view3d.ts": "7b265b2214b953a1bb48e4657bb06dbd8c09cce440d39ca0d48885ac6bdb4820",
   "SPADRA/src/client/view_cube.ts": "742f9f82e48b5a3419d462b13d5f5bae69080a982e8985b8339a3ce892bd5297",
   "SPADRA/src/client/view_presets.ts": "f67ba1ab84831edbf920628132b475ab7f9d000b6b98a84a29d6c3d18416f9e0",

@@ -188,7 +188,7 @@ class HubStructure(unittest.TestCase):
             self.assertEqual([r["event_id"] for r in a._open(first).query()], ["first"])
             for recorder in (a, b):
                 agent = recorder._agent_or_none()
-                self.assertEqual(agent.provenance_store.storage_path, recorder.dir / "lineage.json")
+                self.assertEqual(agent.provenance_store.storage_path.resolve(), (recorder.dir / "lineage.json").resolve())      # Windows can spell one folder two ways (RUNNER~1)
                 self.assertFalse(agent.publish_shared_memory)
 
     def test_the_hub_builds_stem_and_animation_the_way_their_bridges_always_did(self):
